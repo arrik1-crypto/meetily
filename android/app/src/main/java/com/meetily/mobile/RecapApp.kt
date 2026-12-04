@@ -45,6 +45,8 @@ class RecapApp : Application() {
             runCatching { com.meetily.mobile.reminders.Reminders.rescheduleAllIfCleared(this) }
         }.start()
         com.meetily.mobile.llm.LocalLlm.init(this)
+        // The endpoint checks' context: LlmClient reads Settings through it.
+        com.meetily.mobile.security.EndpointTrust.init(this)
         // A library export holds the folder it writes to while it runs; one
         // the process did not live to finish gives it back here. On this
         // thread, not the one below: a run started from Settings meanwhile

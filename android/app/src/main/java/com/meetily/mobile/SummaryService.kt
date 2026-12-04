@@ -245,8 +245,11 @@ class SummaryService : Service() {
                     target.notes = enhanced.trim()
                 }
                 if (!saved) throw RuntimeException("not saved")
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 failed = true // original notes stay untouched
+                // The notification says why when the endpoint failed, in its
+                // fixed words (see runGeneration).
+                lastFailure = LocalNetworkUi.savedFailureText(this, e)
             } finally {
                 // Only our own: a timed-out worker finishing late must not
                 // wipe the listener of a newer run waiting on the model.
@@ -299,8 +302,9 @@ class SummaryService : Service() {
                     SpeakerSuggestions.applicable(suggestions, meeting.segments),
                     meeting.segments
                 )
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 failed = true
+                lastFailure = LocalNetworkUi.savedFailureText(this, e)
             }
             main.post { finishRun(meetingId, failed) }
         }.apply {
@@ -404,9 +408,21 @@ class SummaryService : Service() {
                 // A local AI server never reached is said plainly; on Android
                 // 17 with a build targeting it, that can be the permission.
                 localNetworkHint = LocalNetworkUi.hint(this, e)
-                localNetworkText = LocalNetworkUi.failureText(this, e)
+                // What heads the saved fallback and goes in the notification
+                // is the endpoint's fixed sentence, never the error's text:
+                // that can quote the API key, the address in full or the
+                // server's own words, and it stays in the meeting, its
+                // backups and its exports.
+                val endpointUsed = useLlm && !LocalLlm.isSelected()
+                localNetworkText = LocalNetworkUi.savedFailureText(this, e)
+                    ?: if (endpointUsed) {
+                        LocalNetworkUi.endpointFailedText(this, settings.llmBaseUrl)
+                    } else {
+                        null
+                    }
                 llmFailure = localNetworkText
-                    ?: e.message ?: getString(R.string.platform_error_unknown)
+                    ?: (if (endpointUsed) null else e.message)
+                    ?: getString(R.string.platform_error_unknown)
                 val fallback = ExtractiveSummarizer.summarize(
                     rawTranscript, notes, highlights, template.extractiveActionsOnly,
                     englishHeuristics
@@ -415,10 +431,7 @@ class SummaryService : Service() {
                 // its own rather than inside the usual parentheses.
                 val header = localNetworkText?.let {
                     getString(R.string.platform_lan_fallback_header, it)
-                } ?: getString(
-                    R.string.llm_failed_fallback,
-                    e.message ?: getString(R.string.platform_error_unknown)
-                )
+                } ?: getString(R.string.llm_failed_fallback, llmFailure)
                 header + "\n\n" + fallback
             } finally {
                 // Only our own: a timed-out worker finishing late must not
@@ -878,7 +891,9 @@ class SummaryService : Service() {
             else -> getString(R.string.summary_done_notif)
         }
         val text = when {
-            currentMode != MODE_SUMMARY -> null
+            // Notes and speakers: why an endpoint request failed, in its
+            // fixed words; nothing for any other failure.
+            currentMode != MODE_SUMMARY -> if (failed) lastFailure else null
             failed -> lastFailure
             // Written on the phone because a local server was out of reach:
             // "Summary ready" alone would hide that.
@@ -1081,11 +1096,12 @@ class SummaryService : Service() {
             internal set
 
         /**
-         * What to say about the local AI server the summary run observers
-         * were just told about could not reach (LocalNetworkUi.failureText),
-         * for a failed run and for one that wrote the on-device fallback
-         * instead; null when the local network was not why. [lastFailureHint]
-         * says whether the permission is the way out.
+         * Why the AI endpoint failed the summary run observers were just told
+         * about, in the endpoint's fixed words (LocalNetworkUi.savedFailureText:
+         * a local server out of reach, a refusal, an error status), for a
+         * failed run and for one that wrote the on-device fallback instead;
+         * null when the endpoint was not why. [lastFailureHint] says whether
+         * the local network permission is the way out.
          */
         @Volatile
         var lastLocalNetworkText: String? = null

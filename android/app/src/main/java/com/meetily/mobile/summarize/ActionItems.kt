@@ -128,9 +128,16 @@ object ActionItems {
     private val MARKER_PATTERN =
         Regex("""ACTION[_ \-]?ITEMS[_ \-]?JSON[ \t]*:?""", RegexOption.IGNORE_CASE)
 
-    /** A fenced block, capturing its body. */
+    /**
+     * A fenced block, capturing its body. The language tag and the spaces
+     * after it are matched possessively: on an unclosed fence followed by
+     * letters, backtracking into them made every attempt quadratic (a
+     * minute for a 200,000-character reply), and since the rest of the
+     * pattern accepts any text, giving characters back never changes what
+     * matches.
+     */
     private val FENCED_BLOCK =
-        Regex("""```[a-zA-Z]*[ \t]*\r?\n?([\s\S]*?)```""")
+        Regex("""```[a-zA-Z]*+[ \t]*+\r?\n?([\s\S]*?)```""")
 
     /**
      * Splits an LLM response into the human summary and the parsed action
@@ -179,7 +186,15 @@ object ActionItems {
         return raw.substring(open, close + 1)
     }
 
-    private fun parseItems(json: String): List<ActionItem>? = try {
+    /**
+     * The tasks in [json], or null when it is not a usable array. Nesting
+     * deeper than JsonNesting allows is refused before parsing, and a
+     * StackOverflowError caught as well: the platform's parser takes a call
+     * per level, and an Error passes every caller's catch.
+     */
+    private fun parseItems(json: String): List<ActionItem>? = if (!JsonNesting.within(json)) {
+        null
+    } else try {
         val arr = JSONArray(json)
         val items = mutableListOf<ActionItem>()
         for (i in 0 until arr.length()) {
@@ -195,12 +210,16 @@ object ActionItems {
         items
     } catch (_: Exception) {
         null
+    } catch (_: StackOverflowError) {
+        null
     }
 
     /** True when a fenced block's body is the task array rather than real content. */
     private fun looksLikeTaskArray(body: String): Boolean {
         val trimmed = body.trim()
         if (!trimmed.startsWith("[")) return false
+        // As in parseItems: nesting the parser cannot take is not ours.
+        if (!JsonNesting.within(trimmed)) return false
         return try {
             val arr = JSONArray(trimmed)
             // An empty array is still ours to remove; a non-empty one has to
@@ -208,6 +227,8 @@ object ActionItems {
             // other JSON survives.
             (0 until arr.length()).all { arr.optJSONObject(it)?.has("task") == true }
         } catch (_: Exception) {
+            false
+        } catch (_: StackOverflowError) {
             false
         }
     }

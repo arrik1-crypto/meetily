@@ -746,6 +746,26 @@
     <string name="share_meeting">Share meeting</string>
     <string name="share_too_long">Couldn\'t share this meeting. Use Export to save it as a file instead.</string>
     <string name="llm_failed_fallback">LLM summarization failed (%1$s). Showing on-device summary instead:</string>
+    <!-- Failures of an AI endpoint request. Each may be saved at the top of
+         a summary written on the phone instead, as a Q&A answer, and in a
+         notification, so each is fixed wording: %1$s is the endpoint's host
+         only, never the address in full or the server's own text. -->
+    <!-- The server could not be reached (not on the local network). -->
+    <string name="endpoint_failed_unreachable">Couldn't reach the AI endpoint at %1$s.</string>
+    <!-- %2$d is the HTTP status code. -->
+    <string name="endpoint_failed_status">The AI endpoint at %1$s answered with an error (HTTP %2$d).</string>
+    <!-- HTTP 401 or 403 while a saved key was held back because it was
+         entered for another address. %2$d is the HTTP status code. -->
+    <string name="endpoint_failed_status_no_key">The AI endpoint at %1$s answered with an error (HTTP %2$d). The saved API key was not sent, because it was entered for a different address. Open Settings and tap Save to choose.</string>
+    <!-- The reply was over Recap's size limit. -->
+    <string name="endpoint_failed_too_large">The reply from the AI endpoint at %1$s was too large, so Recap stopped reading it.</string>
+    <!-- The whole request ran over its time limit. %2$d is the limit in minutes. -->
+    <string name="endpoint_failed_deadline">The AI endpoint at %1$s took longer than %2$d minutes, so Recap stopped waiting.</string>
+    <!-- The stored API key has a space, line break or other character a key
+         cannot have; nothing was sent. No arguments. -->
+    <string name="endpoint_failed_key">Nothing was sent: the saved API key contains a character a key cannot have. Enter it again in Settings.</string>
+    <!-- Any other failure, including a reply Recap could not use. -->
+    <string name="endpoint_failed_other">The request to the AI endpoint at %1$s failed.</string>
 
     <!-- Settings -->
     <string name="settings_section_transcription">Transcription</string>

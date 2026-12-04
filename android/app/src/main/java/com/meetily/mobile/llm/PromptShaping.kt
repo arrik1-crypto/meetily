@@ -126,7 +126,23 @@ object PromptShaping {
     fun stripThinking(reply: String): String {
         val trimmed = reply.trim()
         if (!trimmed.startsWith("<think>")) {
-            return trimmed.replace(Regex("(?s)<think>.*?</think>"), "").trim()
+            // Each block from an opening tag to the first closing tag after
+            // it goes; an unclosed one stays, as with the lazy pattern this
+            // replaces. That pattern took time quadratic in a reply full of
+            // unclosed tags (minutes for a few hundred kilobytes); this scan
+            // is linear.
+            val out = StringBuilder(trimmed.length)
+            var i = 0
+            while (true) {
+                val open = trimmed.indexOf(THINK_OPEN, i)
+                if (open < 0) break
+                val close = trimmed.indexOf(THINK_CLOSE, open + THINK_OPEN.length)
+                if (close < 0) break
+                out.append(trimmed, i, open)
+                i = close + THINK_CLOSE.length
+            }
+            out.append(trimmed, i, trimmed.length)
+            return out.toString().trim()
         }
         val close = trimmed.indexOf("</think>")
         return if (close >= 0) {
@@ -135,6 +151,9 @@ object PromptShaping {
             "" // never surface raw chain-of-thought as the summary
         }
     }
+
+    private const val THINK_OPEN = "<think>"
+    private const val THINK_CLOSE = "</think>"
 
     /**
      * Splits at line boundaries into near-even chunks of at most roughly

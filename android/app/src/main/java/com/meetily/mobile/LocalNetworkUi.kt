@@ -9,6 +9,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
+import com.meetily.mobile.security.EndpointFailures
 import com.meetily.mobile.security.LocalNetworkAccess
 import java.net.InetAddress
 import java.net.URI
@@ -49,6 +50,29 @@ object LocalNetworkUi {
             LocalNetworkAccess.Hint.NONE -> null
         }
     }
+
+    /**
+     * What may be saved in a meeting or put in a notification about a
+     * failed AI endpoint request: [failureText] for a local server out of
+     * reach, a fixed sentence for any other server never reached, or the
+     * failure's own saved text (EndpointFailure). Null when [error] is not
+     * one of the endpoint's failures, such as the on-device engine's.
+     */
+    fun savedFailureText(context: Context, error: Throwable): String? {
+        failureText(context, error)?.let { return it }
+        LocalNetworkAccess.unreachableIn(error)?.let {
+            return context.getString(R.string.endpoint_failed_unreachable, it.host)
+        }
+        return EndpointFailures.savedText(error)
+    }
+
+    /**
+     * The fixed sentence for a failed request to the endpoint at [baseUrl]
+     * that is not one of its own failures; null when the address has no
+     * host. Never an error's text.
+     */
+    fun endpointFailedText(context: Context, baseUrl: String): String? =
+        hostOf(baseUrl)?.let { context.getString(R.string.endpoint_failed_other, it) }
 
     fun openAppSettings(context: Context) {
         try {

@@ -40,7 +40,15 @@ import java.net.URI
  */
 object EndpointGuard {
 
-    class BlockedEndpointException(message: String) : Exception(message)
+    /**
+     * A request refused before anything was sent. Its message is fixed
+     * wording that names the host at most, so it is its own [savedText]
+     * unless [saved] gives a shorter one.
+     */
+    class BlockedEndpointException(message: String, saved: String? = null) :
+        Exception(message), EndpointFailure {
+        override val savedText: String = saved ?: message
+    }
 
     /**
      * An endpoint that passed [check], together with the addresses the policy
@@ -120,13 +128,21 @@ object EndpointGuard {
     }
 
     fun check(baseUrl: String, localOnly: Boolean) {
+        // Neither message repeats the address: it can carry a user name and
+        // password or a key in its query, and these messages are saved in a
+        // meeting's summary and shown in a notification (EndpointFailure).
         val uri = try {
             URI(baseUrl.trim())
         } catch (e: Exception) {
-            throw BlockedEndpointException("AI endpoint URL is invalid: $baseUrl")
+            throw BlockedEndpointException(
+                "The AI endpoint address is not a valid URL. Check it in Settings."
+            )
         }
         val host = uri.host
-            ?: throw BlockedEndpointException("AI endpoint URL has no host: $baseUrl")
+            ?: throw BlockedEndpointException(
+                "The AI endpoint address has no host Recap can use. Check it in " +
+                    "Settings; a host name cannot contain an underscore."
+            )
         when (uri.scheme?.lowercase()) {
             "https" -> {
                 val hostClass = if (localOnly) classifyHost(host) else HostClass.PRIVATE

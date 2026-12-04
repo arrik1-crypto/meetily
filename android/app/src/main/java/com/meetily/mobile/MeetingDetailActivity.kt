@@ -2614,7 +2614,16 @@ class MeetingDetailActivity : AppCompatActivity() {
                     attendees, history, question, languageClause
                 )
             } catch (e: Exception) {
-                getString(R.string.ask_failed, e.message ?: getString(R.string.platform_error_unknown))
+                // Saved as the answer, so it is the endpoint's fixed sentence,
+                // never the error's own text: that can quote the API key, the
+                // address in full or the server's words.
+                val why = LocalNetworkUi.savedFailureText(this, e)
+                    ?: if (com.meetily.mobile.llm.LocalLlm.isSelected()) {
+                        e.message
+                    } else {
+                        LocalNetworkUi.endpointFailedText(this, baseUrl)
+                    }
+                getString(R.string.ask_failed, why ?: getString(R.string.platform_error_unknown))
             }
             // SAVE FIRST, on this thread, against the stored copy. A local
             // model can take minutes on a long transcript; rotating the phone
