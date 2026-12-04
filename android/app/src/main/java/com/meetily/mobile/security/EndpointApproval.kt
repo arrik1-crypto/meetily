@@ -1,5 +1,7 @@
 package com.meetily.mobile.security
 
+import java.net.InetAddress
+
 /**
  * The decisions about who may receive what at the AI endpoint, as pure
  * functions of what is stored and what was typed. EndpointTrust and the
@@ -14,6 +16,157 @@ object EndpointApproval {
      * platform refuses the header with a message that quotes the key.
      */
     fun isValidKey(key: String): Boolean = key.all { it in '!'..'~' }
+
+    // --- Plain http -------------------------------------------------------
+
+    /**
+     * Where a plain http address leads. [ack] is what its confirmation
+     * stores: the notice for an address on the phone and the one for the LAN
+     * say different things, so one does not stand in for the other.
+     */
+    enum class Kind(val ack: String) {
+        HTTP_LAN("lan"),
+        HTTP_LOOPBACK("loopback")
+    }
+
+    /** Networks remembered for one address; the one confirmed longest ago goes first. */
+    const val MAX_NETWORKS = 8
+
+    /** What is stored about the plain http address in use. */
+    data class Record(
+        /** The EndpointOrigin key the rest belongs to. */
+        val origin: String = "",
+        /** "", or the [Kind.ack] of the notice accepted for [origin]. */
+        val httpAck: String = "",
+        /** NetworkIdentity fingerprints confirmed for a LAN address, oldest first. */
+        val networks: List<String> = emptyList(),
+        /**
+         * The fingerprint of a network a request to [origin] was refused on
+         * since the last answer at Save; "" for none.
+         */
+        val refused: String = ""
+    )
+
+    enum class Verdict { ALLOW, UNCONFIRMED, OTHER_NETWORK }
+
+    /** [addresses] are the vetted ones of a plain http address. */
+    fun kindOf(addresses: List<InetAddress>): Kind =
+        if (addresses.isNotEmpty() && addresses.all { it.isLoopbackAddress }) {
+            Kind.HTTP_LOOPBACK
+        } else {
+            Kind.HTTP_LAN
+        }
+
+    /**
+     * Whether a request to [originKey] may go now. https always may: the
+     * certificate says who answers. Plain http only once confirmed in
+     * Settings for this origin, as the kind it leads to now (a name confirmed
+     * as a LAN address that now leads to this phone, or the reverse, is not
+     * what was confirmed); a LAN address only on a network confirmed for it.
+     * [network] is asked only for that last step.
+     */
+    fun verdict(
+        scheme: String,
+        originKey: String,
+        addresses: List<InetAddress>,
+        record: Record,
+        network: () -> String
+    ): Verdict {
+        if (scheme != "http") return Verdict.ALLOW
+        if (record.origin != originKey) return Verdict.UNCONFIRMED
+        val kind = kindOf(addresses)
+        if (record.httpAck != kind.ack) return Verdict.UNCONFIRMED
+        if (kind == Kind.HTTP_LOOPBACK) return Verdict.ALLOW
+        return if (network() in record.networks) Verdict.ALLOW else Verdict.OTHER_NETWORK
+    }
+
+    /** [record] with [network] noted as refused for [originKey]; null when the record is another origin's. */
+    fun noteRefused(record: Record, originKey: String, network: String): Record? =
+        if (record.origin == originKey) record.copy(refused = network) else null
+
+    /** What Save found when it looked the plain http host up. */
+    enum class ProbeKind { LOOPBACK, LAN, PUBLIC, UNRESOLVED }
+
+    /** What Save does about a plain http address. */
+    enum class HttpStep {
+        /** Nothing to ask or record. */
+        NOTHING,
+
+        /** Confirmed for this network already: it moves to the end of the list. */
+        REFRESH_NETWORK,
+
+        /** The notice for an address on this phone. */
+        ASK_LOOPBACK,
+
+        /** The notice for a LAN address, confirming the network the phone is on. */
+        ASK_LAN,
+
+        /** As [ASK_LAN], when the network the phone is on could not be told. */
+        ASK_LAN_UNKNOWN_NETWORK,
+
+        /** Saved, and the host could not be looked up: said after saving. */
+        TELL_UNRESOLVED
+    }
+
+    /**
+     * Save's step for a plain http [originKey] given the stored [record] and
+     * what the lookup found ([probe], and [network] for a LAN address).
+     *
+     * A LAN address is asked about when it has no confirmation yet; when it
+     * has one and this network is among its networks, nothing is asked and
+     * the network moves to the end of the list; when this network is not,
+     * Save asks only if a request was refused on this very network since the
+     * last answer. Otherwise a Save made away from home, for any other
+     * setting, would ask every time and train the tap.
+     */
+    fun httpStep(record: Record, originKey: String, probe: ProbeKind, network: String): HttpStep {
+        val same = record.origin == originKey
+        val ask = if (network == NetworkIdentity.UNKNOWN) {
+            HttpStep.ASK_LAN_UNKNOWN_NETWORK
+        } else {
+            HttpStep.ASK_LAN
+        }
+        return when (probe) {
+            ProbeKind.PUBLIC -> HttpStep.NOTHING
+            ProbeKind.UNRESOLVED ->
+                if (same && record.httpAck.isNotEmpty()) HttpStep.NOTHING else HttpStep.TELL_UNRESOLVED
+            ProbeKind.LOOPBACK ->
+                if (same && record.httpAck == Kind.HTTP_LOOPBACK.ack) {
+                    HttpStep.NOTHING
+                } else {
+                    HttpStep.ASK_LOOPBACK
+                }
+            ProbeKind.LAN -> when {
+                !same || record.httpAck != Kind.HTTP_LAN.ack -> ask
+                network in record.networks -> HttpStep.REFRESH_NETWORK
+                record.refused.isNotEmpty() && record.refused == network -> ask
+                else -> HttpStep.NOTHING
+            }
+        }
+    }
+
+    /**
+     * The record after a Save of [originKey]. A new origin starts afresh:
+     * the confirmation and networks of another address are not this one's.
+     * [ack], when it differs from the one stored, replaces it and empties the
+     * networks; [network] is added, or moved to the end, keeping the last
+     * [MAX_NETWORKS]; [clearRefused] forgets the noted refusal.
+     */
+    fun afterSave(
+        record: Record,
+        originKey: String,
+        ack: String?,
+        network: String?,
+        clearRefused: Boolean
+    ): Record {
+        var out = if (record.origin == originKey) record else Record(origin = originKey)
+        if (ack != null && ack != out.httpAck) out = out.copy(httpAck = ack, networks = emptyList())
+        if (network != null) {
+            out = out.copy(networks = (out.networks.filter { it != network } + network).takeLast(MAX_NETWORKS))
+        }
+        if (clearRefused) out = out.copy(refused = "")
+        return out
+    }
 
     // --- The API key's origin ---------------------------------------------
 

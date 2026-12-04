@@ -2,6 +2,13 @@ package com.meetily.mobile
 
 import com.meetily.mobile.security.EndpointApproval
 import com.meetily.mobile.security.EndpointApproval.AutoSendQuestion
+import com.meetily.mobile.security.EndpointApproval.HttpStep
+import com.meetily.mobile.security.EndpointApproval.Kind
+import com.meetily.mobile.security.EndpointApproval.ProbeKind
+import com.meetily.mobile.security.EndpointApproval.Record
+import com.meetily.mobile.security.EndpointApproval.Verdict
+import com.meetily.mobile.security.NetworkIdentity
+import java.net.InetAddress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -9,14 +16,182 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The API key and the "send automatically" consent belong to the address
- * they were given for, and Save asks before either moves to another.
+ * Plain http addresses are used only once confirmed, a LAN one only on its
+ * networks; the API key and the "send automatically" consent belong to the
+ * address they were given for, and Save asks before either moves to another.
  */
 class EndpointApprovalTest {
 
     private val cloud = "https://api.example.com:443"
     private val lan = "http://192.168.1.50:11434"
     private val phone = "http://localhost:11434"
+
+    // --- Plain http ---------------------------------------------------------
+
+    private fun addr(literal: String): InetAddress = InetAddress.getByName(literal)
+
+    private val loopback = listOf(addr("127.0.0.1"))
+    private val lanAddress = listOf(addr("192.168.1.50"))
+    private val homeNet = "home-fingerprint"
+    private val cafeNet = "cafe-fingerprint"
+
+    private fun verdict(
+        record: Record,
+        addresses: List<InetAddress> = lanAddress,
+        origin: String = lan,
+        scheme: String = "http",
+        network: String = homeNet
+    ): Verdict {
+        var asked = false
+        val result = EndpointApproval.verdict(scheme, origin, addresses, record) {
+            asked = true
+            network
+        }
+        if (addresses == loopback) assertFalse("loopback needs no network", asked)
+        return result
+    }
+
+    @Test
+    fun theKindOfAPlainHttpAddress() {
+        assertEquals(Kind.HTTP_LOOPBACK, EndpointApproval.kindOf(loopback))
+        assertEquals(Kind.HTTP_LOOPBACK, EndpointApproval.kindOf(listOf(addr("::1"))))
+        assertEquals(Kind.HTTP_LAN, EndpointApproval.kindOf(lanAddress))
+        assertEquals(Kind.HTTP_LAN, EndpointApproval.kindOf(listOf(addr("169.254.1.1"))))
+        assertEquals(Kind.HTTP_LAN, EndpointApproval.kindOf(listOf(addr("100.101.1.2"))))
+        assertEquals(Kind.HTTP_LAN, EndpointApproval.kindOf(loopback + lanAddress))
+        assertEquals(Kind.HTTP_LAN, EndpointApproval.kindOf(emptyList()))
+    }
+
+    @Test
+    fun httpsIsNeverHeldBack() {
+        assertEquals(Verdict.ALLOW, verdict(Record(), scheme = "https", origin = cloud))
+    }
+
+    @Test
+    fun plainHttpIsRefusedUntilConfirmedForThisOrigin() {
+        // Nothing stored: the state after an upgrade.
+        assertEquals(Verdict.UNCONFIRMED, verdict(Record()))
+        // Confirmed for another address.
+        assertEquals(
+            Verdict.UNCONFIRMED,
+            verdict(Record(phone, "loopback"), addresses = loopback, origin = lan)
+        )
+        // Confirmed as an address on this phone, now leading to the LAN.
+        assertEquals(Verdict.UNCONFIRMED, verdict(Record(lan, "loopback", listOf(homeNet))))
+        // Confirmed for the LAN, now leading to this phone.
+        assertEquals(
+            Verdict.UNCONFIRMED,
+            verdict(Record(lan, "lan", listOf(homeNet)), addresses = loopback)
+        )
+    }
+
+    @Test
+    fun aConfirmedAddressOnThisPhoneNeedsNoNetwork() {
+        assertEquals(
+            Verdict.ALLOW,
+            verdict(Record(phone, "loopback"), addresses = loopback, origin = phone)
+        )
+    }
+
+    @Test
+    fun aConfirmedLanAddressIsUsedOnlyOnItsNetworks() {
+        val record = Record(lan, "lan", listOf(homeNet))
+        assertEquals(Verdict.ALLOW, verdict(record))
+        assertEquals(Verdict.OTHER_NETWORK, verdict(record, network = cafeNet))
+        assertEquals(Verdict.OTHER_NETWORK, verdict(Record(lan, "lan")))
+    }
+
+    @Test
+    fun aRefusalIsNotedOnlyForTheOriginItWasFor() {
+        val record = Record(lan, "lan", listOf(homeNet))
+        assertEquals(cafeNet, EndpointApproval.noteRefused(record, lan, cafeNet)!!.refused)
+        assertNull(EndpointApproval.noteRefused(record, phone, cafeNet))
+    }
+
+    @Test
+    fun changingTheOriginForgetsItsConfirmation() {
+        val record = Record(lan, "lan", listOf(homeNet), refused = cafeNet)
+        assertEquals(Record(phone), EndpointApproval.afterSave(record, phone, null, null, false))
+        // Same origin (only the path changed): kept.
+        assertEquals(record, EndpointApproval.afterSave(record, lan, null, null, false))
+    }
+
+    @Test
+    fun confirmingRecordsTheNetworkAndKeepsTheLastEight() {
+        var record = EndpointApproval.afterSave(Record(), lan, "lan", homeNet, false)
+        assertEquals(Record(lan, "lan", listOf(homeNet)), record)
+        for (i in 1..8) record = EndpointApproval.afterSave(record, lan, "lan", "net$i", false)
+        assertEquals(EndpointApproval.MAX_NETWORKS, record.networks.size)
+        assertFalse(homeNet in record.networks)
+        // A network already listed moves to the end, once.
+        record = EndpointApproval.afterSave(record, lan, null, "net2", false)
+        assertEquals("net2", record.networks.last())
+        assertEquals(1, record.networks.count { it == "net2" })
+        // Another kind of notice starts the networks afresh.
+        val phoneNow = EndpointApproval.afterSave(record, lan, "loopback", null, false)
+        assertEquals(Record(lan, "loopback"), phoneNow)
+        // A refusal noted is forgotten once answered.
+        val refused = record.copy(refused = cafeNet)
+        assertEquals("", EndpointApproval.afterSave(refused, lan, null, null, true).refused)
+        assertEquals(cafeNet, EndpointApproval.afterSave(refused, lan, null, null, false).refused)
+    }
+
+    private fun step(record: Record, probe: ProbeKind, network: String = homeNet, origin: String = lan) =
+        EndpointApproval.httpStep(record, origin, probe, network)
+
+    @Test
+    fun saveAsksAboutAnAddressNotConfirmedYet() {
+        assertEquals(HttpStep.ASK_LAN, step(Record(), ProbeKind.LAN))
+        assertEquals(
+            HttpStep.ASK_LAN_UNKNOWN_NETWORK,
+            step(Record(), ProbeKind.LAN, network = NetworkIdentity.UNKNOWN)
+        )
+        assertEquals(HttpStep.ASK_LOOPBACK, step(Record(), ProbeKind.LOOPBACK, origin = phone))
+        // Confirmed as the other kind.
+        assertEquals(HttpStep.ASK_LAN, step(Record(lan, "loopback"), ProbeKind.LAN))
+        assertEquals(
+            HttpStep.ASK_LOOPBACK,
+            step(Record(phone, "lan", listOf(homeNet)), ProbeKind.LOOPBACK, origin = phone)
+        )
+    }
+
+    @Test
+    fun aConfirmedAddressOnItsNetworkAsksNothing() {
+        val record = Record(lan, "lan", listOf(homeNet, cafeNet))
+        assertEquals(HttpStep.REFRESH_NETWORK, step(record, ProbeKind.LAN))
+        assertEquals(
+            HttpStep.NOTHING,
+            step(Record(phone, "loopback"), ProbeKind.LOOPBACK, origin = phone)
+        )
+    }
+
+    @Test
+    fun anotherNetworkIsAskedAboutOnlyAfterARefusalThere() {
+        val record = Record(lan, "lan", listOf(homeNet))
+        // A Save away from home for an unrelated setting asks nothing.
+        assertEquals(HttpStep.NOTHING, step(record, ProbeKind.LAN, network = cafeNet))
+        // A request was refused on this network since: ask.
+        assertEquals(
+            HttpStep.ASK_LAN,
+            step(record.copy(refused = cafeNet), ProbeKind.LAN, network = cafeNet)
+        )
+        // Refused somewhere else: not here.
+        assertEquals(
+            HttpStep.NOTHING,
+            step(record.copy(refused = "elsewhere"), ProbeKind.LAN, network = cafeNet)
+        )
+    }
+
+    @Test
+    fun aHostThatCannotBeLookedUpIsSaidAfterSaving() {
+        assertEquals(HttpStep.TELL_UNRESOLVED, step(Record(), ProbeKind.UNRESOLVED))
+        assertEquals(
+            HttpStep.NOTHING,
+            step(Record(lan, "lan", listOf(homeNet)), ProbeKind.UNRESOLVED)
+        )
+        // A public address: the guard refuses plain http there at use.
+        assertEquals(HttpStep.NOTHING, step(Record(), ProbeKind.PUBLIC))
+    }
 
     // --- The key ------------------------------------------------------------
 

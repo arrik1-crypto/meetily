@@ -81,27 +81,56 @@ class AppSettings(context: Context) {
         get() = prefs.getString(KEY_API_KEY_ORIGIN, "") ?: ""
 
     /**
-     * The endpoint as Save stores it: address, key and the key's origin, and
-     * when [autoSend] is not null the automatic-send answer for [autoSendFor],
-     * in ONE edit, so no request reads them half changed. A write through
-     * the [llmBaseUrl] or [llmApiKey] setter alone leaves the bindings on the
-     * old origin, which withholds rather than sends.
+     * The endpoint as Save stores it: address, key, the key's origin and the
+     * plain http confirmation [trust], and when [autoSend] is not null the
+     * automatic-send answer for [autoSendFor], in ONE edit, so no request
+     * reads them half changed. A write through the [llmBaseUrl] or
+     * [llmApiKey] setter alone leaves the bindings on the old origin, which
+     * refuses or withholds rather than sends.
      */
     fun saveEndpoint(
         url: String,
         key: String,
         keyOrigin: String,
         autoSend: Boolean?,
-        autoSendFor: String
+        autoSendFor: String,
+        trust: EndpointApproval.Record
     ) {
         val edit = prefs.edit()
             .putString("llm_base_url", url)
             .putString("llm_api_key", key)
             .putString(KEY_API_KEY_ORIGIN, keyOrigin)
+            .putString(KEY_TRUST_ORIGIN, trust.origin)
+            .putString(KEY_TRUST_ACK, trust.httpAck)
+            .putString(KEY_TRUST_NETWORKS, trust.networks.joinToString(","))
+            .putString(KEY_TRUST_REFUSED, trust.refused)
         if (autoSend != null) {
             edit.putBoolean(KEY_AUTO_SEND_OK, autoSend).putString(KEY_AUTO_SEND_ORIGIN, autoSendFor)
         }
         edit.apply()
+    }
+
+    /**
+     * The plain http confirmation stored for the address in use: which
+     * notice was accepted for which origin, and on which networks
+     * (NetworkIdentity fingerprints, never addresses). Nothing here after
+     * an upgrade, so a plain http address is unconfirmed until Save.
+     */
+    fun endpointTrust(): EndpointApproval.Record = EndpointApproval.Record(
+        origin = prefs.getString(KEY_TRUST_ORIGIN, "") ?: "",
+        httpAck = prefs.getString(KEY_TRUST_ACK, "") ?: "",
+        networks = (prefs.getString(KEY_TRUST_NETWORKS, "") ?: "")
+            .split(',').filter { it.isNotEmpty() },
+        refused = prefs.getString(KEY_TRUST_REFUSED, "") ?: ""
+    )
+
+    /**
+     * A request to [originKey] was refused on [network], not one confirmed
+     * for it: the next Save made on that network asks about it.
+     */
+    fun noteRefusedNetwork(originKey: String, network: String) {
+        val noted = EndpointApproval.noteRefused(endpointTrust(), originKey, network) ?: return
+        prefs.edit().putString(KEY_TRUST_REFUSED, noted.refused).apply()
     }
 
     /**
@@ -534,5 +563,9 @@ class AppSettings(context: Context) {
         const val KEY_AUTO_SEND_OK = "auto_summary_endpoint_ok"
         const val KEY_AUTO_SEND_ORIGIN = "auto_summary_endpoint_origin"
         const val KEY_BINDING_MIGRATED = "llm_origin_binding_migrated"
+        const val KEY_TRUST_ORIGIN = "llm_trust_origin"
+        const val KEY_TRUST_ACK = "llm_trust_http_ack"
+        const val KEY_TRUST_NETWORKS = "llm_trust_networks"
+        const val KEY_TRUST_REFUSED = "llm_trust_refused"
     }
 }

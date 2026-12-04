@@ -35,6 +35,7 @@ import com.meetily.mobile.reminders.Reminders
 import com.meetily.mobile.security.BackupCrypto
 import com.meetily.mobile.security.EndpointApproval
 import com.meetily.mobile.security.EndpointOrigin
+import com.meetily.mobile.security.EndpointTrust
 import com.meetily.mobile.whisper.CaptureTuning
 import com.meetily.mobile.whisper.DiarizationModel
 import com.meetily.mobile.whisper.DiarizationModels
@@ -620,6 +621,18 @@ class SettingsActivity : AppCompatActivity() {
 
         /** "Send automatically" accepted (true) or declined in this Save; null if not asked. */
         var autoSend: Boolean? = null
+
+        /** The plain http notice accepted in this Save (EndpointApproval.Kind.ack), if any. */
+        var ack: String? = null
+
+        /** The network to record for the address, if any. */
+        var network: String? = null
+
+        /** Forget the network a request was refused on: the question about it was answered. */
+        var clearRefused = false
+
+        /** Saved, but this host could not be looked up: said after saving. */
+        var unresolvedHost: String? = null
     }
 
     /** A Save is asking its questions; another tap waits for it. */
@@ -662,7 +675,7 @@ class SettingsActivity : AppCompatActivity() {
         ) {
             plan.keyOrigin =
                 EndpointApproval.keyOriginAfterSave(plan.key, storedKey, storedOrigin, origin?.key)
-            askAutoSend(plan)
+            checkPlainHttp(plan)
             return
         }
         val from = EndpointOrigin.parse(storedOrigin)
@@ -682,13 +695,117 @@ class SettingsActivity : AppCompatActivity() {
             )
             .setPositiveButton(R.string.endpoint_key_move_send) { _, _ ->
                 plan.keyOrigin = origin.key
-                askAutoSend(plan)
+                checkPlainHttp(plan)
             }
             .setNegativeButton(R.string.endpoint_key_move_remove) { _, _ ->
                 plan.key = ""
                 plan.keyOrigin = ""
+                checkPlainHttp(plan)
+            }
+            .setOnCancelListener { abandonSave() }
+            .show()
+    }
+
+    /**
+     * Step 3: a plain http address is used only once confirmed here, with
+     * the notice for where it leads (EndpointApproval.httpStep). Asked only
+     * while it is the endpoint in use; an address saved otherwise stays
+     * unconfirmed and is refused until a Save with it in use. A name is
+     * looked up off the main thread, for at most [PROBE_TIMEOUT_MS], with
+     * Save disabled meanwhile; "localhost" and an IP literal need no lookup.
+     */
+    private fun checkPlainHttp(plan: SavePlan) {
+        if (isFinishing || isDestroyed) return
+        val origin = plan.origin
+        if (!useLlmSwitch.isChecked || settings.llmEngine == "local" ||
+            origin == null || origin.scheme != "http"
+        ) {
+            askAutoSend(plan)
+            return
+        }
+        EndpointTrust.probeKnown(this, origin)?.let {
+            onProbe(plan, origin, it)
+            return
+        }
+        val saveButton = findViewById<View>(R.id.saveButton)
+        saveButton.isEnabled = false
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var answered = false
+        fun deliver(probe: EndpointTrust.Probe) {
+            if (answered) return
+            answered = true
+            saveButton.isEnabled = true
+            if (isFinishing || isDestroyed) return
+            onProbe(plan, origin, probe)
+        }
+        val timeout = Runnable {
+            deliver(EndpointTrust.Probe(EndpointApproval.ProbeKind.UNRESOLVED, ""))
+        }
+        handler.postDelayed(timeout, PROBE_TIMEOUT_MS)
+        val app = applicationContext
+        Thread {
+            val probe = EndpointTrust.probe(app, origin)
+            runOnUiThread {
+                handler.removeCallbacks(timeout)
+                deliver(probe)
+            }
+        }.start()
+    }
+
+    private fun onProbe(plan: SavePlan, origin: EndpointOrigin, probe: EndpointTrust.Probe) {
+        val step = EndpointApproval.httpStep(
+            settings.endpointTrust(), origin.key, probe.kind, probe.network
+        )
+        when (step) {
+            EndpointApproval.HttpStep.NOTHING -> askAutoSend(plan)
+            EndpointApproval.HttpStep.REFRESH_NETWORK -> {
+                plan.network = probe.network
                 askAutoSend(plan)
             }
+            EndpointApproval.HttpStep.TELL_UNRESOLVED -> {
+                plan.unresolvedHost = origin.host
+                askAutoSend(plan)
+            }
+            EndpointApproval.HttpStep.ASK_LOOPBACK -> confirmPlainHttp(
+                plan,
+                R.string.endpoint_http_loopback_title,
+                getString(R.string.endpoint_http_loopback_body, origin.key),
+                R.string.endpoint_http_confirm
+            ) { plan.ack = EndpointApproval.Kind.HTTP_LOOPBACK.ack }
+            EndpointApproval.HttpStep.ASK_LAN,
+            EndpointApproval.HttpStep.ASK_LAN_UNKNOWN_NETWORK -> {
+                var body = getString(R.string.endpoint_http_lan_body, origin.key)
+                if (step == EndpointApproval.HttpStep.ASK_LAN_UNKNOWN_NETWORK) {
+                    body += "\n\n" + getString(R.string.endpoint_http_lan_unknown)
+                }
+                // Either answer settles a refusal noted on this network.
+                plan.clearRefused = true
+                confirmPlainHttp(
+                    plan, R.string.endpoint_http_lan_title, body, R.string.endpoint_http_lan_confirm
+                ) {
+                    plan.ack = EndpointApproval.Kind.HTTP_LAN.ack
+                    plan.network = probe.network
+                }
+            }
+        }
+    }
+
+    /** [onConfirm] on the first button; "Not now" saves the rest and records nothing. */
+    private fun confirmPlainHttp(
+        plan: SavePlan,
+        title: Int,
+        body: String,
+        confirm: Int,
+        onConfirm: () -> Unit
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(body)
+            .setPositiveButton(confirm) { _, _ ->
+                onConfirm()
+                askAutoSend(plan)
+            }
+            .setNegativeButton(R.string.endpoint_http_not_now) { _, _ -> askAutoSend(plan) }
             .setOnCancelListener { abandonSave() }
             .show()
     }
@@ -750,13 +867,26 @@ class SettingsActivity : AppCompatActivity() {
             .show()
     }
 
-    /** Step 5: everything is written, the endpoint's part in one edit. */
+    /**
+     * Step 5: everything is written, the endpoint's part in one edit. The
+     * confirmation record is updated at every Save, with AI on or off, so a
+     * changed address always loses the old one's confirmation.
+     */
     private fun commitSave(plan: SavePlan) {
         saveInProgress = false
         if (isFinishing || isDestroyed) return
         if (keyInput.text.toString().trim() != plan.key) keyInput.setText(plan.key)
         persistAll(plan)
-        finishSave()
+        val host = plan.unresolvedHost
+        if (host == null) {
+            finishSave()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setMessage(getString(R.string.endpoint_saved_unconfirmed, host))
+            .setPositiveButton(android.R.string.ok, null)
+            .setOnDismissListener { if (!isFinishing && !isDestroyed) finishSave(toast = false) }
+            .show()
     }
 
     /** Back on one of Save's questions: nothing is saved. */
@@ -764,11 +894,11 @@ class SettingsActivity : AppCompatActivity() {
         saveInProgress = false
     }
 
-    private fun finishSave() {
+    private fun finishSave(toast: Boolean = true) {
         // Nudge/reminder alarms depend on the just-saved settings. Best
         // effort: nothing else catches on this thread.
         Thread { runCatching { Reminders.rescheduleAll(applicationContext) } }.start()
-        Toast.makeText(this, R.string.settings_saved, Toast.LENGTH_SHORT).show()
+        if (toast) Toast.makeText(this, R.string.settings_saved, Toast.LENGTH_SHORT).show()
         if (!askLocalNetworkAfterSave()) finish()
     }
 
@@ -1237,10 +1367,14 @@ class SettingsActivity : AppCompatActivity() {
         settings.userName =
             findViewById<android.widget.EditText>(R.id.userNameInput).text.toString().trim()
         settings.saveAudio = findViewById<MaterialSwitch>(R.id.saveAudioSwitch).isChecked
-        // Address, key, the key's origin and the automatic-send answer in
-        // one edit (AppSettings.saveEndpoint).
+        // Address, key, the key's origin, the automatic-send answer and the
+        // plain http confirmation in one edit (AppSettings.saveEndpoint).
+        val originKey = plan.origin?.key.orEmpty()
         settings.saveEndpoint(
-            plan.url, plan.key, plan.keyOrigin, plan.autoSend, plan.origin?.key.orEmpty()
+            plan.url, plan.key, plan.keyOrigin, plan.autoSend, originKey,
+            EndpointApproval.afterSave(
+                settings.endpointTrust(), originKey, plan.ack, plan.network, plan.clearRefused
+            )
         )
         settings.llmModel = modelInput.text.toString().trim()
         settings.localOnlyLlm = findViewById<MaterialSwitch>(R.id.localOnlySwitch).isChecked
@@ -2738,5 +2872,8 @@ class SettingsActivity : AppCompatActivity() {
 
         /** Saved-state key for [pendingEncryptedBackup]. */
         private const val KEY_PENDING_BACKUP = "pending_encrypted_backup"
+
+        /** How long Save waits for a plain http host to be looked up. */
+        private const val PROBE_TIMEOUT_MS = 5_000L
     }
 }
