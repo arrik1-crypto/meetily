@@ -143,12 +143,56 @@ object ImportBatch {
     /** Caption files read in one launch; the ones after them are left out. */
     const val MAX_CAPTION_FILES = 20
 
+    /** The caption files of one launch, added together. */
+    const val MAX_CAPTION_BYTES = 16L * 1024 * 1024
+
+    /**
+     * The lines of the caption files of one launch, added together. Every
+     * line becomes transcript the library holds in memory when it is
+     * listed, so this, more than the bytes, is what bounds how much one
+     * launch can add to that.
+     */
+    const val MAX_CAPTION_LINES = 200_000
+
     /**
      * The files of one launch from outside Recap: the queue's room for
      * recordings and the caption files. A share with more is refused whole
      * (ImportIntake.verdict).
      */
     const val MAX_FILES = JobQueue.MAX_IMPORTS + MAX_CAPTION_FILES
+
+    /** Why a caption file was left out of a launch. */
+    enum class CaptionLimit {
+        /** It came after the [MAX_CAPTION_FILES]th. */
+        TOO_MANY,
+
+        /** With it, the launch's caption files would be over the byte or the line budget. */
+        TOO_MUCH
+    }
+
+    /**
+     * How many bytes caption file number [ordinal] (from 1, in the order the
+     * files came) may have, when the ones imported before it had [usedBytes]
+     * together. 0: it is left out without being read.
+     */
+    fun captionAllowance(ordinal: Int, usedBytes: Long): Long =
+        if (ordinal > MAX_CAPTION_FILES) {
+            0L
+        } else {
+            minOf(SubtitleImport.MAX_BYTES.toLong(), MAX_CAPTION_BYTES - usedBytes).coerceAtLeast(0L)
+        }
+
+    /** The same in lines (SubtitleImport.lineCount), after [usedLines]. */
+    fun captionLineAllowance(ordinal: Int, usedLines: Int): Int =
+        if (ordinal > MAX_CAPTION_FILES) {
+            0
+        } else {
+            minOf(SubtitleImport.MAX_LINES, MAX_CAPTION_LINES - usedLines).coerceAtLeast(0)
+        }
+
+    /** Why an allowance was 0, or why a file was over what it was allowed. */
+    fun captionLimit(ordinal: Int): CaptionLimit =
+        if (ordinal > MAX_CAPTION_FILES) CaptionLimit.TOO_MANY else CaptionLimit.TOO_MUCH
 
     /** Which of a batch go to the queue, by position, and which are left out. */
     data class Admission(val admitted: List<Int>, val leftOut: List<Int>)

@@ -312,6 +312,299 @@ class SubtitleImportTest {
         SubtitleImport.parse(bytes)
     }
 
+    // --- Files built to cost time or memory ----------------------------------
+
+    private val timing = "00:00.000 --> 00:01.000"
+
+    /** About two megabytes of [unit], as one line. */
+    private fun long(unit: String) = unit.repeat(2 * 1024 * 1024 / unit.length)
+
+    @Test(timeout = 10_000)
+    fun aLineOfVoiceTagsThatNeverCloseIsReadInOnePass() {
+        val cue = ok("WEBVTT\n\n$timing\n${long("<v ")}\n").cues.single()
+        assertNull(cue.speaker)
+        assertTrue(cue.text.startsWith("<v <v"))
+    }
+
+    @Test(timeout = 10_000)
+    fun aLineOfVoiceClassesThatNeverCloseIsReadInOnePass() {
+        val cue = ok("WEBVTT\n\n$timing\n${long("<v.")}\n").cues.single()
+        assertNull(cue.speaker)
+        assertEquals(1, ok("WEBVTT\n\n$timing\n<v ${long("n")}\nHello\n").cues.size)
+    }
+
+    @Test(timeout = 10_000)
+    fun aLineOfOverrideBlocksThatNeverCloseIsReadInOnePass() {
+        val cue = ok("1\n00:00:01,000 --> 00:00:02,000\n${long("{\\")}\n").cues.single()
+        assertTrue(cue.text.startsWith("{\\{\\"))
+    }
+
+    @Test(timeout = 10_000)
+    fun aLineOfTagsAndEntitiesThatNeverCloseIsReadInOnePass() {
+        for (unit in listOf("<b ", "</", "&amp", "&#", "&#x", "< ", "<00:00:01.000", "{", "\\")) {
+            assertEquals(unit, 1, ok("WEBVTT\n\n$timing\n${long(unit)}\n").cues.size)
+        }
+    }
+
+    @Test(timeout = 10_000)
+    fun aTimingLineWithMegabytesAfterItsTimesIsStillATimingLine() {
+        val cue = ok("WEBVTT\n\n$timing ${long("a ")}\nHello\n").cues.single()
+        assertEquals("Hello", cue.text)
+        assertEquals(1_000L, cue.endMs)
+        assertEquals(0L to 1_000L, SubtitleImport.timingOf("$timing\t${long("x:1 ")}"))
+    }
+
+    @Test(timeout = 10_000)
+    fun megabytesWhereATimeShouldBeAreNotATime() {
+        assertNull(SubtitleImport.timingOf(long("9") + " --> 00:01.000"))
+        assertNull(SubtitleImport.timingOf("00:01.000 --> " + long("9")))
+        assertNull(SubtitleImport.timingOf("00:01.000 -->" + long(" ")))
+        assertNull(SubtitleImport.timingOf(long(" ") + "--> 00:01.000"))
+        assertEquals(Problem.NO_CUES, problem("1\n${long("9")} --> 00:00:02,000\nText\n"))
+    }
+
+    @Test(timeout = 20_000)
+    fun manyCuesWithoutBlankLinesBetweenThemAreReadInOnePass() {
+        // Two lines a cue, nothing between them: one block of 150,000 lines.
+        val text = buildString {
+            repeat(75_000) { append("0:0-->0:0\n").append("a\n") }
+        }
+        val result = ok(text)
+        assertEquals(75_000, result.cues.size)
+        assertEquals(150_001, result.lines)
+    }
+
+    // --- Timing lines --------------------------------------------------------
+
+    @Test
+    fun timingLinesAreReadAsLenientlyAsBefore() {
+        assertEquals(1_000L to 2_000L, SubtitleImport.timingOf("00:00:01.000 --> 00:00:02.000"))
+        assertEquals(1_000L to 2_000L, SubtitleImport.timingOf("  00:01.000-->00:02.000  "))
+        assertEquals(
+            1_000L to 2_000L,
+            SubtitleImport.timingOf("00:00:01.000 --> 00:00:02.000 align:start position:10% line:0")
+        )
+        assertEquals(1_000L to 2_000L, SubtitleImport.timingOf("00:01.000\t-->\t00:02.000\tX1:40"))
+        // A no-break space after the arrow, and one glued to the end time.
+        assertEquals(1_000L to 2_000L, SubtitleImport.timingOf("00:01.000 -->\u00A000:02.000"))
+        assertEquals(1_000L to 2_000L, SubtitleImport.timingOf("\u00A000:01.000\u00A0--> 00:02.000\u00A0"))
+        // An end before its start is held at the start.
+        assertEquals(5_000L to 5_000L, SubtitleImport.timingOf("00:05.000 --> 00:04.000"))
+        assertNull(SubtitleImport.timingOf("00:01.000 00:02.000"))
+        assertNull(SubtitleImport.timingOf("00:01.000 -->"))
+        assertNull(SubtitleImport.timingOf("00:01.000 -->   \t"))
+        assertNull(SubtitleImport.timingOf("--> 00:02.000"))
+        assertNull(SubtitleImport.timingOf("00:01.000 --> later"))
+        assertNull(SubtitleImport.timingOf("00:00:01.000 extra --> 00:00:02.000"))
+    }
+
+    /** The reader this one replaced, which copied and split the whole line. */
+    private fun timingAsBefore(line: String): Pair<Long, Long>? {
+        val arrow = line.indexOf("-->")
+        if (arrow < 0) return null
+        val start = SubtitleImport.timestampMs(line.substring(0, arrow).trim()) ?: return null
+        val endToken = line.substring(arrow + 3).trim()
+            .split(' ', '\t').firstOrNull { it.isNotBlank() } ?: return null
+        val end = SubtitleImport.timestampMs(endToken) ?: return null
+        return start to maxOf(end, start)
+    }
+
+    @Test
+    fun randomTimingLinesReadAsTheyDidBefore() {
+        val random = java.util.Random(11)
+        fun <T> pick(list: List<T>): T = list[random.nextInt(list.size)]
+        // Lines shaped like timing lines, right and wrong in every part.
+        val times = listOf(
+            "00:00:01.000", "1:02:03,5", "02:03", "9999:59:59.999", "0:0", "00:61:00", "12.5", "",
+            "x", "00:00:01." + "0".repeat(24)
+        )
+        val gaps = listOf("", " ", "\t", "  ", " \t ")
+        val arrows = listOf("-->", "-->", "-->", "->", "--> -->", "")
+        val tails = listOf("", " align:start", "\tX1:40 X2:600", " --> 00:09.000", "x", " ")
+        var timings = 0
+        repeat(100_000) {
+            val line = pick(gaps) + pick(times) + pick(gaps) + pick(arrows) + pick(gaps) +
+                pick(times) + pick(tails)
+            val expected = timingAsBefore(line)
+            if (expected != null) timings++
+            assertEquals(line, expected, SubtitleImport.timingOf(line))
+        }
+        // The lines were worth comparing: many of them are timing lines.
+        assertTrue("only $timings timing lines", timings > 5_000)
+        // And lines of no shape at all.
+        val pieces = times + gaps + arrows + listOf("0", ":", ".", ",", "-", ">")
+        repeat(100_000) {
+            val line = buildString { repeat(random.nextInt(9)) { append(pick(pieces)) } }
+            assertEquals(line, timingAsBefore(line), SubtitleImport.timingOf(line))
+        }
+    }
+
+    // --- Speaker names from a file -------------------------------------------
+
+    @Test
+    fun voiceTagsReadAsBefore() {
+        assertEquals("Alice" to "Hi", SubtitleImport.cleanLine("<v Alice>Hi</v>"))
+        assertEquals("Alice Smith" to "Hi", SubtitleImport.cleanLine("<v.first.loud Alice Smith>Hi"))
+        assertEquals("Bob" to "Yes.", SubtitleImport.cleanLine("<v\tBob  >Yes.</v>"))
+        assertEquals("Tom & Jerry" to "Hi", SubtitleImport.cleanLine("<v Tom &amp; Jerry>Hi"))
+        assertEquals(null to "Hi", SubtitleImport.cleanLine("<v>Hi</v>"))
+        assertEquals(null to "Hi", SubtitleImport.cleanLine("<v.loud>Hi</v>"))
+        assertEquals(null to "Hi there", SubtitleImport.cleanLine("<i>Hi</i> {\\an8}there"))
+        // The first voice tag of a line names its speaker.
+        assertEquals("Ann" to "one two", SubtitleImport.cleanLine("<v Ann>one <v Ben>two"))
+    }
+
+    @Test
+    fun aVoiceNameIsOneCleanBoundedLine() {
+        val (name, text) = SubtitleImport.cleanLine("<v Ali\u0007ce\u2028Sm\u202Eith\u200F >Hello")
+        assertEquals("Ali ce Smith", name)
+        assertEquals("Hello", text)
+        // A direction mark written as an entity is dropped as well.
+        assertEquals("Alice", SubtitleImport.cleanLine("<v &#x202E;Alice&lrm;>Hi").first)
+        val long = SubtitleImport.cleanLine("<v " + "n".repeat(500) + ">Hi").first
+        assertEquals("n".repeat(60), long)
+        // Nothing but marks and spaces is no name.
+        assertNull(SubtitleImport.cleanLine("<v \u202E \u200F>Hi").first)
+    }
+
+    @Test
+    fun aVoiceTagThatRunsIntoAnotherTagNamesNoSpeaker() {
+        val (name, text) = SubtitleImport.cleanLine("<v Alice <b>bold</b> text")
+        assertNull(name)
+        assertEquals("<v Alice bold text", text)
+        assertNull(SubtitleImport.cleanLine("<v Alice").first)
+    }
+
+    @Test
+    fun speakerNamesAreCleanedHoweverTheCueWasMade() {
+        val cues = listOf(
+            SubtitleImport.Cue(0, 1_000, "One", "  Jane\r\nSmith\u202E "),
+            SubtitleImport.Cue(1_000, 2_000, "Two", "x".repeat(300)),
+            SubtitleImport.Cue(2_000, 3_000, "Three", "\u200F\u2028")
+        )
+        val m = SubtitleImport.toMeeting("id", "t", cues, 10_000L)
+        assertEquals(listOf("Jane Smith", "x".repeat(60), null), m.segments.map { it.speaker })
+        assertEquals(listOf("Jane Smith", "x".repeat(60)), m.attendees)
+    }
+
+    @Test(timeout = 20_000)
+    fun aFileWithEndlessSpeakersGivesFiftyAttendees() {
+        val cues = List(100_000) { SubtitleImport.Cue(it * 10L, it * 10L + 5, "t", "Person $it") }
+        val m = SubtitleImport.toMeeting("id", "t", cues, 5_000_000L)
+        assertEquals(SubtitleImport.MAX_ATTENDEES, m.attendees.size)
+        assertEquals(50, SubtitleImport.MAX_ATTENDEES)
+        assertEquals("Person 0", m.attendees.first())
+        assertEquals("Person 49", m.attendees.last())
+        // Later speakers still label their own lines.
+        assertEquals("Person 99999", m.segments.last().speaker)
+        assertEquals(100_000, m.segments.size)
+    }
+
+    // --- The date ------------------------------------------------------------
+
+    @Test
+    fun aMeetingIsDatedAtMostADayBeforeItsImport() {
+        val now = 1_700_000_000_000L
+        val day = 24L * 60 * 60 * 1000
+        assertEquals(day, SubtitleImport.MAX_BACKDATE_MS)
+        val threeWeeks = ok("WEBVTT\n\n00:00:01.000 --> 504:00:00.000\nLong.\n").cues
+        assertEquals(now - day, SubtitleImport.toMeeting("a", "t", threeWeeks, now).createdAtMs)
+        val year = ok("WEBVTT\n\n9999:00:00.000 --> 9999:59:59.999\nLate.\n").cues
+        val m = SubtitleImport.toMeeting("b", "t", year, now)
+        assertEquals(now - day, m.createdAtMs)
+        // The line keeps the time the file gives it.
+        assertEquals(9999L * 3_600_000, m.segments.single().audioMs)
+        // Up to a day, the captions' own length still decides.
+        val twoHours = ok("WEBVTT\n\n00:00:01.000 --> 02:00:00.000\nFine.\n").cues
+        assertEquals(now - 7_200_000L, SubtitleImport.toMeeting("c", "t", twoHours, now).createdAtMs)
+        assertEquals(now, SubtitleImport.toMeeting("d", "t", emptyList(), now).createdAtMs)
+    }
+
+    // --- Lines ---------------------------------------------------------------
+
+    private val oneCue = "1\n00:00:01,000 --> 00:00:02,000\nHi"
+
+    @Test
+    fun linesAreCountedAsTheSplitWouldGiveThem() {
+        assertEquals(1, SubtitleImport.lineCount(""))
+        assertEquals(1, SubtitleImport.lineCount("a"))
+        assertEquals(2, SubtitleImport.lineCount("a\n"))
+        assertEquals(2, SubtitleImport.lineCount("a\r\nb"))
+        assertEquals(2, SubtitleImport.lineCount("a\rb"))
+        assertEquals(3, SubtitleImport.lineCount("a\r\rb"))
+        assertEquals(3, SubtitleImport.lineCount("a\n\rb"))
+        assertEquals(3, SubtitleImport.lineCount("\r\n\r\n"))
+        assertEquals(2, SubtitleImport.lineCount("a\r"))
+        val random = java.util.Random(5)
+        val alphabet = "ab\r\n\n\r "
+        repeat(2_000) {
+            val text = buildString {
+                repeat(random.nextInt(40)) { append(alphabet[random.nextInt(alphabet.length)]) }
+            }
+            val split = text.replace("\r\n", "\n").replace('\r', '\n').split('\n').size
+            assertEquals(split, SubtitleImport.lineCount(text))
+        }
+        assertEquals(3, ok(oneCue).lines)
+    }
+
+    @Test(timeout = 20_000)
+    fun aFileWithTooManyLinesIsRefusedBeforeItIsSplit() {
+        assertEquals(200_000, SubtitleImport.MAX_LINES)
+        // The cue's three lines and blank ones up to the limit: still read.
+        val atLimit = oneCue + "\n".repeat(SubtitleImport.MAX_LINES - 3)
+        assertEquals(SubtitleImport.MAX_LINES, SubtitleImport.lineCount(atLimit))
+        assertEquals(SubtitleImport.MAX_LINES, ok(atLimit).lines)
+        assertEquals(Problem.TOO_LARGE, problem(atLimit + "\n"))
+        assertEquals(Problem.TOO_LARGE, problem("\r".repeat(SubtitleImport.MAX_LINES)))
+        assertEquals(Problem.TOO_LARGE, problem("\r\n".repeat(SubtitleImport.MAX_LINES)))
+    }
+
+    @Test
+    fun aFileWithMoreLinesThanTheCallerHasRoomForIsLeftUnread() {
+        assertTrue(SubtitleImport.parse(oneCue, maxLines = 3) is Result.Ok)
+        assertEquals(Result.OverAllowance, SubtitleImport.parse(oneCue, maxLines = 2))
+        assertEquals(Result.OverAllowance, SubtitleImport.parse(oneCue, maxLines = 0))
+        assertEquals(Result.OverAllowance, SubtitleImport.parse(oneCue.toByteArray(), maxLines = 2))
+        assertEquals(3, (SubtitleImport.parse(oneCue.toByteArray(), maxLines = 3) as Result.Ok).lines)
+        // Too many for any launch is said as that, whatever room is left.
+        val tooMany = "\n".repeat(SubtitleImport.MAX_LINES)
+        assertEquals(Result.Failed(Problem.TOO_LARGE), SubtitleImport.parse(tooMany, maxLines = 2))
+        // More room than a file may use changes nothing.
+        assertEquals(Result.Failed(Problem.TOO_LARGE), SubtitleImport.parse(tooMany, maxLines = Int.MAX_VALUE))
+    }
+
+    @Test
+    fun aFileMayHaveFourMegabytes() {
+        assertEquals(4 * 1024 * 1024, SubtitleImport.MAX_BYTES)
+    }
+
+    // --- Cancel --------------------------------------------------------------
+
+    @Test
+    fun cancelStopsTheReading() {
+        assertEquals(Result.Cancelled, SubtitleImport.parse(zoom) { true })
+        assertEquals(Result.Cancelled, SubtitleImport.parse(zoom.toByteArray()) { true })
+        assertTrue(SubtitleImport.parse(zoom) { false } is Result.Ok)
+    }
+
+    @Test
+    fun cancelIsSeenPartWayThroughALongFile() {
+        val text = buildString {
+            append("WEBVTT\n\n")
+            repeat(5_000) { append("00:00:01.000 --> 00:00:02.000\nLine $it\n\n") }
+        }
+        var asked = 0
+        assertEquals(Result.Cancelled, SubtitleImport.parse(text) { ++asked > 100 })
+        assertEquals(101, asked)
+        // Without blank lines the cues are one block; Cancel is seen inside it.
+        asked = 0
+        val oneBlock = buildString {
+            repeat(5_000) { append("00:00:01.000 --> 00:00:02.000\nLine $it\n") }
+        }
+        assertEquals(Result.Cancelled, SubtitleImport.parse(oneBlock) { ++asked > 100 })
+        assertEquals(101, asked)
+    }
+
     // --- Text encodings ------------------------------------------------------
 
     @Test

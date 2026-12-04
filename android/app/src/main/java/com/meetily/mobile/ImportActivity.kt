@@ -682,6 +682,9 @@ class ImportActivity : AppCompatActivity() {
     private sealed class Outcome {
         class Queued(val result: ImportQueue.Result) : Outcome()
         class Caption(val result: SubtitleFiles.Outcome) : Outcome()
+
+        /** A caption file over what one launch may bring; not read, or not kept. */
+        class LeftOut(val why: ImportBatch.CaptionLimit) : Outcome()
     }
 
     /**
@@ -754,11 +757,41 @@ class ImportActivity : AppCompatActivity() {
         progress.progress = 0
         Thread {
             // Caption files first: each takes a moment and needs nothing else.
+            // One launch brings a bounded number of them, and a bounded
+            // amount of text between them (ImportBatch.captionAllowance);
+            // the ones past that are left out and listed in the summary. A
+            // file that fails still counts as one of the files, and only
+            // what was imported counts towards the amount.
+            var ordinal = 0
+            var usedBytes = 0L
+            var usedLines = 0
             for ((i, file) in files.withIndex()) {
                 if (file.kind != ImportBatch.Kind.SUBTITLE) continue
                 if (run.cancelled) break
+                ordinal++
+                val maxBytes = ImportBatch.captionAllowance(ordinal, usedBytes)
+                val maxLines = ImportBatch.captionLineAllowance(ordinal, usedLines)
+                if (maxBytes <= 0L || maxLines <= 0) {
+                    outcomes[i] = Outcome.LeftOut(ImportBatch.captionLimit(ordinal))
+                    continue
+                }
                 runOnUiThread { run.screen?.showBatchStep(i, files) }
-                outcomes[i] = Outcome.Caption(SubtitleFiles.import(app, file.uri, file.name))
+                val result = SubtitleFiles.import(app, file.uri, file.name, maxBytes, maxLines) {
+                    run.cancelled
+                }
+                when (result) {
+                    // Stays without an outcome: listed as cancelled.
+                    is SubtitleFiles.Outcome.Cancelled -> Unit
+                    is SubtitleFiles.Outcome.OverBatchLimit ->
+                        outcomes[i] = Outcome.LeftOut(ImportBatch.CaptionLimit.TOO_MUCH)
+                    else -> {
+                        if (result is SubtitleFiles.Outcome.Imported) {
+                            usedBytes += result.bytes
+                            usedLines += result.lines
+                        }
+                        outcomes[i] = Outcome.Caption(result)
+                    }
+                }
             }
             runOnUiThread {
                 (run.screen ?: this).queueBatchMedia(run, files, modelKey, language, outcomes)
@@ -872,8 +905,13 @@ class ImportActivity : AppCompatActivity() {
                     }
                     is SubtitleFiles.Outcome.Failed ->
                         getString(R.string.import_sub_failed_one, only.name, r.reason)
+                    // Neither is kept as a caption outcome (runBatch).
+                    else -> null
                 }
-                // Cancelled before it was read: nothing to say.
+                // One file alone is within what a launch may bring, so this
+                // does not come up; were it to, the reason is still said.
+                is Outcome.LeftOut -> leftOutLine(outcome.why, only.name)
+                // Cancelled before it was read, or while: nothing to say.
                 null -> if (only.kind == ImportBatch.Kind.UNSUPPORTED) {
                     getString(R.string.import_batch_unsupported_one)
                 } else {
@@ -929,6 +967,15 @@ class ImportActivity : AppCompatActivity() {
 
     private var summaryDialog: AlertDialog? = null
 
+    /** Why caption files ([names]) were left out of a launch, as a summary line. */
+    private fun leftOutLine(why: ImportBatch.CaptionLimit, names: String): String = when (why) {
+        ImportBatch.CaptionLimit.TOO_MANY -> getString(
+            R.string.import_batch_left_too_many_transcripts, ImportBatch.MAX_CAPTION_FILES, names
+        )
+        ImportBatch.CaptionLimit.TOO_MUCH ->
+            getString(R.string.import_batch_left_transcripts_size, names)
+    }
+
     /** The summary's paragraphs: what came in first, then what was left out and why. */
     private fun batchSummary(
         files: List<Picked>,
@@ -939,6 +986,8 @@ class ImportActivity : AppCompatActivity() {
         val transcripts = mutableListOf<String>()
         val notes = mutableListOf<String>()
         val full = mutableListOf<String>()
+        val tooManyTranscripts = mutableListOf<String>()
+        val tooMuchTranscript = mutableListOf<String>()
         val noSound = mutableListOf<String>()
         val unreadable = mutableListOf<String>()
         val unsupported = mutableListOf<String>()
@@ -959,6 +1008,12 @@ class ImportActivity : AppCompatActivity() {
                     }
                     is SubtitleFiles.Outcome.Failed ->
                         notes.add(getString(R.string.import_sub_failed_one, file.name, r.reason))
+                    // Neither is kept as a caption outcome (runBatch).
+                    else -> Unit
+                }
+                is Outcome.LeftOut -> when (outcome.why) {
+                    ImportBatch.CaptionLimit.TOO_MANY -> tooManyTranscripts.add(file.name)
+                    ImportBatch.CaptionLimit.TOO_MUCH -> tooMuchTranscript.add(file.name)
                 }
                 is Outcome.Queued -> when (outcome.result) {
                     ImportQueue.Result.QUEUED -> queued.add(file.name)
@@ -997,6 +1052,12 @@ class ImportActivity : AppCompatActivity() {
                     com.meetily.mobile.data.JobQueue.MAX_IMPORTS, names(full)
                 )
             )
+        }
+        if (tooManyTranscripts.isNotEmpty()) {
+            lines.add(leftOutLine(ImportBatch.CaptionLimit.TOO_MANY, names(tooManyTranscripts)))
+        }
+        if (tooMuchTranscript.isNotEmpty()) {
+            lines.add(leftOutLine(ImportBatch.CaptionLimit.TOO_MUCH, names(tooMuchTranscript)))
         }
         if (noSound.isNotEmpty()) lines.add(getString(R.string.import_batch_left_no_sound, names(noSound)))
         if (unreadable.isNotEmpty()) {

@@ -3,6 +3,7 @@ package com.meetily.mobile
 import com.meetily.mobile.data.ImportBatch
 import com.meetily.mobile.data.ImportBatch.Kind
 import com.meetily.mobile.data.JobQueue
+import com.meetily.mobile.data.SubtitleImport
 import com.meetily.mobile.whisper.VideoAudio
 import com.meetily.mobile.whisper.VideoAudio.Keep
 import org.junit.Assert.assertEquals
@@ -166,6 +167,71 @@ class ImportBatchTest {
         assertTrue(none.admitted.isEmpty() && none.leftOut.isEmpty())
         assertEquals(listOf(0, 1, 2), ImportBatch.admit(3, queued = 0).admitted)
         assertEquals(listOf(0), ImportBatch.admit(1, queued = 19).admitted)
+    }
+
+    // --- How much one launch may bring ---------------------------------------
+
+    private val mb = 1024L * 1024
+
+    @Test
+    fun aLaunchReadsTwentyCaptionFilesAndSixteenMegabytesOfThem() {
+        assertEquals(20, ImportBatch.MAX_CAPTION_FILES)
+        assertEquals(16 * mb, ImportBatch.MAX_CAPTION_BYTES)
+        // The first file may be as large as any one file may.
+        assertEquals(SubtitleImport.MAX_BYTES.toLong(), ImportBatch.captionAllowance(1, 0L))
+        assertEquals(4 * mb, ImportBatch.captionAllowance(4, 12 * mb))
+        // What is left of the launch's total, once that is less.
+        assertEquals(1 * mb, ImportBatch.captionAllowance(20, 15 * mb))
+        assertEquals(1L, ImportBatch.captionAllowance(7, 16 * mb - 1))
+        assertEquals(0L, ImportBatch.captionAllowance(7, 16 * mb))
+        assertEquals(0L, ImportBatch.captionAllowance(7, 17 * mb))
+        // The twenty-first is not read, however small the others were.
+        assertEquals(SubtitleImport.MAX_BYTES.toLong(), ImportBatch.captionAllowance(20, 0L))
+        assertEquals(0L, ImportBatch.captionAllowance(21, 0L))
+    }
+
+    @Test
+    fun aLaunchReadsTwoHundredThousandLinesOfCaptions() {
+        assertEquals(200_000, ImportBatch.MAX_CAPTION_LINES)
+        assertEquals(SubtitleImport.MAX_LINES, ImportBatch.captionLineAllowance(1, 0))
+        assertEquals(50_000, ImportBatch.captionLineAllowance(2, 150_000))
+        assertEquals(1, ImportBatch.captionLineAllowance(2, 199_999))
+        assertEquals(0, ImportBatch.captionLineAllowance(2, 200_000))
+        assertEquals(0, ImportBatch.captionLineAllowance(2, 250_000))
+        assertEquals(0, ImportBatch.captionLineAllowance(21, 0))
+    }
+
+    @Test
+    fun aFileLeftOutSaysWhichLimitItMet() {
+        assertEquals(ImportBatch.CaptionLimit.TOO_MUCH, ImportBatch.captionLimit(1))
+        assertEquals(ImportBatch.CaptionLimit.TOO_MUCH, ImportBatch.captionLimit(20))
+        assertEquals(ImportBatch.CaptionLimit.TOO_MANY, ImportBatch.captionLimit(21))
+    }
+
+    /**
+     * Many files of many short lines each: small in bytes, large as
+     * transcript. The lines are what the launch is held to.
+     */
+    @Test
+    fun thirteenLongTranscriptsInOneLaunchBringTwoHundredThousandLinesAtMost() {
+        val fileLines = 99_999
+        val fileBytes = 1_200_000L
+        var usedBytes = 0L
+        var usedLines = 0
+        var imported = 0
+        for (ordinal in 1..13) {
+            val bytes = ImportBatch.captionAllowance(ordinal, usedBytes)
+            val lines = ImportBatch.captionLineAllowance(ordinal, usedLines)
+            if (bytes <= 0L || lines <= 0) continue
+            if (fileBytes > bytes || fileLines > lines) continue
+            usedBytes += fileBytes
+            usedLines += fileLines
+            imported++
+        }
+        assertEquals(2, imported)
+        assertTrue(usedLines <= ImportBatch.MAX_CAPTION_LINES)
+        // By bytes alone all thirteen would have come in.
+        assertTrue(13 * fileBytes <= ImportBatch.MAX_CAPTION_BYTES)
     }
 
     @Test

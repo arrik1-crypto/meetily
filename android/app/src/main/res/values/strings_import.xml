@@ -34,6 +34,11 @@
         <item quantity="other">%d transcripts were imported as meetings without audio.</item>
     </plurals>
     <string name="import_batch_left_full">Not added, because the queue holds at most %1$d imports: %2$s. Add them again once some have finished.</string>
+    <!-- Caption files over what one share or pick may bring
+         (ImportBatch.captionAllowance): more of them than fit, or more text
+         between them, in bytes or in lines. -->
+    <string name="import_batch_left_too_many_transcripts">Not added, because at most %1$d transcripts can be added at a time: %2$s. Add them again separately.</string>
+    <string name="import_batch_left_transcripts_size">Not added, because too much transcript text was added at one time: %1$s. Add them again separately.</string>
     <string name="import_batch_left_no_sound">Not added, because there is no sound to transcribe: %1$s.</string>
     <string name="import_batch_left_unreadable">Not added, because the file could not be read: %1$s.</string>
     <string name="import_batch_left_unsupported">Not added, because it is not audio, video or a WebVTT or SRT transcript: %1$s.</string>
@@ -79,7 +84,7 @@
         <item quantity="one">In \u201c%1$s\u201d, %2$d caption had a time that could not be read and was left out.</item>
         <item quantity="other">In \u201c%1$s\u201d, %2$d captions had times that could not be read and were left out.</item>
     </plurals>
-    <string name="import_sub_unreadable">the file could not be opened.</string>
+    <string name="import_sub_unreadable">the file could not be read.</string>
     <string name="import_sub_save_failed">the meeting could not be saved. Check that the phone has free space.</string>
     <string name="import_sub_empty">it has no captions in it.</string>
     <string name="import_sub_not_captions">it is not a WebVTT or SRT transcript.</string>
