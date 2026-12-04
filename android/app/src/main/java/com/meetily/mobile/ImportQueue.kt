@@ -46,6 +46,15 @@ object ImportQueue {
     private val stoppedBatches: MutableSet<String> =
         java.util.concurrent.ConcurrentHashMap.newKeySet()
 
+    /** Files being copied for the queue right now; see [isStaging]. */
+    private val staging = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /**
+     * True while a file is being copied for the queue ([stage]): its copy
+     * has no job yet. OrphanSweep deletes nothing then.
+     */
+    fun isStaging(): Boolean = staging.get() > 0
+
     /** Stops staging the rest of batch [batchId]; see [stoppedBatches]. */
     fun stopBatch(batchId: String) {
         if (batchId.isNotBlank()) stoppedBatches.add(batchId)
@@ -147,6 +156,11 @@ object ImportQueue {
      * (VideoAudioExtractor); otherwise, or when the remux fails, the file is
      * copied as it is. Either way what is written has a budget: the space
      * free on the phone less a reserve (ImportSpace).
+     *
+     * Written under this process's work name (VideoAudioExtractor), and
+     * given its queued name by one rename once whole: a copy the process
+     * did not live to finish is removed at the next start
+     * (VideoAudioExtractor.sweepStale) and is never in a backup.
      */
     private fun stage(
         app: Context,
@@ -159,18 +173,16 @@ object ImportQueue {
         batchSize: Int = 0,
         batchId: String = ""
     ): Result {
+        staging.incrementAndGet()
         // Outside the try so a copy that dies part-way (a dropped cloud
         // stream, a full disk) is deleted: no job ever names it.
         var partial: java.io.File? = null
         return try {
-            val stagedId = "queued-" + UUID.randomUUID()
             val keep = VideoAudioExtractor.planFor(app, uri)
             if (keep == VideoAudio.Keep.NO_SOUND) return Result.NO_SOUND
             var staged: java.io.File? = null
             if (keep.remuxes) {
-                val sound = AudioStore.newImportFile(
-                    app, stagedId, VideoAudio.storedName(sourceName, keep)
-                )
+                val sound = VideoAudioExtractor.newExtractFile(app, sourceName, keep)
                 partial = sound
                 // A failed remux has already deleted its file.
                 when (VideoAudioExtractor.extract(app, uri, keep, sound, cancelled) {}) {
@@ -183,7 +195,7 @@ object ImportQueue {
             // How the copy ended; DONE as well when the remuxed sound is
             // used and nothing is copied.
             var end = ImportSpace.End.DONE
-            val kept = staged ?: AudioStore.newImportFile(app, stagedId, sourceName).also { copy ->
+            val work = staged ?: VideoAudioExtractor.newWorkFile(app, sourceName).also { copy ->
                 partial = copy
                 val meter = ImportSpace.meterFor(copy.parentFile)
                 end = MediaOpen.stream(app, uri).use { src ->
@@ -197,15 +209,23 @@ object ImportQueue {
                 }
             }
             if (end == ImportSpace.End.NO_SPACE) {
-                kept.delete()
+                work.delete()
                 Result.NO_SPACE
             } else if (end == ImportSpace.End.CANCELLED || cancelled()) {
-                kept.delete()
+                work.delete()
                 Result.CANCELLED
-            } else if (kept.length() <= 0L) {
-                kept.delete()
+            } else if (work.length() <= 0L) {
+                work.delete()
                 Result.FAILED
             } else {
+                // Whole: it takes the name the queue knows it by
+                // ("queued-<id>.<ext>"), then its job is written.
+                val kept = AudioStore.newImportFile(app, "queued-" + UUID.randomUUID(), work.name)
+                if (!work.renameTo(kept)) {
+                    work.delete()
+                    return Result.FAILED
+                }
+                partial = kept
                 JobQueue.enqueue(
                     app,
                     JobQueue.Job(
@@ -226,6 +246,8 @@ object ImportQueue {
         } catch (_: Throwable) {
             partial?.delete()
             Result.FAILED
+        } finally {
+            staging.decrementAndGet()
         }
     }
 }

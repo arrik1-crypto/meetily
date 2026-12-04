@@ -97,9 +97,15 @@ object BackupManager {
      * (ImportQueue): the job that names it is not in the backup, so restored
      * it would be audio nothing refers to, and the import renames it away
      * when it starts, maybe while a backup is reading the folder.
+     *
+     * Not a file still being written for an import, named with
+     * VideoAudio.EXTRACT_PREFIX: a video's sound being remuxed, or a file
+     * being copied for the queue (ImportQueue.stage). Nothing names it yet,
+     * and it is incomplete.
      */
     internal fun backsUpAudio(name: String): Boolean =
-        !ClearVoice.isCopyName(name) && !name.startsWith(STAGED_IMPORT_PREFIX)
+        !ClearVoice.isCopyName(name) && !name.startsWith(STAGED_IMPORT_PREFIX) &&
+            !name.startsWith(com.meetily.mobile.whisper.VideoAudio.EXTRACT_PREFIX)
 
     /** [export], AES-256-GCM-encrypted under [passphrase]. */
     fun exportEncrypted(context: Context, out: OutputStream, passphrase: CharArray) {
@@ -208,6 +214,7 @@ object BackupManager {
      *
      * One restore at a time: each clears the staging directory at its
      * start, which is the other's work in progress, so a second one waits.
+     * Counted from before it waits to after its last file ([isRestoring]).
      */
     fun import(
         context: Context,
@@ -215,6 +222,14 @@ object BackupManager {
         passphrase: CharArray?,
         agreed: Found,
         replaceExisting: Boolean = false
+    ): Restored = whileRestoring { importLocked(context, input, passphrase, agreed, replaceExisting) }
+
+    private fun importLocked(
+        context: Context,
+        input: InputStream,
+        passphrase: CharArray?,
+        agreed: Found,
+        replaceExisting: Boolean
     ): Restored = synchronized(RESTORE_LOCK) {
         val filesDir = context.filesDir
         // What an earlier restore left when its process died goes before
@@ -258,6 +273,39 @@ object BackupManager {
             restore.restored, restore.skipped, trash.leftInTrash, restore.keptOnPhone, restore.voiceProfiles
         )
     }
+
+    /** Restores under way or waiting for [RESTORE_LOCK]; see [isRestoring]. */
+    private val restoring = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** Restores begun in this process; see [restoresStarted]. */
+    private val restoresBegun = java.util.concurrent.atomic.AtomicLong(0)
+
+    private inline fun <T> whileRestoring(block: () -> T): T {
+        restoresBegun.incrementAndGet()
+        restoring.incrementAndGet()
+        try {
+            return block()
+        } finally {
+            restoring.decrementAndGet()
+        }
+    }
+
+    /**
+     * True while a restore ([import]) runs or waits to, from before it
+     * writes anything to after it has moved its last file. A restore puts a
+     * meeting's file in place by deleting or renaming, so a meeting can be
+     * missing for an instant: nothing may delete a file because no meeting
+     * names it meanwhile (MainActivity.findInterruptedWork, OrphanSweep,
+     * AudioRemoval.settlePending).
+     */
+    fun isRestoring(): Boolean = restoring.get() > 0
+
+    /**
+     * How many restores this process has begun. A pass that read the
+     * library before deleting compares it: a restore that began, and maybe
+     * ended, since then can have named what it is about to delete.
+     */
+    fun restoresStarted(): Long = restoresBegun.get()
 
     /**
      * Reads the whole backup without writing anything, for what the user is

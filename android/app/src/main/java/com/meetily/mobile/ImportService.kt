@@ -442,12 +442,18 @@ class ImportService : Service() {
                         if (directImport) {
                             // With the model the importer runs, which it
                             // records on the meeting: the one a continuation
-                            // has to use.
+                            // has to use. And with the name of the copy the
+                            // importer makes next, as it names it: a run
+                            // that dies before the meeting is first saved
+                            // leaves that copy to this marker alone.
                             com.meetily.mobile.data.JobQueue.markRunning(
                                 this, com.meetily.mobile.data.JobQueue.KIND_CHECK, id,
                                 modelKey?.takeIf { it.isNotBlank() } ?: settings.whisperModel,
                                 firstTranscript = true,
-                                language = language.orEmpty()
+                                language = language.orEmpty(),
+                                audioCopy = com.meetily.mobile.data.AudioStore.importName(
+                                    id, adoptFile ?: sourceName
+                                )
                             )
                         }
                         main.post {

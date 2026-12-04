@@ -69,6 +69,17 @@ object VideoAudioExtractor {
         )
 
     /**
+     * As [newExtractFile], for a file copied whole for the queue
+     * (ImportQueue.stage): this process's work name until the copy is
+     * complete and takes its queued name, so a copy the process did not live
+     * to finish is removed by [sweepStale] and never exported in a backup.
+     */
+    fun newWorkFile(context: Context, sourceName: String): File =
+        AudioStore.newImportFile(
+            context, VideoAudio.extractName(processToken, UUID.randomUUID().toString()), sourceName
+        )
+
+    /**
      * Deletes remuxed files a previous process left behind (it died between
      * the remux and the import adopting it). Files this process is writing
      * carry its own token and are left alone.

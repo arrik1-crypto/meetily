@@ -777,11 +777,27 @@ class MainActivity : AppCompatActivity() {
         // A marker counts as dead only while nothing runs: a run started
         // since offerInterruptedWork looked owns its marker.
         if (!JobGate.canStartBatch()) return null
+        // A restore replacing a meeting's file, or writing one, is no moment
+        // to decide that a meeting is not there. The next resume looks again.
+        if (com.meetily.mobile.data.BackupManager.isRestoring()) return null
         // A run that died before its meeting was ever saved (a file import
         // killed during its first batch) left a marker nothing can offer.
         // Nothing is running (canStartBatch above), so every marker is dead.
+        // A direct import's copy goes with its marker: nothing else names it.
+        val trashed by lazy { com.meetily.mobile.data.MeetingTrash(app).ids() }
         for (dead in queue.interrupted(queue.load(app))) {
             if (dead.kind != queue.KIND_IMPORT && !store.exists(dead.meetingId)) {
+                val copy = if (dead.audioCopy.isBlank()) {
+                    null
+                } else {
+                    InterruptedOffer.copyToDelete(dead, false, dead.meetingId in trashed)
+                }
+                // Asked again just before: a run started meanwhile owns its marker.
+                if (copy != null && JobGate.canStartBatch() &&
+                    !com.meetily.mobile.data.BackupManager.isRestoring()
+                ) {
+                    AudioStore.delete(app, copy)
+                }
                 queue.finished(app, dead.kind, dead.meetingId)
             }
         }

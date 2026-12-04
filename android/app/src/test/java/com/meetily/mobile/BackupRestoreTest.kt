@@ -5,6 +5,7 @@ import com.meetily.mobile.data.BackupManager
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.Trash
 import com.meetily.mobile.security.BackupCrypto
+import com.meetily.mobile.whisper.VideoAudio
 import com.meetily.mobile.whisper.VoiceProfileStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,6 +51,16 @@ class BackupRestoreTest {
         assertFalse(BackupManager.backsUpAudio("queued-0b6e4c1a-1f2d-4c3b-9a8e-7d6c5b4a3f21.m4a"))
         // A meeting id that merely contains the word is not staged.
         assertTrue(BackupManager.backsUpAudio("m1-queued-copy.aac"))
+    }
+
+    @Test
+    fun audio_leavesOutFilesStillBeingWrittenForAnImport() {
+        // A video's sound being remuxed, or a file being copied for the queue.
+        assertFalse(BackupManager.backsUpAudio(VideoAudio.extractName("0a1b2c3d4e5f", "u1") + ".m4a"))
+        assertFalse(BackupManager.backsUpAudio("extract-0a1b2c3d4e5f-u1.bin"))
+        assertFalse(BackupManager.backsUpAudio("queued-u1.m4a"))
+        assertFalse(BackupManager.backsUpAudio("m1.clear.m4a"))
+        assertTrue(BackupManager.backsUpAudio("m1-extract-copy.aac"))
     }
 
     private fun entries(bytes: ByteArray): Map<String, String> {

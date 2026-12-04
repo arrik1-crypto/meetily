@@ -200,18 +200,22 @@ class MeetingTrash(private val context: Context) {
      * shared clips, audio with its waveform cache and clear-voice copy, the
      * staged accuracy check, staged speaker names, its reminders), then its
      * own file. A file that no longer parses names nothing that can be
-     * found, so only it goes, with the reminders showing for its meeting.
-     * Should the same meeting be back in the library (never expected),
-     * those files are its files and stay. Caller holds [LOCK].
+     * found: it goes with what is found by its meeting's id alone
+     * (MeetingAssets.deleteById) and the reminders showing for it, and the
+     * files it named are left to OrphanSweep, which can tell once it is gone
+     * that nothing names them. Should the same meeting be back in the
+     * library (never expected), those files are its files and stay. Caller
+     * holds [LOCK].
      */
     private fun erase(entry: Trash.Entry): Boolean {
         val file = folder.fileOf(entry)
         if (!file.isFile) return false
-        val meeting = folder.read(entry, Trash.ENTRY_FIELDS + ACTION_ITEMS)
+        val meeting = folder.read(entry, MeetingAssets.FIELDS)
         val store = MeetingStore(context)
         if (meeting != null && !store.exists(entry.id) && !store.exists(meeting.id)) {
             MeetingAssets.deleteAll(context, meeting)
         } else if (meeting == null && !store.exists(entry.id)) {
+            runCatching { MeetingAssets.deleteById(context, entry.id) }
             runCatching {
                 com.meetily.mobile.reminders.Reminders.forgetMeeting(context, entry.id, emptyList())
             }

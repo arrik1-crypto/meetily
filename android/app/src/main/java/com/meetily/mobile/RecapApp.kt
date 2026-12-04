@@ -76,6 +76,9 @@ class RecapApp : Application() {
             // What a backup restore had written aside when its process died:
             // up to most of the backup, in a directory no screen lists.
             runCatching { com.meetily.mobile.data.BackupManager.sweepStaleRestore(this) }
+            // A photo or file being copied into a meeting when the process
+            // died: the part written, aside from the folders backups read.
+            runCatching { com.meetily.mobile.data.CopyAside.sweepStale(filesDir) }
         }.start()
     }
 

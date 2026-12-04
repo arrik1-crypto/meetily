@@ -47,6 +47,21 @@ internal object InterruptedOffer {
         }
 
     /**
+     * The audio copy to delete with a dead run marker, or null: a direct
+     * import's own copy (JobQueue.Job.audioCopy), named after the marker's
+     * meeting, when that meeting is neither in the library ([inLibrary]) nor
+     * in Recently deleted ([inTrash]). Such a run died before its meeting was
+     * first saved, so nothing else names the copy. A marker written before
+     * the copy was named on it deletes nothing.
+     */
+    fun copyToDelete(job: JobQueue.Job, inLibrary: Boolean, inTrash: Boolean): String? =
+        job.audioCopy.takeIf {
+            job.kind == JobQueue.KIND_CHECK && job.interrupted && !inLibrary && !inTrash &&
+                job.meetingId.isNotBlank() && it.startsWith(job.meetingId + ".") &&
+                com.meetily.mobile.data.SafeFiles.isPlainName(it)
+        }
+
+    /**
      * Whether an offer worked out off the main thread may open its prompt
      * now: the screen is still showing ([visible]), no prompt is up already
      * (this one, or the crash report's, which goes first and asks again when
