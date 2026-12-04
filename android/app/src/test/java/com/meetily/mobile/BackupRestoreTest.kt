@@ -3,8 +3,12 @@ package com.meetily.mobile
 import com.meetily.mobile.data.Attachment
 import com.meetily.mobile.data.BackupManager
 import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.data.Trash
+import com.meetily.mobile.security.BackupCrypto
+import com.meetily.mobile.whisper.VoiceProfileStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -12,12 +16,17 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
  * Backups: which audio goes in, a file that vanishes mid-export, and what a
- * restore that keeps this phone's copies leaves alone.
+ * restore that keeps this phone's copies leaves alone. Then the restore
+ * itself, run against a directory: what it writes must come from the
+ * meetings it restores, never from the order of the archive's entries, and
+ * it leaves nothing behind that no meeting names.
  */
 class BackupRestoreTest {
 
@@ -117,5 +126,591 @@ class BackupRestoreTest {
         val result = BackupManager.Restored(4, 0)
         assertEquals(0, result.keptOnPhone)
         assertEquals(0, result.leftInTrash)
+        assertEquals(0, result.voiceProfiles)
+    }
+
+    // --- The restore, against a directory ------------------------------------
+
+    private fun bytes(text: String): ByteArray = text.toByteArray(Charsets.UTF_8)
+
+    private fun json(meeting: Meeting): ByteArray = bytes(meeting.toJson().toString())
+
+    private fun zipOf(entries: List<Pair<String, ByteArray>>): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            for ((name, content) in entries) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(content)
+                zip.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
+    /** A phone's private storage: its meetings and their files. */
+    private inner class Phone(name: String) {
+        val filesDir: File = folder.newFolder(name)
+
+        fun has(meeting: Meeting) {
+            put("meetings/${meeting.id}.json", meeting.toJson().toString())
+        }
+
+        fun put(path: String, content: String) {
+            File(filesDir, path).apply { parentFile!!.mkdirs() }.writeText(content)
+        }
+
+        fun read(path: String): String? = File(filesDir, path).takeIf { it.isFile }?.readText()
+
+        fun title(id: String): String? =
+            read("meetings/$id.json")?.let { Meeting.fromJson(org.json.JSONObject(it)).title }
+
+        /** Every file under it, by path. Empty directories are not listed. */
+        fun files(): Set<String> =
+            filesDir.walkTopDown().filter { it.isFile }.mapTo(sortedSetOf()) { it.relativeTo(filesDir).path }
+
+        /** No entry written aside is left, in any of the places a restore stages to. */
+        fun assertNothingStaged() {
+            assertFalse(File(filesDir, BackupManager.STAGING_DIR).exists())
+            assertFalse(File(filesDir, "voice_profiles.json.restore").exists())
+            assertFalse(File(filesDir, "voiceprint-audio.restore").exists())
+        }
+
+        fun restore(
+            zip: ByteArray,
+            replace: Set<String> = emptySet(),
+            trash: Trash.RestoreGuard = Trash.RestoreGuard(emptySet(), Trash.Held()),
+            usable: () -> Long = { Long.MAX_VALUE / 2 },
+            maxEntries: Int = BackupManager.MAX_ENTRIES,
+            maxMeetingBytes: Long = BackupManager.MAX_MEETING_BYTES,
+            mergeVoices: (File, File) -> Int = { _, _ -> 0 }
+        ): BackupManager.Restore {
+            val restore = BackupManager.Restore(
+                filesDir, replace, trash, usable,
+                mergeVoices = mergeVoices, maxEntries = maxEntries, maxMeetingBytes = maxMeetingBytes
+            )
+            restore.run(ByteArrayInputStream(zip))
+            return restore
+        }
+    }
+
+    /** A backup of one meeting with its recording, waveform, photo and attachment. */
+    private fun backupOf(id: String, title: String = "From the backup"): List<Pair<String, ByteArray>> = listOf(
+        "meetings/$id.json" to json(meeting(id, "$id.aac", "${id}_1.jpg").apply { this.title = title }),
+        "audio/$id.aac" to bytes("backup audio $id"),
+        "audio/$id.aac.peaks" to bytes("backup peaks $id"),
+        "photos/${id}_1.jpg" to bytes("backup photo $id"),
+        "attachments/${id}_2_deck.pdf" to bytes("backup deck $id")
+    )
+
+    private fun filesOf(id: String): Set<String> = sortedSetOf(
+        "meetings/$id.json", "audio/$id.aac", "audio/$id.aac.peaks", "photos/${id}_1.jpg",
+        "attachments/${id}_2_deck.pdf"
+    )
+
+    @Test
+    fun restore_bringsANewMeetingWithItsFiles_whicheverComesFirst() {
+        val entries = backupOf("n1")
+        for ((i, order) in listOf(entries, entries.reversed()).withIndex()) {
+            val phone = Phone("new$i")
+            val result = phone.restore(zipOf(order))
+            assertEquals(1, result.restored)
+            assertEquals(0, result.skipped)
+            assertEquals(filesOf("n1"), phone.files())
+            assertEquals("backup audio n1", phone.read("audio/n1.aac"))
+            assertEquals("backup photo n1", phone.read("photos/n1_1.jpg"))
+            phone.assertNothingStaged()
+        }
+    }
+
+    @Test
+    fun restore_neverWritesOverAFileOfAMeetingItDoesNotRestore_whateverTheOrder() {
+        // The recording's name is known to whoever was once sent it.
+        val cover = backupOf("cover")
+        val planted = listOf("audio/x1.aac" to bytes("someone else's audio"))
+        val archives = listOf(
+            planted + cover,
+            cover + planted,
+            // No meeting entry at all.
+            planted
+        )
+        for ((i, archive) in archives.withIndex()) {
+            val phone = Phone("overwrite$i")
+            phone.has(meeting("x1", "x1.aac"))
+            phone.put("audio/x1.aac", "the phone's recording")
+            val result = phone.restore(zipOf(archive))
+            assertEquals("the phone's recording", phone.read("audio/x1.aac"))
+            assertEquals(if (archive.size > 1) 1 else 0, result.restored)
+            assertEquals(0, result.keptOnPhone)
+            phone.assertNothingStaged()
+        }
+    }
+
+    @Test
+    fun restore_refusesAMeetingThatNamesAnotherMeetingsFile() {
+        // Erasing the planted meeting later would erase the file it names.
+        val claims = listOf(
+            meeting("planted", "x1.aac"),
+            // The waveform and the clear-voice copy belong to x1 as well.
+            meeting("planted", "x1.aac.peaks"),
+            meeting("planted", null).apply { clearVoiceFile = "x1.clear.m4a" },
+            meeting("planted", null, "x1_1.jpg"),
+            meeting("planted", null).apply { attachmentsList.add(Attachment("x1_2_deck.pdf", "deck.pdf")) }
+        )
+        for ((i, claim) in claims.withIndex()) {
+            for (filesFirst in listOf(false, true)) {
+                val phone = Phone("claim$i$filesFirst")
+                phone.has(meeting("x1", "x1.aac", "x1_1.jpg"))
+                phone.put("audio/x1.aac", "the phone's recording")
+                phone.put("photos/x1_1.jpg", "the phone's photo")
+                val before = phone.files()
+                val entries = listOf(
+                    "meetings/planted.json" to json(claim),
+                    "audio/x1.aac" to bytes("someone else's audio"),
+                    "photos/x1_1.jpg" to bytes("someone else's photo")
+                )
+                val result = phone.restore(zipOf(if (filesFirst) entries.reversed() else entries))
+                assertEquals(0, result.restored)
+                assertEquals(1, result.skipped)
+                assertEquals(before, phone.files())
+                assertEquals("the phone's recording", phone.read("audio/x1.aac"))
+                assertEquals("the phone's photo", phone.read("photos/x1_1.jpg"))
+                phone.assertNothingStaged()
+            }
+        }
+    }
+
+    @Test
+    fun restore_refusesAMeetingThatNamesAFileOfADeletedMeeting() {
+        for (filesFirst in listOf(false, true)) {
+            val phone = Phone("trashclaim$filesFirst")
+            phone.put("audio/t1.aac", "a deleted meeting's recording")
+            val trash = Trash.RestoreGuard(setOf("t1"), Trash.heldBy(meeting("t1", "t1.aac")))
+            val entries = listOf(
+                "meetings/planted.json" to json(meeting("planted", "t1.aac")),
+                "audio/t1.aac" to bytes("someone else's audio")
+            )
+            val result = phone.restore(zipOf(if (filesFirst) entries.reversed() else entries), trash = trash)
+            assertEquals(0, result.restored)
+            assertEquals(1, result.skipped)
+            assertEquals(setOf("audio/t1.aac"), phone.files())
+            assertEquals("a deleted meeting's recording", phone.read("audio/t1.aac"))
+        }
+    }
+
+    @Test
+    fun restore_leavesRecentlyDeletedAlone_whateverTheOrder() {
+        val entries = backupOf("t1") + ("photos/t1_9.jpg" to bytes("a photo only the backup's copy names"))
+        val copy = meeting("t1", "t1.aac", "t1_1.jpg", "t1_9.jpg")
+        val archive = listOf("meetings/t1.json" to json(copy)) + entries.drop(1)
+        for ((i, order) in listOf(archive, archive.reversed()).withIndex()) {
+            val phone = Phone("trash$i")
+            phone.put("audio/t1.aac", "a deleted meeting's recording")
+            val trash = Trash.RestoreGuard(setOf("t1"), Trash.heldBy(meeting("t1", "t1.aac", "t1_1.jpg")))
+            val result = phone.restore(zipOf(order), trash = trash)
+            assertEquals(0, result.restored)
+            assertEquals(0, result.skipped)
+            assertEquals(1, trash.leftInTrash)
+            // Not brought back, not written over, and none of its files landed.
+            assertEquals(setOf("audio/t1.aac"), phone.files())
+            assertEquals("a deleted meeting's recording", phone.read("audio/t1.aac"))
+            phone.assertNothingStaged()
+        }
+    }
+
+    @Test
+    fun restore_keepsThePhonesCopyAndItsFiles_unlessReplaceWasAgreed() {
+        // The backup's copy still names a photo deleted here since.
+        val copy = meeting("x1", "x1.aac", "x1_1.jpg", "x1_9.jpg").apply { title = "From the backup" }
+        val archive = listOf("meetings/x1.json" to json(copy)) + backupOf("x1").drop(1) +
+            ("photos/x1_9.jpg" to bytes("backup photo 9"))
+        fun phone(name: String) = Phone(name).apply {
+            has(meeting("x1", "x1.aac", "x1_1.jpg").apply { title = "Edited on the phone" })
+            put("audio/x1.aac", "the phone's recording")
+            put("photos/x1_1.jpg", "the phone's photo")
+        }
+        for ((i, order) in listOf(archive, archive.reversed()).withIndex()) {
+            val kept = phone("kept$i")
+            val before = kept.files()
+            val result = kept.restore(zipOf(order))
+            assertEquals(0, result.restored)
+            assertEquals(1, result.keptOnPhone)
+            assertEquals(0, result.skipped)
+            assertEquals("Edited on the phone", kept.title("x1"))
+            assertEquals("the phone's recording", kept.read("audio/x1.aac"))
+            assertEquals("the phone's photo", kept.read("photos/x1_1.jpg"))
+            // Nothing landed that the kept meeting does not name here.
+            assertEquals(before, kept.files())
+            kept.assertNothingStaged()
+
+            val replaced = phone("replaced$i")
+            val swapped = replaced.restore(zipOf(order), replace = setOf("x1"))
+            assertEquals(1, swapped.restored)
+            assertEquals(0, swapped.keptOnPhone)
+            assertEquals("From the backup", replaced.title("x1"))
+            assertEquals("backup audio x1", replaced.read("audio/x1.aac"))
+            assertEquals("backup photo x1", replaced.read("photos/x1_1.jpg"))
+            assertEquals("backup photo 9", replaced.read("photos/x1_9.jpg"))
+            replaced.assertNothingStaged()
+        }
+    }
+
+    @Test
+    fun restore_replacesOnlyTheMeetingsThatWereAgreed() {
+        // The file is read once to ask and once to restore; the second read
+        // may hold a meeting the question never counted.
+        val phone = Phone("agreed")
+        for (id in listOf("x1", "y1")) {
+            phone.has(meeting(id, "$id.aac").apply { title = "Edited on the phone" })
+            phone.put("audio/$id.aac", "the phone's recording $id")
+        }
+        val result = phone.restore(zipOf(backupOf("x1") + backupOf("y1")), replace = setOf("x1"))
+        assertEquals(1, result.restored)
+        assertEquals(1, result.keptOnPhone)
+        assertEquals("From the backup", phone.title("x1"))
+        assertEquals("backup audio x1", phone.read("audio/x1.aac"))
+        assertEquals("Edited on the phone", phone.title("y1"))
+        assertEquals("the phone's recording y1", phone.read("audio/y1.aac"))
+        assertFalse(File(phone.filesDir, "photos/y1_1.jpg").exists())
+    }
+
+    @Test
+    fun restore_countsOnlyTheFirstEntryForAMeeting() {
+        val phone = Phone("twice")
+        val result = phone.restore(
+            zipOf(
+                listOf(
+                    "meetings/n1.json" to json(meeting("n1", null).apply { title = "First" }),
+                    // The same file name by another path.
+                    "meetings/./n1.json" to json(meeting("n1", null).apply { title = "Second" }),
+                    "audio/a.aac" to bytes("one"),
+                    "audio/./a.aac" to bytes("two")
+                )
+            )
+        )
+        assertEquals(1, result.restored)
+        assertEquals(2, result.skipped)
+        assertEquals("First", phone.title("n1"))
+    }
+
+    @Test
+    fun restore_leavesNothingBehindThatNoMeetingNames() {
+        val phone = Phone("orphans")
+        var merged = 0
+        val result = phone.restore(
+            zipOf(
+                listOf(
+                    "audio/orphan.aac" to bytes("no meeting names this"),
+                    "photos/orphan.jpg" to bytes("nor this"),
+                    "attachments/orphan.pdf" to bytes("nor this"),
+                    "photos/../../meetings/planted.json" to bytes("{}"),
+                    "audio/.." to bytes("not a name"),
+                    "somewhere/else.bin" to bytes("not a backup's entry"),
+                    "voiceprint-audio/junk.pcm" to bytes("banked audio"),
+                    "voice_profiles.json" to bytes("{\"profiles\":[]}")
+                ) + backupOf("n1")
+            ),
+            mergeVoices = { profiles, audio ->
+                merged++
+                // Staged for the store's merge, which takes what it wants.
+                assertEquals("{\"profiles\":[]}", profiles.readText())
+                assertEquals(listOf("junk.pcm"), audio.list()!!.toList())
+                3
+            }
+        )
+        assertEquals(1, merged)
+        assertEquals(3, result.voiceProfiles)
+        assertEquals(1, result.restored)
+        // The name that is not one.
+        assertEquals(1, result.skipped)
+        assertEquals(filesOf("n1"), phone.files())
+        phone.assertNothingStaged()
+    }
+
+    @Test
+    fun restore_thatFailsPartWay_keepsWhatItRestoredAndLeavesNothingStaged() {
+        val noise = ByteArray(200_000).also { java.util.Random(7).nextBytes(it) }
+        val whole = zipOf(
+            backupOf("n1") + listOf(
+                "voice_profiles.json" to bytes("{\"profiles\":[]}"),
+                "audio/orphan.aac" to bytes("no meeting names this"),
+                "audio/cut.bin" to noise
+            )
+        )
+        // The stream drops inside the last entry.
+        val cut = whole.copyOf(whole.size - 150_000)
+        val phone = Phone("cut")
+        var merged = 0
+        assertThrows(IOException::class.java) {
+            phone.restore(cut, mergeVoices = { _, _ -> merged++ })
+        }
+        // A list from an archive that was not read to its end is not merged.
+        assertEquals(0, merged)
+        assertEquals(filesOf("n1"), phone.files())
+        assertEquals("backup audio n1", phone.read("audio/n1.aac"))
+        phone.assertNothingStaged()
+    }
+
+    @Test
+    fun restore_clearsWhatAnEarlierOneLeft() {
+        val phone = Phone("stale")
+        phone.put("${BackupManager.STAGING_DIR}/audio/n1.aac", "left by a restore that died")
+        phone.put("voice_profiles.json.restore", "{\"profiles\":[{\"name\":\"Stale\",\"emb\":[1]}]}")
+        phone.put("voiceprint-audio.restore/stale.pcm", "left too")
+        var merged = 0
+        val result = phone.restore(
+            zipOf(listOf("meetings/n1.json" to json(meeting("n1", "n1.aac")))),
+            mergeVoices = { profiles, audio ->
+                merged++
+                assertFalse(profiles.exists())
+                assertEquals(emptyList<String>(), audio.list().orEmpty().toList())
+                0
+            }
+        )
+        assertEquals(1, merged)
+        assertEquals(1, result.restored)
+        // The stale recording was not taken for the new meeting's.
+        assertEquals(setOf("meetings/n1.json"), phone.files())
+        phone.assertNothingStaged()
+        // The sweep at app start does the same without a restore.
+        phone.put("${BackupManager.STAGING_DIR}/photos/p.jpg", "left again")
+        BackupManager.clearStaging(phone.filesDir)
+        phone.assertNothingStaged()
+        assertEquals(setOf("meetings/n1.json"), phone.files())
+    }
+
+    @Test
+    fun restore_skipsAnEntryOverItsSizeLimit() {
+        val phone = Phone("sizes")
+        var banked = emptyList<String>()
+        val small = json(meeting("n1", null))
+        val result = phone.restore(
+            zipOf(
+                listOf(
+                    "meetings/big.json" to json(meeting("big", null).apply { notes = "n".repeat(5_000) }),
+                    "meetings/n1.json" to small,
+                    // Banked voice audio is never longer than the store writes it.
+                    "voiceprint-audio/fits.pcm" to ByteArray(VoiceProfileStore.MAX_AUDIO_BYTES.toInt()),
+                    "voiceprint-audio/long.pcm" to ByteArray(VoiceProfileStore.MAX_AUDIO_BYTES.toInt() + 1)
+                )
+            ),
+            // A meeting of exactly the limit is restored.
+            maxMeetingBytes = small.size.toLong(),
+            mergeVoices = { _, audio ->
+                banked = audio.list().orEmpty().toList()
+                0
+            }
+        )
+        assertEquals(1, result.restored)
+        assertEquals(2, result.skipped)
+        assertEquals(setOf("meetings/n1.json"), phone.files())
+        assertEquals(listOf("fits.pcm"), banked)
+        assertEquals(64L * 1024 * 1024, BackupManager.MAX_MEETING_BYTES)
+    }
+
+    @Test
+    fun restore_skipsAMeetingNestedTooDeeply() {
+        fun nested(id: String, depth: Int): ByteArray {
+            val text = meeting(id, null).toJson().toString()
+            return bytes(text.dropLast(1) + ",\"x\":" + "[".repeat(depth) + "]".repeat(depth) + "}")
+        }
+        val phone = Phone("deep")
+        val result = phone.restore(
+            zipOf(
+                listOf(
+                    "meetings/shallow.json" to nested("shallow", 20),
+                    "meetings/deep.json" to nested("deep", 5_000)
+                )
+            )
+        )
+        assertEquals(1, result.restored)
+        assertEquals(1, result.skipped)
+        assertEquals(setOf("meetings/shallow.json"), phone.files())
+    }
+
+    @Test
+    fun restore_holdsMeetingsToTheNumberOfFilesTheyMayName() {
+        // Every name a restored meeting gives is remembered until the end.
+        val phone = Phone("names")
+        phone.has(meeting("x1", "x1.aac"))
+        val crowded = meeting("crowded", null).apply {
+            for (i in 0 until BackupManager.MAX_MEETING_FILES) photos.add("crowded_$i.jpg")
+        }
+        val result = phone.restore(
+            zipOf(
+                listOf(
+                    "meetings/crowded.json" to json(crowded),
+                    // Kept as it is here: what such a copy names is not remembered either.
+                    "meetings/x1.json" to json(crowded.copy(id = "x1")),
+                    "photos/crowded_1.jpg" to bytes("a photo"),
+                    "meetings/n1.json" to json(meeting("n1", "n1.aac", "n1_1.jpg")),
+                    "meetings/n2.json" to json(meeting("n2", "n2.aac", "n2_1.jpg")),
+                    "meetings/n3.json" to json(meeting("n3", "n3.aac", "n3_1.jpg"))
+                )
+            ),
+            // Five names a meeting here: the third would be the fifteenth.
+            maxEntries = 14
+        )
+        assertEquals(2, result.restored)
+        assertEquals(1, result.keptOnPhone)
+        assertEquals(2, result.skipped)
+        assertEquals(setOf("meetings/x1.json", "meetings/n1.json", "meetings/n2.json"), phone.files())
+    }
+
+    @Test
+    fun restore_neverReplacesADirectory() {
+        val phone = Phone("dir")
+        // The stores keep directories beside their files (shared clips).
+        phone.put("audio/clips/recap-clip-x1-1.wav", "a clip")
+        val result = phone.restore(
+            zipOf(
+                listOf(
+                    "meetings/n1.json" to json(meeting("n1", "clips")),
+                    "audio/clips" to bytes("not a directory")
+                )
+            )
+        )
+        assertEquals(1, result.restored)
+        assertEquals(1, result.skipped)
+        assertEquals("a clip", phone.read("audio/clips/recap-clip-x1-1.wav"))
+    }
+
+    @Test
+    fun restore_stopsBeforeThePhoneIsFull() {
+        // Nothing to spare: not one byte is written, and nothing is left.
+        val full = Phone("full")
+        assertThrows(BackupManager.OutOfSpaceException::class.java) {
+            full.restore(zipOf(backupOf("n1")), usable = { BackupManager.RESERVE_BYTES })
+        }
+        assertEquals(emptySet<String>(), full.files())
+        full.assertNothingStaged()
+
+        // Room for the meetings and the first recording only.
+        val phone = Phone("tight")
+        fun used(): Long = phone.filesDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        val noise = ByteArray(100_000).also { java.util.Random(3).nextBytes(it) }
+        val archive = zipOf(
+            listOf(
+                "meetings/n1.json" to json(meeting("n1", "n1.aac")),
+                "meetings/n2.json" to json(meeting("n2", "n2.aac")),
+                "audio/n1.aac" to noise,
+                "audio/n2.aac" to noise
+            )
+        )
+        assertThrows(BackupManager.OutOfSpaceException::class.java) {
+            phone.restore(archive, usable = { BackupManager.RESERVE_BYTES + 150_000 - used() })
+        }
+        // What was restored before it stopped is kept, whole; the recording
+        // that did not fit left nothing, here or in the staging directory.
+        assertEquals(setOf("meetings/n1.json", "meetings/n2.json", "audio/n1.aac"), phone.files())
+        assertEquals(100_000L, File(phone.filesDir, "audio/n1.aac").length())
+        phone.assertNothingStaged()
+    }
+
+    @Test
+    fun spaceBudget_asksAgainAndStopsAtTheReserve() {
+        var free = 1_000L
+        var asked = 0
+        val budget = BackupManager.SpaceBudget({ asked++; free }, reserve = 400L)
+        // 600 above the reserve.
+        budget.spend(500)
+        assertEquals(1, asked)
+        budget.spend(100)
+        assertEquals(1, asked)
+        // Used up: the phone is asked again, and has room again.
+        free = 2_000L
+        budget.spend(1_000)
+        assertEquals(2, asked)
+        assertFalse(budget.isSpent())
+        // Something else took the room meanwhile.
+        free = 450L
+        assertThrows(BackupManager.OutOfSpaceException::class.java) { budget.spend(700) }
+        free = 399L
+        assertTrue(budget.isSpent())
+        // A phone that cannot say how much room it has allows nothing.
+        assertThrows(BackupManager.OutOfSpaceException::class.java) {
+            BackupManager.SpaceBudget({ 0L }).spend(1)
+        }
+        assertEquals(200L * 1024 * 1024, BackupManager.RESERVE_BYTES)
+    }
+
+    @Test
+    fun restore_stopsPastTheEntryLimit() {
+        val phone = Phone("many")
+        val archive = zipOf(
+            backupOf("n1") + listOf(
+                "meetings/n2.json" to json(meeting("n2", null)),
+                "attachments/n2_2_deck.pdf" to bytes("backup deck n2"),
+                "photos/eighth.jpg" to bytes("one too many"),
+                "meetings/n3.json" to json(meeting("n3", null))
+            )
+        )
+        assertThrows(BackupManager.TooManyEntriesException::class.java) {
+            phone.restore(archive, maxEntries = 7)
+        }
+        // The meetings read before the limit stay, with their files.
+        assertEquals(filesOf("n1") + "meetings/n2.json" + "attachments/n2_2_deck.pdf", phone.files())
+        phone.assertNothingStaged()
+        // Asked first, the same archive is refused before anything is written.
+        assertThrows(BackupManager.TooManyEntriesException::class.java) {
+            BackupManager.inspect(File(phone.filesDir, "meetings"), ByteArrayInputStream(archive), null, maxEntries = 7)
+        }
+        assertEquals(200_000, BackupManager.MAX_ENTRIES)
+    }
+
+    // --- What is asked before a restore --------------------------------------
+
+    private fun encrypted(zip: ByteArray, passphrase: String): ByteArray {
+        val out = ByteArrayOutputStream()
+        BackupCrypto.encryptingStream(passphrase.toCharArray(), out).use { it.write(zip) }
+        return out.toByteArray()
+    }
+
+    @Test
+    fun inspect_readsTheWholeArchive_andTellsAPlainZipFromAnEncryptedBackup() {
+        val phone = Phone("inspect")
+        phone.has(meeting("x1", "x1.aac"))
+        val meetingsDir = File(phone.filesDir, "meetings")
+        // Another entry ahead of the meetings must not hide them.
+        val zip = zipOf(
+            listOf("audio/first.aac" to bytes("a")) + backupOf("x1") + backupOf("n1") + listOf(
+                "voiceprint-audio/v.pcm" to bytes("v"),
+                "voice_profiles.json" to bytes("{}"),
+                "somewhere/else.bin" to bytes("?")
+            )
+        )
+        val before = phone.files()
+        val plain = BackupManager.inspect(meetingsDir, ByteArrayInputStream(zip), null)
+        assertFalse(plain.encrypted)
+        assertEquals(2, plain.meetings)
+        assertEquals(10, plain.files)
+        assertEquals(setOf("x1"), plain.onPhone)
+        assertFalse(BackupManager.sniffEncrypted(ByteArrayInputStream(zip)))
+        // Reading it wrote nothing.
+        assertEquals(before, phone.files())
+
+        val sealed = encrypted(zip, "correct horse battery")
+        assertTrue(BackupManager.sniffEncrypted(ByteArrayInputStream(sealed)))
+        val found = BackupManager.inspect(meetingsDir, ByteArrayInputStream(sealed), "correct horse battery".toCharArray())
+        assertEquals(plain.copy(encrypted = true), found)
+        assertThrows(BackupCrypto.WrongPassphraseException::class.java) {
+            BackupManager.inspect(meetingsDir, ByteArrayInputStream(sealed), "another passphrase".toCharArray())
+        }
+    }
+
+    @Test
+    fun restore_refusesAPlainZipWhereAnEncryptedBackupWasRead() {
+        val zip = zipOf(backupOf("n1"))
+        val askedAboutEncrypted = BackupManager.Found(true, 1, 4, emptySet())
+        val askedAboutPlain = askedAboutEncrypted.copy(encrypted = false)
+        val passphrase = "correct horse battery".toCharArray()
+        // The plain zip was never the file the user was asked about.
+        assertThrows(BackupManager.ChangedException::class.java) {
+            BackupManager.agreedArchive(ByteArrayInputStream(zip), passphrase, askedAboutEncrypted)
+        }
+        // A plain zip the user confirmed, and an encrypted backup either way.
+        BackupManager.agreedArchive(ByteArrayInputStream(zip), null, askedAboutPlain).close()
+        val sealed = encrypted(zip, "correct horse battery")
+        BackupManager.agreedArchive(ByteArrayInputStream(sealed), passphrase, askedAboutEncrypted).close()
+        BackupManager.agreedArchive(ByteArrayInputStream(sealed), passphrase, askedAboutPlain).close()
     }
 }

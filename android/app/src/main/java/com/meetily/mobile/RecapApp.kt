@@ -68,6 +68,9 @@ class RecapApp : Application() {
             // A long meeting shared as a file is needed only while the share
             // target reads it; one left from an earlier run goes now.
             runCatching { com.meetily.mobile.export.MeetingShareFile.sweep(this) }
+            // What a backup restore had written aside when its process died:
+            // up to most of the backup, in a directory no screen lists.
+            runCatching { com.meetily.mobile.data.BackupManager.sweepStaleRestore(this) }
         }.start()
     }
 

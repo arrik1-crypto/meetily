@@ -229,11 +229,14 @@ object Trash {
      * changed behind the user's back: a meeting in it is not restored over
      * or brought back (its id is skipped and counted), and neither are the
      * files it names, nor the ones the backup's own copy of it names, which
-     * would otherwise land as files no meeting refers to. A backup writes
-     * its meetings before their files, so a skipped copy's names are known
-     * before its files come up. Pure; used by BackupManager.
+     * would otherwise land as files no meeting refers to. The restore asks
+     * again once it has read every entry, so a skipped copy's names count
+     * wherever its entry sat in the archive. A meeting the restore does
+     * write may not name a file a deleted meeting names ([holdsAny]): it
+     * would be deleted with whichever of the two is erased first. Pure;
+     * used by BackupManager.
      */
-    class RestoreGuard(private val trashedIds: Set<String>, held: Held) {
+    class RestoreGuard(private val trashedIds: Set<String>, private val held: Held) {
         private val audio = HashSet(held.audio)
         private val photos = HashSet(held.photos)
         private val attachments = HashSet(held.attachments)
@@ -245,6 +248,16 @@ object Trash {
         /** True when the backup's `<id>.json` names a meeting in Recently deleted. */
         fun isTrashed(meetingFileName: String): Boolean =
             meetingFileName.endsWith(SUFFIX) && meetingFileName.removeSuffix(SUFFIX) in trashedIds
+
+        /**
+         * True when a meeting in Recently deleted names any of [files]. Only
+         * what is on this phone counts, not what a [skipped] copy named, so
+         * the answer does not depend on which entries came first.
+         */
+        fun holdsAny(files: Held): Boolean =
+            files.audio.any { it in held.audio } ||
+                files.photos.any { it in held.photos } ||
+                files.attachments.any { it in held.attachments }
 
         /** Records a skipped meeting; [backupCopy] is the backup's copy when it could be read. */
         fun skipped(backupCopy: Meeting?) {

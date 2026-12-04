@@ -502,9 +502,24 @@
     <string name="backup_done">Backup saved</string>
     <string name="backup_failed">Backup failed: %1$s</string>
     <string name="restore_done">Restored %1$d meeting(s)</string>
-    <string name="restore_done_skipped">Restored %1$d meeting(s) — %2$d item(s) in the backup were damaged and were skipped; they replaced nothing on this phone.</string>
+    <string name="restore_done_skipped">Restored %1$d meeting(s) — %2$d item(s) in the backup were damaged or could not be used and were skipped; they replaced nothing on this phone.</string>
+    <!-- Added to the restore result. %1$d is how many. -->
+    <plurals name="restore_voices_added">
+        <item quantity="one">%1$d voice profile from the backup was added. It names that speaker in later meetings; you can remove it in Settings.</item>
+        <item quantity="other">%1$d voice profiles from the backup were added. They name those speakers in later meetings; you can remove them in Settings.</item>
+    </plurals>
     <string name="restore_failed">Restore failed: %1$s</string>
+    <!-- Reasons a restore failed, shown after "Restore failed: ". -->
+    <string name="restore_unreadable">this backup can\'t be read. It may be damaged.</string>
+    <string name="restore_no_space">there is not enough free space on this phone. What was restored before it stopped is kept. Free up some space, then restore again for the rest.</string>
+    <string name="restore_too_many">this file holds more items than a Recap backup can.</string>
+    <string name="restore_changed">the backup file changed while it was being read. Nothing was restored. Choose the file again.</string>
     <string name="restore_reading">Reading backup…</string>
+    <!-- Asked before a plain zip is restored, always. %1$d is how many
+         meetings it holds, %2$d how many recordings, photos, attachments
+         and voice samples. -->
+    <string name="restore_plain_title">This backup is not encrypted</string>
+    <string name="restore_plain_message">This file is a plain zip with no passphrase, so Recap can\'t tell who made it or whether it has been changed. It holds %1$d meeting(s) and %2$d file(s) such as recordings, photos and attachments.\n\nRestore it only if you trust where it came from.</string>
     <string name="backup_file_name">recap-backup.zip</string>
     <string name="backup_enc_file_name">recap-backup.recapbak</string>
     <string name="backup_encrypt_title">Protect this backup?</string>

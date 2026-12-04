@@ -1371,6 +1371,9 @@ class SettingsActivity : AppCompatActivity() {
             .setMessage(R.string.restore_passphrase_message)
             .setView(container)
             .setPositiveButton(android.R.string.ok) { _, _ ->
+                // The whole backup is read before anything is asked, which
+                // for a large one takes a while with nothing else to show.
+                Toast.makeText(this, R.string.restore_reading, Toast.LENGTH_SHORT).show()
                 doRestore(uri, pass.text.toString().toCharArray())
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -1378,57 +1381,102 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     /**
-     * Counts the backup's meetings that are on this phone too and, when
-     * there are any, asks whether the backup's copies replace them before
-     * anything is written: a replaced meeting loses every change made here
-     * since the backup, with no undo. A wrong passphrase shows here, before
-     * the question.
+     * Reads the whole backup before anything is written (BackupManager.
+     * inspect), then asks what has to be asked. A plain zip is always
+     * confirmed first, with what it holds: it carries no proof of who made
+     * it, and a file put in an encrypted backup's place must not restore
+     * as if it were that backup. A wrong passphrase shows here, before any
+     * question.
      */
     private fun doRestore(uri: Uri, passphrase: CharArray?) {
         Thread {
-            var onPhone = 0
+            var found: BackupManager.Found? = null
             val error = try {
-                onPhone = contentResolver.openInputStream(uri)?.use {
-                    BackupManager.countOnPhone(this, it, passphrase)
+                found = contentResolver.openInputStream(uri)?.use {
+                    BackupManager.inspect(this, it, passphrase)
                 } ?: throw RuntimeException(getString(R.string.platform_error_read_failed))
                 null
-            } catch (e: BackupCrypto.WrongPassphraseException) {
-                getString(R.string.restore_wrong_passphrase)
             } catch (e: Exception) {
-                e.message ?: getString(R.string.platform_error_unknown)
+                restoreError(e)
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                val backup = found
                 when {
-                    error != null -> Toast.makeText(
-                        this, getString(R.string.restore_failed, error), Toast.LENGTH_LONG
+                    error != null || backup == null -> Toast.makeText(
+                        this,
+                        getString(
+                            R.string.restore_failed,
+                            error ?: getString(R.string.platform_error_unknown)
+                        ),
+                        Toast.LENGTH_LONG
                     ).show()
-                    onPhone == 0 -> runRestore(uri, passphrase, replaceExisting = false)
+                    backup.encrypted -> askKeepOrReplace(uri, passphrase, backup)
                     else -> AlertDialog.Builder(this)
-                        .setTitle(R.string.restore_conflict_title)
+                        .setTitle(R.string.restore_plain_title)
                         .setMessage(
-                            resources.getQuantityString(R.plurals.restore_conflict_message, onPhone, onPhone)
+                            getString(R.string.restore_plain_message, backup.meetings, backup.files)
                         )
-                        // Keeping is the answer that loses nothing.
-                        .setPositiveButton(R.string.restore_keep_phone) { _, _ ->
-                            runRestore(uri, passphrase, replaceExisting = false)
+                        .setPositiveButton(R.string.backup_import) { _, _ ->
+                            askKeepOrReplace(uri, passphrase, backup)
                         }
-                        .setNegativeButton(R.string.restore_replace) { _, _ ->
-                            runRestore(uri, passphrase, replaceExisting = true)
-                        }
-                        .setNeutralButton(android.R.string.cancel, null)
+                        .setNegativeButton(android.R.string.cancel, null)
                         .show()
                 }
             }
         }.start()
     }
 
-    private fun runRestore(uri: Uri, passphrase: CharArray?, replaceExisting: Boolean) {
+    /**
+     * When some of the backup's meetings are on this phone too, asks
+     * whether the backup's copies replace them before anything is written:
+     * a replaced meeting loses every change made here since the backup,
+     * with no undo. Replace then reaches the meetings counted in [found]
+     * and no others (BackupManager.import).
+     */
+    private fun askKeepOrReplace(uri: Uri, passphrase: CharArray?, found: BackupManager.Found) {
+        val onPhone = found.onPhone.size
+        if (onPhone == 0) {
+            runRestore(uri, passphrase, found, replaceExisting = false)
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.restore_conflict_title)
+            .setMessage(
+                resources.getQuantityString(R.plurals.restore_conflict_message, onPhone, onPhone)
+            )
+            // Keeping is the answer that loses nothing.
+            .setPositiveButton(R.string.restore_keep_phone) { _, _ ->
+                runRestore(uri, passphrase, found, replaceExisting = false)
+            }
+            .setNegativeButton(R.string.restore_replace) { _, _ ->
+                runRestore(uri, passphrase, found, replaceExisting = true)
+            }
+            .setNeutralButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** Why reading or restoring a backup failed, for "Restore failed: …". */
+    private fun restoreError(e: Exception): String = when (e) {
+        is BackupCrypto.WrongPassphraseException -> getString(R.string.restore_wrong_passphrase)
+        is BackupCrypto.UnreadableException -> getString(R.string.restore_unreadable)
+        is BackupManager.OutOfSpaceException -> getString(R.string.restore_no_space)
+        is BackupManager.TooManyEntriesException -> getString(R.string.restore_too_many)
+        is BackupManager.ChangedException -> getString(R.string.restore_changed)
+        else -> e.message ?: getString(R.string.platform_error_unknown)
+    }
+
+    private fun runRestore(
+        uri: Uri,
+        passphrase: CharArray?,
+        found: BackupManager.Found,
+        replaceExisting: Boolean
+    ) {
         Thread {
             var result = BackupManager.Restored(0, 0)
             val error = try {
                 result = contentResolver.openInputStream(uri)?.use {
-                    BackupManager.import(this, it, passphrase, replaceExisting)
+                    BackupManager.import(this, it, passphrase, found, replaceExisting)
                 } ?: throw RuntimeException(getString(R.string.platform_error_read_failed))
                 // Restored reminders have no alarm armed yet. Those already
                 // due are not posted: the restore marked them delivered
@@ -1440,10 +1488,8 @@ class SettingsActivity : AppCompatActivity() {
                 } catch (_: Exception) {
                 }
                 null
-            } catch (e: BackupCrypto.WrongPassphraseException) {
-                getString(R.string.restore_wrong_passphrase)
             } catch (e: Exception) {
-                e.message ?: getString(R.string.platform_error_unknown)
+                restoreError(e)
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
@@ -1461,21 +1507,32 @@ class SettingsActivity : AppCompatActivity() {
                             R.plurals.restore_kept_phone, result.keptOnPhone, result.keptOnPhone
                         )
                     }
+                    if (result.voiceProfiles > 0) {
+                        // Profiles name speakers in later meetings on their
+                        // own, so a backup never adds one unannounced.
+                        message += "\n\n" + resources.getQuantityString(
+                            R.plurals.restore_voices_added, result.voiceProfiles, result.voiceProfiles
+                        )
+                    }
                     if (result.leftInTrash > 0) {
                         // Deleted here since the backup was made, and left
-                        // in Recently deleted (BackupManager): too much for
-                        // a toast, and the place to restore them from.
-                        AlertDialog.Builder(this)
-                            .setMessage(
-                                message + "\n\n" + resources.getQuantityString(
-                                    R.plurals.trash_restore_left, result.leftInTrash, result.leftInTrash
-                                )
-                            )
+                        // in Recently deleted (BackupManager): the place to
+                        // restore them from.
+                        message += "\n\n" + resources.getQuantityString(
+                            R.plurals.trash_restore_left, result.leftInTrash, result.leftInTrash
+                        )
+                    }
+                    if (result.leftInTrash > 0 || result.voiceProfiles > 0) {
+                        // Too much for a toast, which shows two lines.
+                        val dialog = AlertDialog.Builder(this)
+                            .setMessage(message)
                             .setPositiveButton(android.R.string.ok, null)
-                            .setNeutralButton(R.string.trash_storage_open_desc) { _, _ ->
+                        if (result.leftInTrash > 0) {
+                            dialog.setNeutralButton(R.string.trash_storage_open_desc) { _, _ ->
                                 startActivity(Intent(this, TrashActivity::class.java))
                             }
-                            .show()
+                        }
+                        dialog.show()
                     } else {
                         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
                     }
