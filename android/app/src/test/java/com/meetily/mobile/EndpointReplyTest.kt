@@ -371,4 +371,40 @@ class EndpointReplyTest {
         assertEquals(20, LlmClient.PRIVATE_DEADLINE_MIN)
         assertEquals(10, LlmClient.PUBLIC_DEADLINE_MIN)
     }
+
+    // --- A certificate approved in Settings (EndpointCertificate) -------------
+
+    @Test
+    fun aFailedHandshakeWithAnApprovableHostSaysNothingWasSent() {
+        val handshake = javax.net.ssl.SSLHandshakeException("PKIX path building failed")
+        for (approved in listOf(true, false)) {
+            val failure = LlmClient.certificateFailure(
+                RuntimeException(handshake), "192.168.1.50", approvable = true, approved = approved
+            )
+            assertTrue(failure is LlmEndpointException)
+            failure as LlmEndpointException
+            assertEquals(failure.savedText, failure.message)
+            assertFalse(failure.savedText.contains("PKIX"))
+        }
+    }
+
+    @Test
+    fun anyOtherHostOrFailureKeepsTheGeneralSentence() {
+        val handshake = javax.net.ssl.SSLHandshakeException("PKIX path building failed")
+        // A cloud address, or a name: Android's own check, the general sentence.
+        assertNull(
+            LlmClient.certificateFailure(handshake, "api.example.com", approvable = false, approved = false)
+        )
+        assertNull(
+            LlmClient.certificateFailure(
+                ConnectException("refused"), "192.168.1.50", approvable = true, approved = true
+            )
+        )
+        assertNull(
+            LlmClient.certificateFailure(
+                EndpointGuard.BlockedEndpointException("pin"), "192.168.1.50",
+                approvable = true, approved = false
+            )
+        )
+    }
 }

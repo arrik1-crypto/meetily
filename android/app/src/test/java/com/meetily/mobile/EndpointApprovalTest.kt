@@ -7,13 +7,16 @@ import com.meetily.mobile.security.EndpointApproval.Kind
 import com.meetily.mobile.security.EndpointApproval.ProbeKind
 import com.meetily.mobile.security.EndpointApproval.Record
 import com.meetily.mobile.security.EndpointApproval.Verdict
+import com.meetily.mobile.security.EndpointGuard
 import com.meetily.mobile.security.EndpointOrigin
+import com.meetily.mobile.security.EndpointTrust
 import com.meetily.mobile.security.NetworkIdentity
 import java.net.InetAddress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -378,6 +381,25 @@ class EndpointApprovalTest {
             var read = false
             assertFalse(url, EndpointApproval.shouldCheckCertificate(true, o, record) { read = true; true })
             assertFalse(url, read)
+            // EndpointTrust has no settings in these tests, and reading them
+            // would throw: it returns before that.
+            assertNull(url, EndpointTrust.approvedCertificate(o))
+        }
+        // Plain http never carries one either.
+        assertNull(EndpointTrust.approvedCertificate(origin("http://192.168.1.50:11434/v1")))
+    }
+
+    @Test
+    fun anApprovableHostDoesConsultTheSettings() {
+        // The counterpart of the test above: here the settings are read,
+        // which before EndpointTrust.init refuses rather than guesses.
+        for (url in listOf("https://192.168.1.50:8443/v1", "https://localhost:8443/v1")) {
+            try {
+                EndpointTrust.approvedCertificate(origin(url))
+                fail("read before init must refuse")
+            } catch (e: EndpointGuard.BlockedEndpointException) {
+                assertEquals(EndpointTrust.NOT_READY, e.savedText)
+            }
         }
     }
 

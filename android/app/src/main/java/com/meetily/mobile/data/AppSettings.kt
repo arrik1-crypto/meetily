@@ -81,12 +81,13 @@ class AppSettings(context: Context) {
         get() = prefs.getString(KEY_API_KEY_ORIGIN, "") ?: ""
 
     /**
-     * The endpoint as Save stores it: address, key, the key's origin and the
-     * plain http confirmation [trust], and when [autoSend] is not null the
-     * automatic-send answer for [autoSendFor], in ONE edit, so no request
-     * reads them half changed. A write through the [llmBaseUrl] or
-     * [llmApiKey] setter alone leaves the bindings on the old origin, which
-     * refuses or withholds rather than sends.
+     * The endpoint as Save stores it: address, key, the key's origin and
+     * [trust] (the plain http confirmation or the approved certificate),
+     * and when [autoSend] is not null the automatic-send answer for
+     * [autoSendFor], in ONE edit, so no request reads them half changed. A
+     * write through the [llmBaseUrl] or [llmApiKey] setter alone leaves the
+     * bindings on the old origin, which refuses or withholds rather than
+     * sends.
      */
     fun saveEndpoint(
         url: String,
@@ -104,6 +105,7 @@ class AppSettings(context: Context) {
             .putString(KEY_TRUST_ACK, trust.httpAck)
             .putString(KEY_TRUST_NETWORKS, trust.networks.joinToString(","))
             .putString(KEY_TRUST_REFUSED, trust.refused)
+            .putString(KEY_TRUST_CERT, trust.certificate)
         if (autoSend != null) {
             edit.putBoolean(KEY_AUTO_SEND_OK, autoSend).putString(KEY_AUTO_SEND_ORIGIN, autoSendFor)
         }
@@ -114,15 +116,28 @@ class AppSettings(context: Context) {
      * The plain http confirmation stored for the address in use: which
      * notice was accepted for which origin, and on which networks
      * (NetworkIdentity fingerprints, never addresses). Nothing here after
-     * an upgrade, so a plain http address is unconfirmed until Save.
+     * an upgrade, so a plain http address is unconfirmed until Save. For an
+     * https address, the server certificate the user approved, if any
+     * (EndpointCertificate).
      */
     fun endpointTrust(): EndpointApproval.Record = EndpointApproval.Record(
         origin = prefs.getString(KEY_TRUST_ORIGIN, "") ?: "",
         httpAck = prefs.getString(KEY_TRUST_ACK, "") ?: "",
         networks = (prefs.getString(KEY_TRUST_NETWORKS, "") ?: "")
             .split(',').filter { it.isNotEmpty() },
-        refused = prefs.getString(KEY_TRUST_REFUSED, "") ?: ""
+        refused = prefs.getString(KEY_TRUST_REFUSED, "") ?: "",
+        certificate = prefs.getString(KEY_TRUST_CERT, "") ?: ""
     )
+
+    /**
+     * Forgets the approved server certificate at once, without Save: it can
+     * only make Recap refuse more. Requests to that address are then
+     * refused until a Save approves one again, unless Android trusts the
+     * server's certificate by itself.
+     */
+    fun forgetEndpointCertificate() {
+        prefs.edit().putString(KEY_TRUST_CERT, "").apply()
+    }
 
     /**
      * A request to [originKey] was refused on [network], not one confirmed
@@ -567,5 +582,6 @@ class AppSettings(context: Context) {
         const val KEY_TRUST_ACK = "llm_trust_http_ack"
         const val KEY_TRUST_NETWORKS = "llm_trust_networks"
         const val KEY_TRUST_REFUSED = "llm_trust_refused"
+        const val KEY_TRUST_CERT = "llm_trust_cert"
     }
 }

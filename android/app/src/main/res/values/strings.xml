@@ -786,6 +786,14 @@
     <string name="endpoint_refused_unconfirmed">Open Settings and tap Save to confirm the plain http address %1$s. Until then nothing is sent to it.</string>
     <!-- A plain http LAN address on a network not confirmed for it. -->
     <string name="endpoint_refused_network">Nothing was sent to %1$s: this is not a network you confirmed for it. If it is the right network, open Settings and tap Save.</string>
+    <!-- An https address with a certificate approved in Settings: the
+         server did not present that certificate (or the handshake failed). -->
+    <string name="endpoint_cert_failed">Nothing was sent to %1$s: Recap could not verify the server with the certificate you approved. If you replaced the server\'s certificate, open Settings, tap Forget certificate, then Save to approve the new one. If you did not, another device may be answering at that address.</string>
+    <!-- The certificate approved for the address is stored but cannot be read. -->
+    <string name="endpoint_cert_unreadable">Nothing was sent to %1$s: the approved certificate could not be read. Open Settings and tap Save to check the server\'s certificate again.</string>
+    <!-- An https address on this phone or at a private IP address, with no
+         approved certificate, whose certificate Android does not accept. -->
+    <string name="endpoint_tls_unverified">Nothing was sent to %1$s: Recap could not make a verified https connection. If this is your own server with a certificate of its own, open Settings and tap Save to check it.</string>
     <!-- The server could not be reached (not on the local network). -->
     <string name="endpoint_failed_unreachable">Couldn't reach the AI endpoint at %1$s.</string>
     <!-- %2$d is the HTTP status code. -->

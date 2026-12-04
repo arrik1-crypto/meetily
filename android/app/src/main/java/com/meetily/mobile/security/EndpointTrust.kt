@@ -9,6 +9,7 @@ import com.meetily.mobile.R
 import com.meetily.mobile.data.AppSettings
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.security.cert.X509Certificate
 
 /**
  * The Android half of the endpoint checks: reads what Settings stored and
@@ -74,6 +75,27 @@ object EndpointTrust {
         val sendKey = key == settings.llmApiKey &&
             EndpointApproval.sendKey(key, settings.llmApiKeyOrigin, origin.key)
         return Admission(sendKey = sendKey, keyWithheld = key.isNotEmpty() && !sendKey)
+    }
+
+    /**
+     * The server certificate approved in Settings for [origin], null when
+     * there is none. Only an https origin whose host is
+     * EndpointCertificate.approvable can have one; any other host returns
+     * here before anything is read, so it keeps Android's own check
+     * whatever is stored. Throws EndpointGuard.BlockedEndpointException
+     * when one is stored and cannot be read (never a fallback to Android's
+     * own check: that would trust something other than the approved
+     * certificate), and before [init].
+     */
+    fun approvedCertificate(origin: EndpointOrigin): X509Certificate? {
+        if (origin.scheme != "https" || !EndpointCertificate.approvable(origin.host)) return null
+        val context = appContext ?: throw EndpointGuard.BlockedEndpointException(NOT_READY)
+        val stored = EndpointApproval.approvedFor(AppSettings(context).endpointTrust(), origin)
+        if (stored.isEmpty()) return null
+        return EndpointCertificate.decode(stored)
+            ?: throw EndpointGuard.BlockedEndpointException(
+                text(R.string.endpoint_cert_unreadable, origin.host)
+            )
     }
 
     /** What Save found about a plain http host; [network] is set for a LAN address. */

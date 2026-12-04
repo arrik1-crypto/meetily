@@ -5,6 +5,7 @@ import com.meetily.mobile.data.PlainLine
 import com.meetily.mobile.llm.LocalLlm
 import com.meetily.mobile.llm.PromptShaping
 import com.meetily.mobile.security.EndpointApproval
+import com.meetily.mobile.security.EndpointCertificate
 import com.meetily.mobile.security.EndpointFailures
 import com.meetily.mobile.security.EndpointGuard
 import com.meetily.mobile.security.EndpointOrigin
@@ -16,6 +17,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.cert.X509Certificate
 
 /**
  * Minimal OpenAI-compatible chat-completions client. Works with the same
@@ -826,8 +828,21 @@ object LlmClient {
         // — went to the proxy host, which the guard never looked at; and
         // https failed outright, because the pin saw the proxy's address.
         // Cloud endpoints keep the proxy: corporate networks may need it.
-        val constrained = vetted.pinned.isNotEmpty()
-        val minutes = if (constrained) PRIVATE_DEADLINE_MIN else PUBLIC_DEADLINE_MIN
+        //
+        // An https address on this phone or at a private IP literal can
+        // carry a server certificate approved in Settings
+        // (EndpointCertificate). A request with one is always constrained,
+        // also with Local-only AI off. What the catch below needs is
+        // declared here, before the try.
+        val approvable = vetted.scheme == "https" && EndpointCertificate.approvable(host)
+        var approved: X509Certificate? = null
+        var pinned = vetted.pinned
+        var constrained = pinned.isNotEmpty()
+        var minutes = if (constrained) PRIVATE_DEADLINE_MIN else PUBLIC_DEADLINE_MIN
+        // The handshake, and for an approved certificate the check that it
+        // is the one presented, passed: from here a failure no longer means
+        // that nothing was sent.
+        var verified = false
         var connection: HttpURLConnection? = null
         var deadline: RequestDeadline? = null
         try {
@@ -837,6 +852,17 @@ object LlmClient {
             }
             // Refusals leave here, before any socket.
             val admission = EndpointTrust.admit(origin, vetted, apiKey)
+            // Null for any host but localhost or a private IP literal;
+            // refused when a stored approval cannot be read.
+            approved = EndpointTrust.approvedCertificate(origin)
+            if (approved != null && pinned.isEmpty()) {
+                // Local-only AI is off, so vet() pinned nothing. An approved
+                // certificate is used only with the address pin, and the
+                // addresses come from the host's text, with no lookup.
+                pinned = EndpointCertificate.addressesOf(host)
+                constrained = true
+                minutes = PRIVATE_DEADLINE_MIN
+            }
             val bearer = if (admission.sendKey) apiKey else ""
             if (!EndpointApproval.isValidKey(bearer)) throw keyFailure()
             val endpoint = baseUrl.trimEnd('/') + "/chat/completions"
@@ -857,9 +883,10 @@ object LlmClient {
             }
             deadline = watch
             // Send to the address the guard approved, not to whatever the name
-            // resolves to a second time on the way to the socket. Certificate
-            // and hostname verification are untouched — see
-            // PinnedAddressSocketFactory.
+            // resolves to a second time on the way to the socket. Hostname
+            // verification is untouched, and so is certificate validation
+            // except that an approved certificate is its only anchor — see
+            // PinnedAddressSocketFactory and EndpointCertificate.
             //
             // https only. Plain HttpURLConnection exposes no socket factory,
             // so a cleartext endpoint still does its own lookup; what protects
@@ -870,10 +897,11 @@ object LlmClient {
             // rule, and the common local setups (an Ollama box at
             // http://192.168.x.y or http://localhost) are IP literals that
             // never touch DNS and so have no window at all.
-            if (conn is javax.net.ssl.HttpsURLConnection && vetted.pinned.isNotEmpty()) {
-                conn.sslSocketFactory = com.meetily.mobile.security
-                    .PinnedAddressSocketFactory(conn.sslSocketFactory, vetted.pinned)
-            }
+            //
+            // EndpointCertificate.select pins as described here, unchanged
+            // when no certificate is approved; with one, the connection
+            // trusts that certificate alone and is always pinned.
+            EndpointCertificate.select(conn, pinned, approved)
             conn.requestMethod = "POST"
             // EndpointGuard vets the URL that was configured; it cannot vet
             // one the server picks afterwards. HttpURLConnection follows
@@ -914,10 +942,22 @@ object LlmClient {
                     vetted.host, LocalNetworkAccess.hostKind(vetted.host, vetted.pinned), e
                 )
             }
+            // Nothing of the request is written yet: the server must have
+            // presented the approved certificate itself.
+            approved?.let {
+                EndpointCertificate.requireApproved(conn as javax.net.ssl.HttpsURLConnection, it)
+            }
+            verified = true
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             return readAnswer(conn, host, admission, watch)
         } catch (e: Exception) {
-            throw typedFailure(e, host, deadline?.expired == true, minutes)
+            val expired = deadline?.expired == true
+            val refused = if (expired || verified) {
+                null
+            } else {
+                certificateFailure(e, host, approvable, approved != null)
+            }
+            throw refused ?: typedFailure(e, host, expired, minutes)
         } catch (_: OutOfMemoryError) {
             // The reply's buffers belong to readAnswer's frame, gone by now.
             // An Error passes every caller's catch, and the process with a
@@ -1039,6 +1079,27 @@ object LlmClient {
                 LlmEndpointException(EndpointFailures.detail(e) ?: it, it, e)
             }
         }
+
+    /**
+     * The fixed sentence for a failed TLS handshake with an https address
+     * that can carry an approved certificate ([approvable]: localhost or a
+     * private IP literal), with one approved ([approved]) or not; null for
+     * any other failure or host, which keeps [typedFailure]'s sentence. The
+     * caller asks only before anything was written: both sentences say that
+     * nothing was sent. Pure; unit-tested.
+     */
+    internal fun certificateFailure(
+        e: Exception,
+        host: String,
+        approvable: Boolean,
+        approved: Boolean
+    ): Exception? {
+        if (!approvable || !EndpointCertificate.isTlsFailure(e)) return null
+        val text = EndpointTrust.text(
+            if (approved) R.string.endpoint_cert_failed else R.string.endpoint_tls_unverified, host
+        )
+        return LlmEndpointException(text, text, e)
+    }
 
     /** A key a header cannot carry: nothing is sent, and nothing quotes it. */
     private fun keyFailure(): LlmEndpointException {
