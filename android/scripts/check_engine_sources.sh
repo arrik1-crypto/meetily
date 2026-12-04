@@ -69,8 +69,8 @@ if [ "${1:-}" = "--fetched" ]; then
   # :native-v82).
   scripts="$(find "$DIR/app/.cxx" "$DIR/native-v82/.cxx" -name 'download-*_cpp-populate.cmake' 2>/dev/null | sort || true)"
   if [ -z "$scripts" ]; then
-    echo "::warning::No engine download script found under android/app/.cxx or android/native-v82/.cxx, so this run could not confirm that CMake checked certificates."
-    exit 0
+    echo "::error::No engine download script found under android/app/.cxx or android/native-v82/.cxx, so this run could not confirm that CMake checked certificates."
+    exit 1
   fi
   bad=0
   while IFS= read -r f; do
