@@ -4,8 +4,8 @@ project(meetily_native C CXX)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 
-# whisper.cpp and llama.cpp are fetched at configure time (pinned tag
-# tarballs), so the repo does not vendor them. Requires network access on the
+# whisper.cpp and llama.cpp are fetched at configure time (archives pinned by
+# commit id), so the repo does not vendor them. Requires network access on the
 # build machine (github.com; with KleidiAI on, see below, also its release
 # tarball, which ggml MD5-pins). CI supplies KleidiAI from an actions/cache
 # copy instead: the workflows check the same MD5 and pass the tree in as
@@ -16,6 +16,21 @@ set(CMAKE_CXX_STANDARD 17)
 # reuses it instead of adding its own. The two tags embed the same released
 # ggml, 1.0.0 (see the FetchContent_Declare comment below).
 include(FetchContent)
+# Check the server's certificate on every download made from here: the two
+# engine archives below and ggml's own KleidiAI fetch. CMake before 3.31 (this
+# build pins 3.22.1) does not check unless told to, and FetchContent hands
+# this variable to its download step from 3.22 on. A normal variable on
+# purpose: a -DCMAKE_TLS_VERIFY=OFF on the command line cannot switch it off.
+# On a machine whose certificate store CMake cannot find, the fetch fails;
+# point CMAKE_TLS_CAINFO at a CA bundle then, never turn this off.
+set(CMAKE_TLS_VERIFY ON)
+# MEETILY_TLS_CAINFO in the environment names that CA bundle without a change
+# to a build file (the workflows carry it as a commented line). It only picks
+# the authorities to trust, checking stays on, and an explicit
+# -DCMAKE_TLS_CAINFO=<file> wins over it.
+if (NOT CMAKE_TLS_CAINFO AND NOT "$ENV{MEETILY_TLS_CAINFO}" STREQUAL "")
+    set(CMAKE_TLS_CAINFO "$ENV{MEETILY_TLS_CAINFO}")
+endif()
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
@@ -82,18 +97,59 @@ set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 # ggml/CMakeLists.txt, ggml-cpu/CMakeLists.txt and ggml.c are byte for byte
 # identical (the only ggml difference is one MATH_LIBRARY test in
 # ggml/src/CMakeLists.txt, unused here because whisper.cpp's copy is never
-# added). Re-check that with any bump of either tag. whisper.cpp has no
-# release tag on ggml 1.0.0 yet (no v1.9.6), hence the build tag.
+# added). Re-check that with any bump of either tag. whisper.cpp had no
+# release tag on ggml 1.0.0 when this pair was chosen, hence the build tag;
+# v1.9.6 has since been tagged on ggml 1.0.0. The pinned versions stay as
+# they are here: a bump is separate work that needs testing on a phone.
 # llama.cpp v1.0.0 carries the gemma4 and qwen35 architectures. If this pair
 # ever fails, the fallback is llama.cpp v0.6.0 + whisper.cpp v1.9.5 (both
 # ggml 0.26.0).
+#
+# Both are fetched by commit id, never by tag: a tag can be moved to other
+# code, a commit id cannot. The ids are the commits the two tags named when
+# they were pinned (llama.cpp v1.0.0, whisper.cpp b5907). With any bump,
+# change the id and empty the SHA-256 until CI has printed the new one.
+#
+# MEETILY_*_SHA256 is the SHA-256 of the archive GitHub serves for that
+# commit, as printed by scripts/check_engine_sources.sh (the "Check engine
+# source archives" step of build-android.yml). While one is empty, that
+# archive is taken by commit id over a certificate-checked connection alone,
+# the configure step says so, and release-android.yml refuses to build.
+# GitHub builds these archives on request and does not promise that their
+# bytes never change: if a recorded digest stops matching, find out why
+# before recording a new one.
+#
+# One set() per line with the value on the same line: the script reads them.
+set(MEETILY_LLAMA_CPP_COMMIT b1b770d90d94cad9e9ea5b993bdbc383a522fb28)
+set(MEETILY_LLAMA_CPP_SHA256 "")
+set(MEETILY_WHISPER_CPP_COMMIT 5eaee0cc9024eb9e9a99469199920c8b7f5cb9ec)
+set(MEETILY_WHISPER_CPP_SHA256 "")
+
+set(MEETILY_LLAMA_CPP_HASH "")
+if (NOT "${MEETILY_LLAMA_CPP_SHA256}" STREQUAL "")
+    set(MEETILY_LLAMA_CPP_HASH URL_HASH SHA256=${MEETILY_LLAMA_CPP_SHA256})
+else()
+    message(WARNING "No SHA-256 is recorded for the llama.cpp source archive (MEETILY_LLAMA_CPP_SHA256); fetching it by commit id only.")
+endif()
+set(MEETILY_WHISPER_CPP_HASH "")
+if (NOT "${MEETILY_WHISPER_CPP_SHA256}" STREQUAL "")
+    set(MEETILY_WHISPER_CPP_HASH URL_HASH SHA256=${MEETILY_WHISPER_CPP_SHA256})
+else()
+    message(WARNING "No SHA-256 is recorded for the whisper.cpp source archive (MEETILY_WHISPER_CPP_SHA256); fetching it by commit id only.")
+endif()
+# TLS_VERIFY repeats CMAKE_TLS_VERIFY for these two downloads, so that they
+# do not depend on FetchContent passing the variable on.
 FetchContent_Declare(
     llama_cpp
-    URL https://github.com/ggml-org/llama.cpp/archive/refs/tags/v1.0.0.tar.gz
+    URL https://github.com/ggml-org/llama.cpp/archive/${MEETILY_LLAMA_CPP_COMMIT}.tar.gz
+    ${MEETILY_LLAMA_CPP_HASH}
+    TLS_VERIFY ON
 )
 FetchContent_Declare(
     whisper_cpp
-    URL https://github.com/ggml-org/whisper.cpp/archive/refs/tags/b5907.tar.gz
+    URL https://github.com/ggml-org/whisper.cpp/archive/${MEETILY_WHISPER_CPP_COMMIT}.tar.gz
+    ${MEETILY_WHISPER_CPP_HASH}
+    TLS_VERIFY ON
 )
 # CPU features. ggml picks its kernels at COMPILE time and this build leaves
 # GGML_NATIVE off, so by default it targets plain armv8-a: no dotprod, no
