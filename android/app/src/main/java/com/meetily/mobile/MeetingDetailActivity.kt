@@ -3184,6 +3184,13 @@ class MeetingDetailActivity : AppCompatActivity() {
             if (::playerBar.isInitialized) showPlayerBar(false)
             val untranscribed = current.segments.isEmpty()
             val copy = current.clearVoiceFile
+            val app = applicationContext
+            val id = current.id
+            // Noted on disk before either save below can clear the reference
+            // (the executor runs one task at a time, in order): a removal the
+            // process does not live to finish is finished at the next start
+            // (AudioRemoval.settlePending).
+            SYNC_EXECUTOR.execute { AudioRemoval.willRemove(app, name) }
             current.audioFile = null
             // Nothing can continue the transcript now; it keeps what it has.
             current.transcriptResumeMs = null
@@ -3197,8 +3204,6 @@ class MeetingDetailActivity : AppCompatActivity() {
             renderTranscript(current)
             // The audio items go from the menu with it (onPrepareOptionsMenu).
             invalidateOptionsMenu()
-            val app = applicationContext
-            val id = current.id
             SYNC_EXECUTOR.execute {
                 // True once the stored copy no longer names the file: cleared
                 // here, or already by the screen save. A screen save queued
@@ -3216,8 +3221,13 @@ class MeetingDetailActivity : AppCompatActivity() {
                         false
                     }
                 }
-                // A meeting deleted meanwhile names nothing either.
-                if (released || !store.exists(id)) AudioRemoval.deleteFiles(app, name, copy)
+                // A meeting deleted meanwhile names nothing either. When the
+                // save failed, nothing is deleted and the note stays for the
+                // next start, which forgets it while a meeting names the file.
+                if (released || !store.exists(id)) {
+                    AudioRemoval.deleteFiles(app, name, copy)
+                    AudioRemoval.didRemove(app, name)
+                }
             }
             Toast.makeText(
                 this,
