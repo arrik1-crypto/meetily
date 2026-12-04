@@ -8,6 +8,7 @@ import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
 import com.meetily.mobile.data.AudioStore
+import com.meetily.mobile.data.ImportSpace
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -23,6 +24,8 @@ import java.util.UUID
  * When the sound cannot be remuxed (VideoAudio.Keep.WHOLE_FILE), or the
  * remux fails or reads back wrong, callers fall back to copying the file as
  * they always have, and AudioFileDecoder reads its sound from that copy.
+ * What is written counts against the import's space budget (ImportSpace);
+ * a remux that runs out of it is not followed by a copy of the whole file.
  * Blocking: call from a worker thread.
  */
 object VideoAudioExtractor {
@@ -35,7 +38,7 @@ object VideoAudioExtractor {
     fun probe(context: Context, uri: Uri): List<String>? {
         val extractor = MediaExtractor()
         return try {
-            extractor.setDataSource(context, uri, null)
+            MediaOpen.into(extractor, context, uri)
             (0 until extractor.trackCount).map {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty()
             }
@@ -76,11 +79,23 @@ object VideoAudioExtractor {
         }
     }
 
+    /** How [extract] ended. */
+    enum class Extract {
+        /** The file holds the sound and reads back as audio. */
+        DONE,
+
+        /** It could not be done, or was cancelled; the caller may copy the file instead. */
+        FAILED,
+
+        /** The space budget ran out. Copying the whole file would need more still. */
+        NO_SPACE
+    }
+
     /**
      * Remuxes the first audio track of [uri] into [out] as [keep] says.
-     * Returns true when [out] holds that sound and reads back as audio;
-     * otherwise [out] is deleted and false returned, also when [cancelled]
-     * turned true. [onProgress] gets 0..100 from the position in the track.
+     * DONE when [out] holds that sound and reads back as audio; otherwise
+     * [out] is deleted, also when [cancelled] turned true. [onProgress] gets
+     * 0..100 from the position in the track.
      */
     fun extract(
         context: Context,
@@ -89,15 +104,16 @@ object VideoAudioExtractor {
         out: File,
         cancelled: () -> Boolean,
         onProgress: (Int) -> Unit
-    ): Boolean {
+    ): Extract {
         val format = when (keep) {
             VideoAudio.Keep.M4A -> MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
             VideoAudio.Keep.THREE_GPP -> MediaMuxer.OutputFormat.MUXER_OUTPUT_3GPP
             VideoAudio.Keep.WEBM -> MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM
-            else -> return false
+            else -> return Extract.FAILED
         }
+        val meter = ImportSpace.meterFor(out.parentFile)
         val ok = try {
-            remux(context, uri, out, format, cancelled, onProgress) && !cancelled() &&
+            remux(context, uri, out, format, meter, cancelled, onProgress) && !cancelled() &&
                 readsBackAsAudio(out)
         } catch (_: Throwable) {
             // An odd file, a muxer that refuses the track, a full disk, a
@@ -105,7 +121,11 @@ object VideoAudioExtractor {
             false
         }
         if (!ok) out.delete()
-        return ok
+        return when {
+            ok -> Extract.DONE
+            meter.exhausted -> Extract.NO_SPACE
+            else -> Extract.FAILED
+        }
     }
 
     private fun remux(
@@ -113,6 +133,7 @@ object VideoAudioExtractor {
         uri: Uri,
         out: File,
         outputFormat: Int,
+        meter: ImportSpace.Meter,
         cancelled: () -> Boolean,
         onProgress: (Int) -> Unit
     ): Boolean {
@@ -123,7 +144,7 @@ object VideoAudioExtractor {
         val file = RandomAccessFile(out, "rw")
         try {
             file.setLength(0L)
-            extractor.setDataSource(context, uri, null)
+            MediaOpen.into(extractor, context, uri)
             val track = (0 until extractor.trackCount).firstOrNull {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)
                     .orEmpty().startsWith("audio/")
@@ -171,6 +192,9 @@ object VideoAudioExtractor {
                     0
                 }
                 info.set(0, size, at, flags)
+                // A track that never ends, or one longer than the phone has
+                // room for, stops here; extract reports it as NO_SPACE.
+                if (!meter.take(size)) return false
                 m.writeSampleData(outTrack, buffer, info)
                 samples++
                 if (durationUs > 0) {

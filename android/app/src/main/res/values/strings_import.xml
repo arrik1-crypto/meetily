@@ -6,6 +6,9 @@
     <string name="import_video_extracting">Extracting the sound from the video\u2026</string>
     <string name="import_video_no_sound">That file has no sound to transcribe.</string>
     <string name="import_cancelled_nothing_kept">Import cancelled. Nothing was kept.</string>
+    <!-- A copy would leave the phone less than a reserve of free space
+         (ImportSpace), or the source turned out larger than the room there is. -->
+    <string name="import_no_space">Not enough free space to import this file. Free some space and try again. Nothing was kept.</string>
 
     <!-- Progress of one file of a batch, before the usual detail line (or
          "Transcribing… 12%" while there is none yet). -->
@@ -39,6 +42,7 @@
          between them, in bytes or in lines. -->
     <string name="import_batch_left_too_many_transcripts">Not added, because at most %1$d transcripts can be added at a time: %2$s. Add them again separately.</string>
     <string name="import_batch_left_transcripts_size">Not added, because too much transcript text was added at one time: %1$s. Add them again separately.</string>
+    <string name="import_batch_left_no_space">Not added, because the phone does not have enough free space: %1$s.</string>
     <string name="import_batch_left_no_sound">Not added, because there is no sound to transcribe: %1$s.</string>
     <string name="import_batch_left_unreadable">Not added, because the file could not be read: %1$s.</string>
     <string name="import_batch_left_unsupported">Not added, because it is not audio, video or a WebVTT or SRT transcript: %1$s.</string>

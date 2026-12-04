@@ -5,7 +5,9 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import com.meetily.mobile.data.AudioStore
+import com.meetily.mobile.data.ImportSpace
 import com.meetily.mobile.data.JobQueue
+import com.meetily.mobile.whisper.MediaOpen
 import com.meetily.mobile.whisper.VideoAudio
 import com.meetily.mobile.whisper.VideoAudioExtractor
 import java.util.UUID
@@ -27,8 +29,10 @@ object ImportQueue {
     /**
      * CANCELLED: the caller abandoned it mid-copy; nothing was queued or kept.
      * NO_SOUND: the file opened but has no audio track to transcribe.
+     * NO_SPACE: the phone has too little free space for the copy
+     * (ImportSpace); nothing was queued or kept.
      */
-    enum class Result { QUEUED, TOO_MANY, FAILED, CANCELLED, NO_SOUND }
+    enum class Result { QUEUED, TOO_MANY, FAILED, CANCELLED, NO_SOUND, NO_SPACE }
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -141,7 +145,8 @@ object ImportQueue {
      * Copies [uri] into AudioStore and queues it; blocking. A video keeps
      * only its sound, remuxed, when its audio track allows that
      * (VideoAudioExtractor); otherwise, or when the remux fails, the file is
-     * copied as it is.
+     * copied as it is. Either way what is written has a budget: the space
+     * free on the phone less a reserve (ImportSpace).
      */
     private fun stage(
         app: Context,
@@ -168,31 +173,33 @@ object ImportQueue {
                 )
                 partial = sound
                 // A failed remux has already deleted its file.
-                if (VideoAudioExtractor.extract(app, uri, keep, sound, cancelled) {}) {
-                    staged = sound
-                } else if (cancelled()) {
-                    return Result.CANCELLED
+                when (VideoAudioExtractor.extract(app, uri, keep, sound, cancelled) {}) {
+                    VideoAudioExtractor.Extract.DONE -> staged = sound
+                    // The whole file is larger still: no copy is tried.
+                    VideoAudioExtractor.Extract.NO_SPACE -> return Result.NO_SPACE
+                    VideoAudioExtractor.Extract.FAILED -> if (cancelled()) return Result.CANCELLED
                 }
             }
-            var aborted = false
+            // How the copy ended; DONE as well when the remuxed sound is
+            // used and nothing is copied.
+            var end = ImportSpace.End.DONE
             val kept = staged ?: AudioStore.newImportFile(app, stagedId, sourceName).also { copy ->
                 partial = copy
-                app.contentResolver.openInputStream(uri)?.use { input ->
-                    copy.outputStream().use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            if (cancelled()) {
-                                aborted = true
-                                break
-                            }
-                            val n = input.read(buffer)
-                            if (n < 0) break
-                            output.write(buffer, 0, n)
+                val meter = ImportSpace.meterFor(copy.parentFile)
+                end = MediaOpen.stream(app, uri).use { src ->
+                    if (!ImportSpace.fits(src.length, meter.limit)) {
+                        ImportSpace.End.NO_SPACE
+                    } else {
+                        copy.outputStream().use { output ->
+                            ImportSpace.copy(src.stream, output, meter, cancelled)
                         }
                     }
                 }
             }
-            if (aborted || cancelled()) {
+            if (end == ImportSpace.End.NO_SPACE) {
+                kept.delete()
+                Result.NO_SPACE
+            } else if (end == ImportSpace.End.CANCELLED || cancelled()) {
                 kept.delete()
                 Result.CANCELLED
             } else if (kept.length() <= 0L) {

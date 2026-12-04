@@ -598,6 +598,9 @@ class ImportActivity : AppCompatActivity() {
                 ImportQueue.Result.NO_SOUND -> Toast.makeText(
                     this, R.string.import_video_no_sound, Toast.LENGTH_LONG
                 ).show()
+                ImportQueue.Result.NO_SPACE -> Toast.makeText(
+                    this, R.string.import_no_space, Toast.LENGTH_LONG
+                ).show()
                 // The user dropped it; nothing to say.
                 ImportQueue.Result.CANCELLED -> Unit
             }
@@ -989,6 +992,7 @@ class ImportActivity : AppCompatActivity() {
         val tooManyTranscripts = mutableListOf<String>()
         val tooMuchTranscript = mutableListOf<String>()
         val noSound = mutableListOf<String>()
+        val noSpace = mutableListOf<String>()
         val unreadable = mutableListOf<String>()
         val unsupported = mutableListOf<String>()
         val noModel = mutableListOf<String>()
@@ -1019,6 +1023,7 @@ class ImportActivity : AppCompatActivity() {
                     ImportQueue.Result.QUEUED -> queued.add(file.name)
                     ImportQueue.Result.TOO_MANY -> full.add(file.name)
                     ImportQueue.Result.NO_SOUND -> noSound.add(file.name)
+                    ImportQueue.Result.NO_SPACE -> noSpace.add(file.name)
                     ImportQueue.Result.FAILED -> unreadable.add(file.name)
                     ImportQueue.Result.CANCELLED -> cancelled.add(file.name)
                 }
@@ -1059,6 +1064,7 @@ class ImportActivity : AppCompatActivity() {
         if (tooMuchTranscript.isNotEmpty()) {
             lines.add(leftOutLine(ImportBatch.CaptionLimit.TOO_MUCH, names(tooMuchTranscript)))
         }
+        if (noSpace.isNotEmpty()) lines.add(getString(R.string.import_batch_left_no_space, names(noSpace)))
         if (noSound.isNotEmpty()) lines.add(getString(R.string.import_batch_left_no_sound, names(noSound)))
         if (unreadable.isNotEmpty()) {
             lines.add(getString(R.string.import_batch_left_unreadable, names(unreadable)))
@@ -1081,7 +1087,7 @@ class ImportActivity : AppCompatActivity() {
     private fun sourceDurationMs(uri: Uri): Long = try {
         val mmr = android.media.MediaMetadataRetriever()
         try {
-            mmr.setDataSource(this, uri)
+            com.meetily.mobile.whisper.MediaOpen.into(mmr, this, uri)
             mmr.extractMetadata(
                 android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
             )?.toLongOrNull() ?: 0L
