@@ -3,8 +3,9 @@ package com.meetily.mobile.data
 /**
  * The rules for files handed to Recap together, from the share sheet, an
  * "Open with" or the in-app picker: what each file is, how many fit in the
- * import queue, and what each meeting is called. Pure, so it is unit-tested;
- * ImportActivity and ImportQueue act on it.
+ * import queue, how much one launch may bring, and what each file and
+ * meeting is called. Pure, so it is unit-tested; ImportActivity and
+ * ImportQueue act on it.
  */
 object ImportBatch {
 
@@ -86,11 +87,15 @@ object ImportBatch {
      */
     private val CAPTION_SUFFIXES = listOf(".transcript", ".captions", ".caption", ".cc", ".subtitles")
 
+    /** A title taken from a file name is cut here. */
+    const val MAX_TITLE_CHARS = 120
+
     /**
      * A meeting title from a file name: without its extension (and a
      * caption file's ".transcript" or ".cc"), underscores read as spaces,
-     * runs of spaces collapsed. Falls back to the name as given when that
-     * leaves nothing.
+     * runs of spaces collapsed, on one line and at most [MAX_TITLE_CHARS]
+     * long (NameCleaner). Falls back to the name as given, cleaned the same
+     * way, when that leaves nothing.
      */
     fun titleFor(fileName: String): String {
         val base = baseName(fileName)
@@ -101,9 +106,49 @@ object ImportBatch {
             CAPTION_SUFFIXES.firstOrNull { stem.endsWith(it, ignoreCase = true) && stem.length > it.length }
                 ?.let { stem = stem.dropLast(it.length) }
         }
-        val title = stem.replace('_', ' ').replace(Regex("""\s+"""), " ").trim()
-        return title.ifEmpty { fileName.trim() }
+        val title = NameCleaner.clean(stem.replace('_', ' '), MAX_TITLE_CHARS)
+        return title.ifEmpty { NameCleaner.clean(fileName, MAX_TITLE_CHARS) }
     }
+
+    /** A file name as its provider reports it is cut here. */
+    const val MAX_NAME_CHARS = 200
+
+    /**
+     * A provider's display name made safe to show, store and pass on: on one
+     * line (NameCleaner) and at most [MAX_NAME_CHARS] long. A longer name
+     * keeps its end, which is where its extension is ([shortName]).
+     */
+    fun cleanName(raw: String): String =
+        shortName(NameCleaner.clean(raw, Int.MAX_VALUE), MAX_NAME_CHARS)
+
+    /**
+     * [name], or when it is longer than [max]: its start, an ellipsis and
+     * its last 20 chars, [max] chars together at most. Neither cut splits a
+     * surrogate pair.
+     */
+    fun shortName(name: String, max: Int = MAX_NAME_CHARS): String {
+        if (name.length <= max) return name
+        val kept = SHORT_NAME_TAIL.coerceAtMost((max - 1).coerceAtLeast(0))
+        var head = (max - kept - 1).coerceAtLeast(0)
+        if (head > 0 && Character.isHighSurrogate(name[head - 1])) head--
+        var tail = name.length - kept
+        if (tail < name.length && Character.isLowSurrogate(name[tail])) tail++
+        return name.substring(0, head) + "\u2026" + name.substring(tail)
+    }
+
+    private const val SHORT_NAME_TAIL = 20
+
+    // --- How much one launch may bring --------------------------------------
+
+    /** Caption files read in one launch; the ones after them are left out. */
+    const val MAX_CAPTION_FILES = 20
+
+    /**
+     * The files of one launch from outside Recap: the queue's room for
+     * recordings and the caption files. A share with more is refused whole
+     * (ImportIntake.verdict).
+     */
+    const val MAX_FILES = JobQueue.MAX_IMPORTS + MAX_CAPTION_FILES
 
     /** Which of a batch go to the queue, by position, and which are left out. */
     data class Admission(val admitted: List<Int>, val leftOut: List<Int>)

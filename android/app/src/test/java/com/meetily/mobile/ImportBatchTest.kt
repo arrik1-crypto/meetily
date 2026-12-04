@@ -82,6 +82,68 @@ class ImportBatchTest {
         assertEquals(".mp4", ImportBatch.titleFor(".mp4"))
     }
 
+    @Test
+    fun aTitleIsOneBoundedLine() {
+        val long = ImportBatch.titleFor("a".repeat(5_000) + ".vtt")
+        assertEquals(ImportBatch.MAX_TITLE_CHARS, long.length)
+        assertEquals(120, ImportBatch.MAX_TITLE_CHARS)
+        assertEquals("Board sync", ImportBatch.titleFor("Board\r\nsync\u0000.vtt"))
+        assertEquals("Board sync", ImportBatch.titleFor("\u202EBoard\u2028sync\u200F.mp4"))
+        // The fallback is held to the same line and length.
+        assertEquals("_".repeat(120), ImportBatch.titleFor("_".repeat(300) + ".mp3"))
+        assertEquals("", ImportBatch.titleFor("\u0000\u0001"))
+    }
+
+    // --- What each file is called --------------------------------------------
+
+    @Test
+    fun aFileNameIsKeptWhenItIsShortAndPlain() {
+        assertEquals("Weekly sync.vtt", ImportBatch.cleanName("Weekly sync.vtt"))
+        assertEquals("Réunion d'équipe.mp4", ImportBatch.cleanName("Réunion d'équipe.mp4"))
+        assertEquals("", ImportBatch.cleanName(""))
+        assertEquals("", ImportBatch.cleanName("\u0000\n\u202E"))
+    }
+
+    @Test
+    fun aFileNameIsFlattenedToOneLine() {
+        assertEquals("Board sync.vtt", ImportBatch.cleanName("Board\nsync.vtt"))
+        assertEquals("a b c.srt", ImportBatch.cleanName("  a\r\nb\u2029c.srt  "))
+        assertEquals("invoice.exe.vtt", ImportBatch.cleanName("invoice\u202E.exe\u202C.vtt"))
+    }
+
+    @Test(timeout = 10_000)
+    fun aHugeFileNameIsCutButKeepsItsExtension() {
+        val name = ImportBatch.cleanName("x".repeat(5_000) + ".vtt")
+        assertEquals(ImportBatch.MAX_NAME_CHARS, name.length)
+        assertEquals(200, ImportBatch.MAX_NAME_CHARS)
+        assertEquals("vtt", ImportBatch.extensionOf(name))
+        assertEquals(Kind.SUBTITLE, ImportBatch.kindOf("application/octet-stream", name))
+        assertEquals(200, ImportBatch.cleanName("y".repeat(2_000_000) + ".mp4").length)
+        assertTrue(ImportBatch.titleFor(name).length <= ImportBatch.MAX_TITLE_CHARS)
+    }
+
+    @Test
+    fun aShortenedNameKeepsItsStartAndItsEnd() {
+        assertEquals("abc", ImportBatch.shortName("abc", 30))
+        assertEquals("a".repeat(30), ImportBatch.shortName("a".repeat(30), 30))
+        val cut = ImportBatch.shortName("a".repeat(40) + "0123456789.transcript.vtt", 30)
+        assertEquals(30, cut.length)
+        assertEquals("a".repeat(9) + "\u202656789.transcript.vtt", cut)
+        // A limit too small for a start still gives the end.
+        assertEquals("\u2026.vtt", ImportBatch.shortName("abcdefgh.vtt", 5))
+    }
+
+    @Test
+    fun aShortenedNameNeverHoldsHalfACharacter() {
+        val face = "\uD83D\uDE00"
+        // The start would end on the first half of a face.
+        val head = ImportBatch.shortName("abcdefgh$face" + "z".repeat(40), 30)
+        assertEquals("abcdefgh\u2026" + "z".repeat(20), head)
+        // The end would begin on the second half of one.
+        val tail = ImportBatch.shortName("a".repeat(40) + face + "z".repeat(19), 30)
+        assertEquals("a".repeat(9) + "\u2026" + "z".repeat(19), tail)
+    }
+
     // --- How many fit --------------------------------------------------------
 
     @Test
