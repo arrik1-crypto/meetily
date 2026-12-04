@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.biometric.BiometricPrompt
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
@@ -72,6 +73,13 @@ class SettingsActivity : AppCompatActivity() {
      * choice the user has already made.
      */
     private var systemEngineConfirmed = false
+
+    /**
+     * Turning the app lock off was confirmed with the unlock on this screen;
+     * Save may store it. Kept across recreation for the same reason as
+     * [systemEngineConfirmed]: the restored switch runs its listener again.
+     */
+    private var appLockOffConfirmed = false
 
     /**
      * The file the picker made for an encrypted backup while its passphrase
@@ -512,6 +520,7 @@ class SettingsActivity : AppCompatActivity() {
 
         setUpStorageSection()
 
+        appLockOffConfirmed = savedInstanceState?.getBoolean(KEY_LOCK_OFF_OK, false) ?: false
         setUpSecuritySection()
         findViewById<View>(R.id.privacyLink).setOnClickListener {
             startActivity(Intent(this, PrivacyActivity::class.java))
@@ -924,6 +933,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(KEY_SYSTEM_ENGINE_OK, systemEngineConfirmed)
+        outState.putBoolean(KEY_LOCK_OFF_OK, appLockOffConfirmed)
         pendingEncryptedBackup?.let { outState.putString(KEY_PENDING_BACKUP, it.toString()) }
     }
 
@@ -956,8 +966,19 @@ class SettingsActivity : AppCompatActivity() {
         settings.llmApiKey = keyInput.text.toString().trim()
         settings.llmModel = modelInput.text.toString().trim()
         settings.localOnlyLlm = findViewById<MaterialSwitch>(R.id.localOnlySwitch).isChecked
-        settings.appLock = findViewById<MaterialSwitch>(R.id.appLockSwitch).isChecked
-        settings.secureScreen = findViewById<MaterialSwitch>(R.id.secureScreenSwitch).isChecked
+        // Neither protection is saved as off while its switch still waits
+        // for the unlock (askUnlockToSwitchOff). Screenshot hiding is stored
+        // the moment that unlock is given, so one still stored as on here
+        // was not confirmed.
+        val screenLock = { AppLock.canUseLock(this) }
+        val lockOn = findViewById<MaterialSwitch>(R.id.appLockSwitch).isChecked
+        if (!AppLock.offNeedsUnlock(settings.appLock, lockOn, appLockOffConfirmed, screenLock)) {
+            settings.appLock = lockOn
+        }
+        val secureOn = findViewById<MaterialSwitch>(R.id.secureScreenSwitch).isChecked
+        if (!AppLock.offNeedsUnlock(settings.secureScreen, secureOn, false, screenLock)) {
+            settings.secureScreen = secureOn
+        }
     }
 
     private val nudgePermissions =
@@ -1125,10 +1146,19 @@ class SettingsActivity : AppCompatActivity() {
         appLockSwitch.isChecked = settings.appLock
         secureScreenSwitch.isChecked = settings.secureScreen
         localOnlySwitch.isChecked = settings.localOnlyLlm
+        val screenLock = { AppLock.canUseLock(this) }
         appLockSwitch.setOnCheckedChangeListener { _, checked ->
-            if (checked && !AppLock.canUseLock(this)) {
-                appLockSwitch.isChecked = false
-                Toast.makeText(this, R.string.app_lock_unavailable, Toast.LENGTH_LONG).show()
+            if (checked) {
+                // Back on: switching it off again asks again.
+                appLockOffConfirmed = false
+                if (!AppLock.canUseLock(this)) {
+                    appLockSwitch.isChecked = false
+                    Toast.makeText(this, R.string.app_lock_unavailable, Toast.LENGTH_LONG).show()
+                }
+            } else if (
+                AppLock.offNeedsUnlock(settings.appLock, checked, appLockOffConfirmed, screenLock)
+            ) {
+                askUnlockToSwitchOff(appLockSwitch)
             }
         }
         // Window flags are otherwise only decided at activity creation, so
@@ -1137,8 +1167,88 @@ class SettingsActivity : AppCompatActivity() {
         // and any open meeting underneath still capturable for the rest of
         // their lives, while the UI said the protection was on.
         secureScreenSwitch.setOnCheckedChangeListener { _, checked ->
+            if (AppLock.offNeedsUnlock(settings.secureScreen, checked, false, screenLock)) {
+                // Stays on, on every screen, until the unlock is given.
+                askUnlockToSwitchOff(secureScreenSwitch)
+                return@setOnCheckedChangeListener
+            }
             settings.secureScreen = checked
             AppLock.applySecureFlagToAll()
+        }
+    }
+
+    /**
+     * Switching the app lock or screenshot hiding off asks for the unlock
+     * the lock screen asks for (LockActivity), so a moment with Recap open,
+     * such as the half minute after its owner leaves it, is not enough to
+     * remove either for good. [switch] is the one just moved; it goes back
+     * on when the unlock is cancelled or fails.
+     *
+     * One answer settles both switches ([settleProtectionSwitches]): the
+     * prompt lives across a rotation, and its answer then reaches the
+     * screen that replaced this one.
+     */
+    private fun askUnlockToSwitchOff(switch: MaterialSwitch) {
+        // The lock screen is about to cover this screen (it was restored
+        // after its process ended) and asks itself: no second prompt
+        // under it.
+        if (AppLock.shouldLock(this)) {
+            switch.isChecked = true
+            return
+        }
+        val prompt = BiometricPrompt(
+            this,
+            ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(
+                    result: BiometricPrompt.AuthenticationResult
+                ) {
+                    settleProtectionSwitches(unlocked = true)
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    // Cancelled or failed: the switches go back on. Unless
+                    // the screen lock was removed while this was up: then
+                    // there is nothing to ask for, and the lock itself
+                    // stands open.
+                    settleProtectionSwitches(
+                        unlocked = !AppLock.canUseLock(this@SettingsActivity)
+                    )
+                }
+            }
+        )
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle(getString(R.string.lock_confirm_off_title))
+            .setAllowedAuthenticators(AppLock.authenticators())
+            .build()
+        try {
+            prompt.authenticate(info)
+        } catch (_: Exception) {
+            // The prompt could not be shown: nothing was confirmed.
+            settleProtectionSwitches(unlocked = false)
+        }
+    }
+
+    /**
+     * The answer to [askUnlockToSwitchOff], for each protection that is
+     * saved as on with its switch off: confirmed when [unlocked], otherwise
+     * the switch goes back on.
+     */
+    private fun settleProtectionSwitches(unlocked: Boolean) {
+        if (isFinishing || isDestroyed) return
+        val appLockSwitch = findViewById<MaterialSwitch>(R.id.appLockSwitch)
+        val secureScreenSwitch = findViewById<MaterialSwitch>(R.id.secureScreenSwitch)
+        if (!appLockSwitch.isChecked && settings.appLock && !appLockOffConfirmed) {
+            // Saved with the rest by Save, as the switch always was.
+            if (unlocked) appLockOffConfirmed = true else appLockSwitch.isChecked = true
+        }
+        if (!secureScreenSwitch.isChecked && settings.secureScreen) {
+            if (unlocked) {
+                settings.secureScreen = false
+                AppLock.applySecureFlagToAll()
+            } else {
+                secureScreenSwitch.isChecked = true
+            }
         }
     }
 
@@ -2300,6 +2410,9 @@ class SettingsActivity : AppCompatActivity() {
 
         /** Saved-state key for [systemEngineConfirmed]. */
         private const val KEY_SYSTEM_ENGINE_OK = "sys_engine_ok"
+
+        /** Saved-state key for [appLockOffConfirmed]. */
+        private const val KEY_LOCK_OFF_OK = "app_lock_off_ok"
 
         /** Saved-state key for [pendingEncryptedBackup]. */
         private const val KEY_PENDING_BACKUP = "pending_encrypted_backup"

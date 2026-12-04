@@ -12,13 +12,16 @@ import android.media.audiofx.LoudnessEnhancer
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.AudioDeletions
 import com.meetily.mobile.data.FocusClient
 import com.meetily.mobile.data.OpenMeetings
 import com.meetily.mobile.data.PlaybackFocus
 import com.meetily.mobile.data.PlaybackLifecycle
 import com.meetily.mobile.data.PlaybackSkip
+import com.meetily.mobile.security.AppLock
 import com.meetily.mobile.whisper.SpeechSpans
 import java.io.File
 
@@ -40,6 +43,10 @@ import java.io.File
  * unplugged, the speed, the volume boost and the skipping of silences. A
  * recording always wins: starting one stops this player, and nothing plays
  * while one runs. Deleting the file (AudioDeletions) stops it too.
+ *
+ * With the app lock on, the controls outside the app are not a way round
+ * it: while the lock holds (AppLock.lockedNow) they can pause and stop, but
+ * not start, seek or skip. Audio already playing plays on.
  *
  * Main thread only, except [stopMeeting] and [stopForRecording], which may
  * be called from anywhere.
@@ -362,8 +369,18 @@ object MeetingPlayback {
 
     // --- From outside the screen (PlaybackService) ---------------------------------
 
+    /**
+     * Whether the app lock keeps the notification, the lock screen and
+     * headset buttons from reaching the audio now. Starting, seeking and
+     * skipping are ways to hear the meeting, which the lock is there to
+     * keep; pausing and stopping are not, and always work. Locked when it
+     * cannot be asked.
+     */
+    private fun lockedOutside(): Boolean = app?.let { AppLock.lockedNow(it) } ?: true
+
     internal fun playFromOutside(context: Context) {
         val current = item ?: return
+        if (lockedOutside()) return
         if (play(context) == PlayResult.STARTED) listenerFor(current)?.onPlayingChanged(true)
     }
 
@@ -375,12 +392,14 @@ object MeetingPlayback {
 
     internal fun seekFromOutside(ms: Long) {
         val current = item ?: return
+        if (lockedOutside()) return
         seekTo(ms)
         listenerFor(current)?.onMoved()
     }
 
     internal fun skipFromOutside(deltaMs: Long) {
         val current = item ?: return
+        if (lockedOutside()) return
         if (skipBy(deltaMs) != null) listenerFor(current)?.onMoved()
     }
 
@@ -530,10 +549,33 @@ object MeetingPlayback {
         }
     }
 
-    private val idleStop = Runnable {
-        val current = item
-        if (current != null && !isOngoing) endSession(current)
+    /** When the idle stop was last armed (SystemClock.elapsedRealtime). */
+    private var pausedAtMs = 0L
+
+    /**
+     * The look at a player left paused (PlaybackLifecycle.idleOver): ends
+     * its session after the idle time, or sooner once the app lock holds;
+     * otherwise looks again later.
+     */
+    private val idleStop = object : Runnable {
+        override fun run() {
+            val current = item ?: return
+            if (isOngoing) return
+            val pausedForMs = SystemClock.elapsedRealtime() - pausedAtMs
+            if (PlaybackLifecycle.idleOver(pausedForMs, lockedOutside())) {
+                endSession(current)
+            } else {
+                main.postDelayed(this, idleLookMs(pausedForMs))
+            }
+        }
     }
+
+    private fun idleLookMs(pausedForMs: Long): Long =
+        PlaybackLifecycle.idleLookMs(
+            pausedForMs,
+            appLockOn = app?.let { AppSettings(it).appLock } == true,
+            lockGraceMs = AppLock.GRACE_MS
+        )
 
     private fun startPlayer(current: Item) {
         try {
@@ -561,7 +603,10 @@ object MeetingPlayback {
         // must still cancel that resume (PlaybackFocus.onUnplugged).
         if (!isOngoing) unregisterNoisy()
         main.removeCallbacks(idleStop)
-        if (current.active && !isOngoing) main.postDelayed(idleStop, PlaybackLifecycle.IDLE_STOP_MS)
+        if (current.active && !isOngoing) {
+            pausedAtMs = SystemClock.elapsedRealtime()
+            main.postDelayed(idleStop, idleLookMs(0L))
+        }
     }
 
     /** Releases the player, whichever meeting it plays; the screen showing it hears [Listener.onReleased]. */

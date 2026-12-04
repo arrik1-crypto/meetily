@@ -4980,6 +4980,12 @@ class MeetingDetailActivity : AppCompatActivity() {
                 Intent(Intent.ACTION_VIEW)
                     .setDataAndType(uri, mime)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    // In a task of its own, not on top of this one: a viewer
+                    // inside Recap's task is not one of Recap's screens, so
+                    // the app lock never covers it, and the file it shows
+                    // would come back with Recap from Recents after the lock
+                    // should have engaged.
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         } catch (_: Exception) {
             Toast.makeText(this, R.string.attachment_no_app, Toast.LENGTH_SHORT).show()

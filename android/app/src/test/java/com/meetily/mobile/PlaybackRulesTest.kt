@@ -348,6 +348,46 @@ class PlaybackRulesTest {
     }
 
     @Test
+    fun withoutTheAppLockAPausedPlayerIsLookedAtOnceAfterTheIdleTime() {
+        assertEquals(
+            PlaybackLifecycle.IDLE_STOP_MS,
+            PlaybackLifecycle.idleLookMs(pausedForMs = 0L, appLockOn = false, lockGraceMs = 30_000L)
+        )
+        assertFalse(PlaybackLifecycle.idleOver(pausedForMs = 0L, lockedNow = false))
+        assertFalse(PlaybackLifecycle.idleOver(PlaybackLifecycle.IDLE_STOP_MS - 1, lockedNow = false))
+        assertTrue(PlaybackLifecycle.idleOver(PlaybackLifecycle.IDLE_STOP_MS, lockedNow = false))
+    }
+
+    @Test
+    fun withTheAppLockAPausedPlayerIsLookedAtEveryGraceUntilTheIdleTime() {
+        assertEquals(30_000L, PlaybackLifecycle.idleLookMs(0L, appLockOn = true, lockGraceMs = 30_000L))
+        assertEquals(30_000L, PlaybackLifecycle.idleLookMs(60_000L, appLockOn = true, lockGraceMs = 30_000L))
+        // Never past the idle time itself.
+        assertEquals(
+            10_000L,
+            PlaybackLifecycle.idleLookMs(
+                PlaybackLifecycle.IDLE_STOP_MS - 10_000L, appLockOn = true, lockGraceMs = 30_000L
+            )
+        )
+        assertEquals(
+            0L,
+            PlaybackLifecycle.idleLookMs(
+                PlaybackLifecycle.IDLE_STOP_MS + 5_000L, appLockOn = true, lockGraceMs = 30_000L
+            )
+        )
+    }
+
+    @Test
+    fun aPausedSessionEndsOnceTheAppLockHolds() {
+        // The controls outside the app could no longer start it: they are
+        // not left up for the rest of the ten minutes.
+        assertTrue(PlaybackLifecycle.idleOver(pausedForMs = 30_000L, lockedNow = true))
+        // Still open and unlocked: the usual idle time.
+        assertFalse(PlaybackLifecycle.idleOver(pausedForMs = 30_000L, lockedNow = false))
+        assertTrue(PlaybackLifecycle.idleOver(PlaybackLifecycle.IDLE_STOP_MS, lockedNow = false))
+    }
+
+    @Test
     fun swipingTheAppAwayStopsOnlyPlaybackThatIsNotGoingOn() {
         assertTrue(PlaybackLifecycle.stopOnTaskRemoved(ongoing = false))
         assertFalse(PlaybackLifecycle.stopOnTaskRemoved(ongoing = true))

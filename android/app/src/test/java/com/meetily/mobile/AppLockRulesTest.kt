@@ -8,10 +8,24 @@ import org.junit.Test
 
 /**
  * The app lock's pure rules: when a screen stays locked (the gate and a lock
- * screen already up use the same one), and which task the lock screen's Back
- * treats as Recap's own.
+ * screen already up use the same one), which returns to the front run the
+ * gate, when the lock holds for the playback controls outside the app, when
+ * switching a protection off waits for the unlock, and which task the lock
+ * screen's Back treats as Recap's own.
  */
 class AppLockRulesTest {
+
+    /** [AppLock.lockedNow] with a screen lock set and the phone unlocked unless said otherwise. */
+    private fun lockedNow(
+        appLockOn: Boolean = true,
+        unlocked: Boolean = true,
+        screenStarted: Boolean = true,
+        awayMs: Long = 0L,
+        deviceLocked: Boolean = false,
+        credentialUsable: Boolean = true
+    ): Boolean = AppLock.lockedNow(
+        appLockOn, unlocked, screenStarted, awayMs, { deviceLocked }, { credentialUsable }
+    )
 
     @Test
     fun locksOnlyWhileOnLockedAndCheckable() {
@@ -37,6 +51,141 @@ class AppLockRulesTest {
         AppLock.mustLock(unlocked = false, appLockOn = true, credentialUsable = probe)
         assertEquals(1, asked)
     }
+
+    // --- A return to the front without a start -----------------------------------
+
+    @Test
+    fun aReturnWithoutAStartRunsTheGate() {
+        // A screen only paused under the lock screen, brought back by a
+        // launch that cleared the lock screen away: no start, so the resume
+        // has to ask.
+        assertTrue(AppLock.resumeRunsGate(followsGatedStart = false))
+    }
+
+    @Test
+    fun theResumeRightAfterAStartLeavesTheGateToThatStart() {
+        // One arrival, one lock screen.
+        assertFalse(AppLock.resumeRunsGate(followsGatedStart = true))
+    }
+
+    // --- The lock, asked from outside a screen (playback controls) ---------------
+
+    @Test
+    fun nothingIsLockedWithTheAppLockOff() {
+        assertFalse(lockedNow(appLockOn = false, unlocked = false, screenStarted = false))
+        assertFalse(lockedNow(appLockOn = false, awayMs = Long.MAX_VALUE, screenStarted = false))
+        // A locked phone alone is not the app lock's business: playback from
+        // the lock screen is a feature for those who did not turn it on.
+        assertFalse(lockedNow(appLockOn = false, deviceLocked = true))
+    }
+
+    @Test
+    fun unlockedWithAScreenInFrontIsNotLocked() {
+        assertFalse(lockedNow(unlocked = true, screenStarted = true, awayMs = 0L))
+        // However long ago every screen was last gone: one is back now.
+        assertFalse(lockedNow(unlocked = true, screenStarted = true, awayMs = 3_600_000L))
+    }
+
+    @Test
+    fun aLockedPhoneIsLockedEvenWhileTheAppIsUnlocked() {
+        assertTrue(lockedNow(unlocked = true, screenStarted = true, deviceLocked = true))
+        assertTrue(lockedNow(unlocked = true, screenStarted = false, awayMs = 1_000L, deviceLocked = true))
+    }
+
+    @Test
+    fun notUnlockedIsLocked() {
+        // The lock screen itself is up, or nothing was opened yet.
+        assertTrue(lockedNow(unlocked = false, screenStarted = true))
+        assertTrue(lockedNow(unlocked = false, screenStarted = false, awayMs = Long.MAX_VALUE))
+    }
+
+    @Test
+    fun leftForLongerThanTheGraceIsLockedBeforeAnyScreenSaysSo() {
+        // The gate clears the unlock only at the next screen start; from
+        // outside a screen the same half minute is counted here.
+        assertFalse(lockedNow(unlocked = true, screenStarted = false, awayMs = 0L))
+        assertFalse(lockedNow(unlocked = true, screenStarted = false, awayMs = AppLock.GRACE_MS))
+        assertTrue(lockedNow(unlocked = true, screenStarted = false, awayMs = AppLock.GRACE_MS + 1))
+        assertTrue(lockedNow(unlocked = true, screenStarted = false, awayMs = Long.MAX_VALUE))
+    }
+
+    @Test
+    fun theGraceIsHalfAMinute() {
+        assertEquals(30_000L, AppLock.GRACE_MS)
+    }
+
+    @Test
+    fun aRemovedScreenLockOpensThePlaybackControlsAsItOpensTheApp() {
+        // Nothing to unlock with: the app opens without a prompt, so its
+        // controls are not held either.
+        assertFalse(lockedNow(unlocked = false, screenStarted = true, credentialUsable = false))
+        assertFalse(
+            lockedNow(
+                unlocked = true, screenStarted = false, awayMs = Long.MAX_VALUE,
+                credentialUsable = false
+            )
+        )
+    }
+
+    @Test
+    fun lockedNowAsksTheSystemOnlyWhenItDecides() {
+        var askedDevice = 0
+        var askedCredential = 0
+        val device = { askedDevice++; false }
+        val credential = { askedCredential++; true }
+        AppLock.lockedNow(false, false, false, Long.MAX_VALUE, device, credential)
+        assertEquals(0, askedDevice)
+        assertEquals(0, askedCredential)
+        // Unlocked and in front: only the phone's own lock is left to ask.
+        AppLock.lockedNow(true, true, true, 0L, device, credential)
+        assertEquals(1, askedDevice)
+        assertEquals(0, askedCredential)
+        // The app lock would engage and a screen lock exists: decided.
+        AppLock.lockedNow(true, false, true, 0L, device, credential)
+        assertEquals(1, askedDevice)
+        assertEquals(1, askedCredential)
+    }
+
+    // --- Switching a protection off ------------------------------------------------
+
+    @Test
+    fun switchingASavedProtectionOffWaitsForTheUnlock() {
+        assertTrue(AppLock.offNeedsUnlock(storedOn = true, wantedOn = false, confirmed = false) { true })
+    }
+
+    @Test
+    fun onceUnlockedTheSwitchOffGoesThrough() {
+        assertFalse(AppLock.offNeedsUnlock(storedOn = true, wantedOn = false, confirmed = true) { true })
+    }
+
+    @Test
+    fun switchingOnOrLeavingAsItIsNeverAsks() {
+        assertFalse(AppLock.offNeedsUnlock(storedOn = false, wantedOn = true, confirmed = false) { true })
+        assertFalse(AppLock.offNeedsUnlock(storedOn = true, wantedOn = true, confirmed = false) { true })
+        // Switched on and off again without saving: nothing saved to protect.
+        assertFalse(AppLock.offNeedsUnlock(storedOn = false, wantedOn = false, confirmed = false) { true })
+    }
+
+    @Test
+    fun withNoScreenLockLeftTheSwitchOffIsAllowed() {
+        // The lock itself stands open then (mustLock); asking would only
+        // fail, and the setting could never be turned off again.
+        assertFalse(AppLock.offNeedsUnlock(storedOn = true, wantedOn = false, confirmed = false) { false })
+    }
+
+    @Test
+    fun theScreenLockIsAskedAboutOnlyForASwitchOffStillWaiting() {
+        var asked = 0
+        val probe = { asked++; true }
+        AppLock.offNeedsUnlock(storedOn = false, wantedOn = false, confirmed = false, credentialUsable = probe)
+        AppLock.offNeedsUnlock(storedOn = true, wantedOn = true, confirmed = false, credentialUsable = probe)
+        AppLock.offNeedsUnlock(storedOn = true, wantedOn = false, confirmed = true, credentialUsable = probe)
+        assertEquals(0, asked)
+        AppLock.offNeedsUnlock(storedOn = true, wantedOn = false, confirmed = false, credentialUsable = probe)
+        assertEquals(1, asked)
+    }
+
+    // --- The lock screen's Back ------------------------------------------------------
 
     @Test
     fun ownTaskIsOneListedAsRecaps() {
