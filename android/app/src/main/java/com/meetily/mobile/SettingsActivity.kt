@@ -1216,7 +1216,7 @@ class SettingsActivity : AppCompatActivity() {
         val pass = EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            hint = getString(R.string.backup_passphrase_hint)
+            hint = getString(R.string.backup_passphrase_new_hint, BackupCrypto.MIN_PASSPHRASE_CHARS)
         }
         val repeat = EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
@@ -1249,7 +1249,10 @@ class SettingsActivity : AppCompatActivity() {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
             val p = pass.text.toString()
             when {
-                p.length < 6 -> pass.error = getString(R.string.backup_passphrase_short)
+                // New backups only: a restore takes whatever passphrase
+                // its backup was written under.
+                !BackupCrypto.isLongEnough(p) -> pass.error =
+                    getString(R.string.backup_passphrase_short, BackupCrypto.MIN_PASSPHRASE_CHARS)
                 p != repeat.text.toString() -> repeat.error = getString(R.string.backup_passphrase_mismatch)
                 else -> {
                     pendingEncryptedBackup = null

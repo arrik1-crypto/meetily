@@ -512,9 +512,12 @@
     <string name="backup_encrypt_yes">Encrypt</string>
     <string name="backup_plain">Plain zip</string>
     <string name="backup_passphrase_hint">Passphrase</string>
+    <!-- The passphrase for a new encrypted backup. %1$d is the fewest
+         characters it may have. -->
+    <string name="backup_passphrase_new_hint">Passphrase (at least %1$d characters)</string>
     <string name="backup_passphrase_repeat_hint">Repeat passphrase</string>
     <string name="backup_cancelled_empty">Backup cancelled. The file that was created is empty — delete it so it is not mistaken for a backup.</string>
-    <string name="backup_passphrase_short">Use at least 6 characters.</string>
+    <string name="backup_passphrase_short">Use at least %1$d characters. A few unrelated words work well.</string>
     <string name="backup_passphrase_mismatch">Passphrases don\'t match.</string>
     <string name="restore_passphrase_title">Encrypted backup</string>
     <string name="restore_passphrase_message">This backup is passphrase-protected.</string>
