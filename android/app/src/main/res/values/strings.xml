@@ -39,6 +39,10 @@
     <string name="status_finishing">Finishing transcription…</string>
     <string name="rec_channel_name">Recording</string>
     <string name="notif_recording">Recording in progress</string>
+    <!-- Shown for a moment when a notification button that ends or pauses
+         work (Pause, Finish, Cancel, Stop) is tapped on a locked phone, on
+         Android versions that do not ask for the unlock themselves. -->
+    <string name="notif_unlock_first">Unlock your phone to do that</string>
     <string name="photo_added_short">Photo attached</string>
     <string name="recording_recovered">Recovered a recording that was interrupted</string>
     <string name="resume_recording">Recording…</string>
@@ -286,6 +290,10 @@
 
     <string name="reminders_channel_name">Action-item reminders</string>
     <string name="reminder_notif_from">From: %1$s</string>
+    <!-- Title of the stand-in a locked phone shows for a reminder when
+         notification contents are hidden there: never the task or the
+         meeting's name. -->
+    <string name="reminder_notif_public">Reminder from a meeting</string>
     <string name="reminder_set">Remind me…</string>
     <string name="reminder_change">Change reminder…</string>
     <string name="reminder_cancel">Cancel reminder</string>
@@ -297,6 +305,9 @@
     <string name="setting_nudges_desc">When a calendar event begins, a notification offers to start recording. Needs calendar access; nothing is recorded until you tap.</string>
     <string name="nudge_notif_title">“%1$s” is starting</string>
     <string name="nudge_notif_body">Tap to record it with Recap.</string>
+    <!-- Title of the stand-in a locked phone shows for a meeting nudge when
+         notification contents are hidden there: never the event's name. -->
+    <string name="nudge_notif_public">A meeting is starting</string>
     <string name="nudges_need_calendar">Meeting nudges need calendar access.</string>
 
     <string name="setting_translate">Translate to English</string>
@@ -540,7 +551,7 @@
 
     <string name="settings_section_security">Security</string>
     <string name="setting_app_lock">Require unlock to open</string>
-    <string name="setting_app_lock_desc">Ask for your fingerprint, face, or device PIN when Recap opens after being in the background.</string>
+    <string name="setting_app_lock_desc">Ask for your fingerprint, face, or device PIN when Recap opens after being in the background. Notifications such as reminders still show their text while the phone is unlocked.</string>
     <string name="app_lock_unavailable">Set up a device screen lock (PIN, pattern, or biometric) first.</string>
     <string name="setting_secure_screen">Hide content from screenshots</string>
     <string name="setting_secure_screen_desc">Blocks screenshots and hides meeting content in the recent-apps switcher.</string>

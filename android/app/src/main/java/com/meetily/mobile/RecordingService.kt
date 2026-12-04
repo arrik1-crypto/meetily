@@ -30,6 +30,7 @@ import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.PhotoStore
 import com.meetily.mobile.data.TranscriptSegment
 import com.meetily.mobile.data.AudioStore
+import com.meetily.mobile.security.NotificationUnlock
 import com.meetily.mobile.whisper.CaptureTuning
 import com.meetily.mobile.whisper.DiarizationModels
 import com.meetily.mobile.whisper.MeetingAudioWriter
@@ -219,14 +220,17 @@ class RecordingService : Service() {
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Pause and Finish tapped in the notification of a locked phone are
+        // left alone (NotificationUnlock); the session carries on as it was.
+        val heldForUnlock = NotificationUnlock.refuses(this, intent)
         when (intent?.action) {
             ACTION_START -> startSessionIfNeeded(
                 intent.getBooleanExtra(EXTRA_DEVICE_AUDIO, false),
                 intent.getStringExtra(EXTRA_INITIAL_TITLE).orEmpty()
             )
-            ACTION_TOGGLE_PAUSE -> togglePause()
+            ACTION_TOGGLE_PAUSE -> if (!heldForUnlock) togglePause()
             ACTION_HIGHLIGHT -> markFromNotification()
-            ACTION_FINISH -> finishAndSave(null)
+            ACTION_FINISH -> if (!heldForUnlock) finishAndSave(null)
             // Swiped away: not posted as a Live Update again this session
             // (LiveUpdates). Nothing is reposted now; the next change of
             // state posts the ordinary notification.
@@ -1982,7 +1986,7 @@ class RecordingService : Service() {
     private val pauseIntent: PendingIntent by lazy {
         PendingIntent.getService(
             this, 1,
-            Intent(this, RecordingService::class.java).setAction(ACTION_TOGGLE_PAUSE),
+            NotificationUnlock.intent(this, RecordingService::class.java, ACTION_TOGGLE_PAUSE),
             pendingFlags()
         )
     }
@@ -1990,7 +1994,7 @@ class RecordingService : Service() {
     private val stopIntent: PendingIntent by lazy {
         PendingIntent.getService(
             this, 2,
-            Intent(this, RecordingService::class.java).setAction(ACTION_FINISH),
+            NotificationUnlock.intent(this, RecordingService::class.java, ACTION_FINISH),
             pendingFlags()
         )
     }
@@ -2077,11 +2081,15 @@ class RecordingService : Service() {
             // No Resume once Android has ended device audio, or the
             // microphone capture stopped: nothing could be resumed. Finish
             // is all that is left. Nor once Finish is saving the meeting,
-            // when togglePause ignores it.
+            // when togglePause ignores it. Like Finish, it needs the phone
+            // unlocked (NotificationUnlock): either would cost the owner the
+            // rest of the recording in a stranger's hands.
             builder.addAction(
-                if (paused) R.drawable.ic_play else R.drawable.ic_pause,
-                getString(if (paused) R.string.resume else R.string.pause),
-                pauseIntent
+                NotificationUnlock.button(
+                    if (paused) R.drawable.ic_play else R.drawable.ic_pause,
+                    getString(if (paused) R.string.resume else R.string.pause),
+                    pauseIntent
+                )
             )
         }
         // Between Pause and Finish, keeping the three-action limit. Gone
@@ -2093,7 +2101,11 @@ class RecordingService : Service() {
         }
         // Not while saving either, when finishAndSave ignores it.
         if (!finishing) {
-            builder.addAction(R.drawable.ic_check, getString(R.string.finish_save), stopIntent)
+            builder.addAction(
+                NotificationUnlock.button(
+                    R.drawable.ic_check, getString(R.string.finish_save), stopIntent
+                )
+            )
         }
 
         if (finishing) {
@@ -2191,7 +2203,7 @@ class RecordingService : Service() {
             .setOngoing(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             // A lock screen showing notification content shows the
-            // full version, Mark included, and its tap needs no
+            // full version, Mark included, and Mark's tap needs no
             // unlock. One hiding it draws this version, collapsed,
             // and SystemUI never draws a collapsed view's actions,
             // so Mark is a button in the content view instead.
@@ -2245,9 +2257,11 @@ class RecordingService : Service() {
     /**
      * The redacted version's content: a line naming nothing about the meeting
      * and Mark alone, the one action harmless in a stranger's hands. Pause
-     * and Finish stay behind the redaction. The line carries the mark's
-     * confirmation too, which is only the recording's clock, so a tap made
-     * on a locked phone is answered there as well.
+     * and Finish stay behind the redaction, and on a lock screen that shows
+     * the full version they ask for the unlock first (NotificationUnlock).
+     * The line carries the mark's confirmation too, which is only the
+     * recording's clock, so a tap made on a locked phone is answered there
+     * as well.
      */
     private fun publicContentView(
         line: DeviceAudioLock.NotificationLine,

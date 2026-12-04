@@ -16,6 +16,7 @@ import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.meetily.mobile.data.AppSettings
+import com.meetily.mobile.security.NotificationUnlock
 import com.meetily.mobile.whisper.AudioFileImporter
 
 /**
@@ -197,6 +198,13 @@ class ImportService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
+        // A Cancel or Cancel all tapped in the notification of a locked phone
+        // is left alone (NotificationUnlock): as any start that changes
+        // nothing, it keeps the service only for a run under way.
+        if (NotificationUnlock.refuses(this, intent)) {
+            if (!isRunning) stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_CANCEL -> {
                 cancelled = true
@@ -785,7 +793,7 @@ class ImportService : Service() {
         )
         val cancelIntent = PendingIntent.getService(
             this, 2,
-            Intent(this, ImportService::class.java).setAction(ACTION_CANCEL),
+            NotificationUnlock.intent(this, ImportService::class.java, ACTION_CANCEL),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val line = text.ifBlank { getString(R.string.import_status_running, progress) }
@@ -820,18 +828,26 @@ class ImportService : Service() {
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(openIntent)
-            .addAction(0, getString(android.R.string.cancel), cancelIntent)
+            // Both buttons need the phone unlocked (NotificationUnlock): a
+            // lock screen showing notification contents draws this version.
+            .addAction(
+                NotificationUnlock.button(0, getString(android.R.string.cancel), cancelIntent)
+            )
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion.build())
         // Cancel stops this file and the next one starts; this stops the
         // files after it too.
         if (hasLaterBatchFiles() && !timedOut) {
             builder.addAction(
-                0, getString(R.string.import_cancel_all),
-                PendingIntent.getService(
-                    this, 15,
-                    Intent(this, ImportService::class.java).setAction(ACTION_CANCEL_BATCH),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                NotificationUnlock.button(
+                    0, getString(R.string.import_cancel_all),
+                    PendingIntent.getService(
+                        this, 15,
+                        NotificationUnlock.intent(
+                            this, ImportService::class.java, ACTION_CANCEL_BATCH
+                        ),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                    )
                 )
             )
         }
@@ -968,6 +984,9 @@ class ImportService : Service() {
             .setContentTitle(getString(R.string.unplugged_stopped_title))
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            // The body names the meeting or the file.
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicEndVersion(getString(R.string.unplugged_stopped_title)))
         if (meetingId != null) {
             builder.setContentIntent(
                 PendingIntent.getActivity(
@@ -1019,14 +1038,17 @@ class ImportService : Service() {
                     )
                 )
         } else if (meetingId != null) {
-            builder.setContentTitle(
+            val doneTitle =
                 if (warning != null) getString(R.string.import_incomplete_notif)
                 else getString(R.string.import_done_notif)
-            )
+            builder.setContentTitle(doneTitle)
                 .setContentText(warning ?: sourceName)
                 .setStyle(
                     warning?.let { NotificationCompat.BigTextStyle().bigText(it) }
                 )
+                // The line can be the file's or the meeting's name.
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicEndVersion(doneTitle))
                 .setContentIntent(
                     PendingIntent.getActivity(
                         this, 3,
@@ -1038,22 +1060,36 @@ class ImportService : Service() {
                 )
         } else {
             // Named for what failed: not every run here is an import.
-            builder.setContentTitle(
-                getString(
-                    when {
-                        recheckMeetingId == null -> R.string.import_failed_notif
-                        wasFirstTranscript -> R.string.transcription_failed_notif
-                        else -> R.string.check_failed_notif
-                    }
-                )
+            val failedTitle = getString(
+                when {
+                    recheckMeetingId == null -> R.string.import_failed_notif
+                    wasFirstTranscript -> R.string.transcription_failed_notif
+                    else -> R.string.check_failed_notif
+                }
             )
+            builder.setContentTitle(failedTitle)
                 .setContentText(error ?: "")
+                // The reason is free text and can name the file.
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicEndVersion(failedTitle))
         }
         try {
             manager.notify(NOTIF_DONE_ID, builder.build())
         } catch (_: SecurityException) {
         }
     }
+
+    /**
+     * What a lock screen that hides notification contents shows in place of
+     * a notification posted when a run is over: [title], which names no
+     * meeting and no file, and nothing more.
+     */
+    private fun publicEndVersion(title: String): Notification =
+        NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_download)
+            .setContentTitle(title)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
 
     /**
      * After "Cancel all": how many files of the batch were taken off the

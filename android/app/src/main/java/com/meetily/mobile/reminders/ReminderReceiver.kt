@@ -176,6 +176,14 @@ class ReminderReceiver : BroadcastReceiver() {
                         ),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                 )
+                // What a lock screen that hides notification contents
+                // shows in its place: that a meeting is starting, not which.
+                val publicVersion = NotificationCompat.Builder(context, CHANNEL_NUDGES)
+                    .setSmallIcon(R.drawable.ic_mic)
+                    .setContentTitle(context.getString(R.string.nudge_notif_public))
+                    .setContentText(context.getString(R.string.nudge_notif_body))
+                    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                    .build()
                 val builder = NotificationCompat.Builder(context, CHANNEL_NUDGES)
                     .setSmallIcon(R.drawable.ic_mic)
                     .setContentTitle(
@@ -184,6 +192,8 @@ class ReminderReceiver : BroadcastReceiver() {
                     .setContentText(context.getString(R.string.nudge_notif_body))
                     .setContentIntent(record)
                     .setAutoCancel(true)
+                    .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                    .setPublicVersion(publicVersion)
                     // Stay up for roughly the meeting instead of a flat 20 min,
                     // so a phone face-down through the meeting still shows it.
                     .setTimeoutAfter(
@@ -293,6 +303,16 @@ class ReminderReceiver : BroadcastReceiver() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
+            // What a lock screen that hides notification contents shows in
+            // its place: that a reminder is due, never the task or the
+            // meeting. A lock screen set to show contents, and the unlocked
+            // phone, show the reminder in full whatever is set here; the
+            // app lock's description says that notifications keep their text.
+            val publicVersion = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+                .setSmallIcon(R.drawable.ic_check)
+                .setContentTitle(context.getString(R.string.reminder_notif_public))
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .build()
             val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
                 .setSmallIcon(R.drawable.ic_check)
                 .setContentTitle(task)
@@ -302,6 +322,8 @@ class ReminderReceiver : BroadcastReceiver() {
                 .setStyle(NotificationCompat.BigTextStyle().bigText(task))
                 .setContentIntent(open)
                 .setAutoCancel(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicVersion)
                 // Whose reminder this is, for dismissFor: nothing shows it.
                 .addExtras(
                     android.os.Bundle().apply { putString(Reminders.EXTRA_MEETING_ID, meetingId) }

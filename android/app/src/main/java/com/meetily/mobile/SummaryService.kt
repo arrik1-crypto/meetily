@@ -804,8 +804,29 @@ class SummaryService : Service() {
         }
     }
 
-    private fun buildNotification(text: String): Notification =
-        NotificationCompat.Builder(this, CHANNEL_ID)
+    private fun buildNotification(text: String): Notification {
+        // What a lock screen that hides notification contents shows in its
+        // place: the same job and progress under the title used for a
+        // meeting without a name, never the meeting's own. [text] is a
+        // stage of the work and names nothing.
+        val publicVersion = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_sparkle)
+            .setContentTitle(
+                getString(
+                    when (currentMode) {
+                        MODE_NOTES -> R.string.enhancing_notes
+                        MODE_SPEAKERS -> R.string.suggest_analyzing
+                        else -> R.string.summary_notif_title
+                    }
+                )
+            )
+            .setContentText(text)
+            .setProgress(100, percent.coerceAtLeast(0), percent < 0)
+            .setOngoing(true)
+            .setSilent(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+        return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_sparkle)
             .setContentTitle(
                 when {
@@ -827,7 +848,10 @@ class SummaryService : Service() {
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(openMeetingIntent(currentMeetingId, 6))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
             .build()
+    }
 
     private fun updateNotification(text: String) {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -942,6 +966,16 @@ class SummaryService : Service() {
             .setAutoCancel(true)
             .setSilent(true)
             .setContentIntent(openMeetingIntent(currentMeetingId, 7))
+            // The body names the meeting: a lock screen that hides
+            // notification contents shows the title alone.
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                NotificationCompat.Builder(this, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_sparkle)
+                    .setContentTitle(getString(R.string.unplugged_stopped_title))
+                    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                    .build()
+            )
             .build()
         try {
             manager.notify(NOTIF_DONE_ID, notification)

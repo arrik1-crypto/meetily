@@ -10,6 +10,10 @@ import android.service.quicksettings.TileService
  * Quick Settings tile: one tap from anywhere to open the recording screen
  * (which enforces the consent gate and mic permission itself). While a
  * recording is running the tile shows active and reopens that session.
+ *
+ * Tapped on a locked phone, it asks for the unlock first: the recording
+ * screen starts recording as it opens, and that is not for whoever picks
+ * the phone up.
  */
 class RecordTileService : TileService() {
 
@@ -31,15 +35,36 @@ class RecordTileService : TileService() {
                     Intent.FLAG_ACTIVITY_SINGLE_TOP
             )
         if (Build.VERSION.SDK_INT >= 34) {
+            // Android 14 and later open the screen only once the lock
+            // screen is out of the way.
             startActivityAndCollapse(
                 PendingIntent.getActivity(
                     this, 0, intent,
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                 )
             )
+        } else if (unlocksFirst(Build.VERSION.SDK_INT, isLocked)) {
+            // Earlier versions would open it under the lock screen, where
+            // it starts recording unseen. Nothing runs if the unlock is
+            // cancelled.
+            unlockAndRun { launchBefore14(intent) }
         } else {
-            @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
-            startActivityAndCollapse(intent)
+            launchBefore14(intent)
         }
+    }
+
+    @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
+    private fun launchBefore14(intent: Intent) {
+        startActivityAndCollapse(intent)
+    }
+
+    companion object {
+        /**
+         * Whether a tap on the tile has to wait for the phone to be
+         * unlocked: before Android 14, whenever the lock screen is up
+         * ([locked], TileService.isLocked). From Android 14 the system does
+         * the waiting itself.
+         */
+        internal fun unlocksFirst(sdkInt: Int, locked: Boolean): Boolean = sdkInt < 34 && locked
     }
 }
