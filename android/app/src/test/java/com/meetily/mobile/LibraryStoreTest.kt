@@ -98,6 +98,66 @@ class LibraryStoreTest {
         assertEquals(3, failures)
     }
 
+    /** `{"id":"m1","<key>":[[…]]}` with [arrays] arrays inside one another. */
+    private fun nested(key: String, arrays: Int): String =
+        "{\"id\":\"m1\",\"$key\":" + "[".repeat(arrays) + "]".repeat(arrays) + ",\"title\":\"t\"}"
+
+    private fun parses(text: String, drop: Set<String> = emptySet()): Boolean = try {
+        LightJson.parse(text, null, drop)
+        true
+    } catch (_: org.json.JSONException) {
+        false
+    }
+
+    @Test
+    fun lightParse_readsNoDeeperThanItsLimit() {
+        assertEquals(64, LightJson.MAX_DEPTH)
+        // The object is level 1, so its 63rd array is level 64.
+        assertTrue(parses(nested("notes", LightJson.MAX_DEPTH - 1)))
+        assertFalse(parses(nested("notes", LightJson.MAX_DEPTH)))
+        // Far past any stack, and still a JSONException, not an Error.
+        assertFalse(parses(nested("notes", 200_000)))
+        // Objects count like arrays.
+        val objects = "{\"a\":".repeat(LightJson.MAX_DEPTH) + "1" + "}".repeat(LightJson.MAX_DEPTH)
+        assertTrue(parses(objects))
+        assertFalse(parses("{\"a\":$objects}"))
+    }
+
+    @Test
+    fun lightParse_holdsSkippedMembersToTheSameLimit() {
+        // Left out by name, or by not being among the members asked for.
+        assertTrue(parses(nested("words", LightJson.MAX_DEPTH - 1), drop = setOf("words")))
+        assertFalse(parses(nested("words", LightJson.MAX_DEPTH), drop = setOf("words")))
+        assertFalse(parses(nested("words", 200_000), drop = setOf("words")))
+        val deep = nested("extra", 200_000)
+        try {
+            LightJson.parse(deep, setOf("id", "title"), emptySet())
+            org.junit.Assert.fail("expected a JSONException")
+        } catch (_: org.json.JSONException) {
+        }
+        // The header is read from the start and stops before the nesting.
+        assertEquals("m1", LightJson.parseLeading(deep, setOf("id")).getString("id"))
+        // A skipped string may hold brackets without counting as nesting.
+        val brackets = "{\"id\":\"m1\",\"words\":[\"" + "[".repeat(500) + "\"]}"
+        assertTrue(parses(brackets, drop = setOf("words")))
+    }
+
+    @Test
+    fun orNull_costsOneUnreadableFileThatFileOnly() {
+        assertEquals("m1", LightJson.orNull { LightJson.parse("{\"id\":\"m1\"}", null, emptySet()) }?.getString("id"))
+        // Malformed, nested deeper than the stack, or too large to hold.
+        assertNull(LightJson.orNull { LightJson.parse("{\"id\":", null, emptySet()) })
+        assertNull(LightJson.orNull<String> { throw StackOverflowError() })
+        assertNull(LightJson.orNull<String> { throw OutOfMemoryError() })
+        // Any other Error is not this file's doing and is not swallowed.
+        try {
+            LightJson.orNull<String> { throw LinkageError("not caught") }
+            org.junit.Assert.fail("expected the LinkageError")
+        } catch (e: LinkageError) {
+            assertEquals("not caught", e.message)
+        }
+    }
+
     @Test
     fun safeFiles_acceptsOnlyPlainNames() {
         assertTrue(SafeFiles.isPlainName("m1.json"))

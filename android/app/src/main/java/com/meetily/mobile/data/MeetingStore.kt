@@ -12,14 +12,16 @@ class MeetingStore(context: Context) {
 
     private val dir: File = File(context.filesDir, "meetings").apply { mkdirs() }
 
+    /**
+     * Every meeting, newest first. A file that cannot be read is left out,
+     * and that includes one nested too deeply or too large to hold in memory
+     * (LightJson.orNull): one such file, which a restored backup can bring,
+     * must not empty the library or end the process at every listing.
+     */
     fun list(): List<Meeting> {
         val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return emptyList()
         return files.mapNotNull { file ->
-            try {
-                Meeting.fromJson(JSONObject(file.readText()))
-            } catch (_: Exception) {
-                null
-            }
+            LightJson.orNull { Meeting.fromJson(JSONObject(file.readText())) }
         }.sortedByDescending { it.createdAtMs }
     }
 
@@ -45,11 +47,10 @@ class MeetingStore(context: Context) {
     private fun listParsed(keepTop: Set<String>?): List<Meeting> {
         val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return emptyList()
         return files.mapNotNull { file ->
-            try {
+            // One unreadable file costs that file only; see [list].
+            LightJson.orNull {
                 Meeting.fromJson(LightJson.parse(file.readText(), keepTop, WORD_TIMINGS))
                     .also { it.loadedPartially = true }
-            } catch (_: Exception) {
-                null
             }
         }.sortedByDescending { it.createdAtMs }
     }
