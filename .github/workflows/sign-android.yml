@@ -42,7 +42,7 @@ on:
         type: boolean
         default: false
       expect_bundle:
-        description: Fail unless the artifact holds exactly one App Bundle and this job signed it
+        description: Fail unless the artifact holds exactly one App Bundle and this job signed it. When false, fail if it holds any.
         required: false
         type: boolean
         default: false
@@ -215,9 +215,10 @@ jobs:
             echo "certificate=$UPLOAD_CERT_SHA256"
           } >> "$GITHUB_OUTPUT"
 
-      # App Bundles (the release workflow only). Play wants the bundle signed
-      # by the upload key alone, as a JAR signature. The bundle arrives with
-      # the debug key's JAR signature, so that is removed first.
+      # App Bundles (the release workflow only; any other caller's artifact
+      # must hold none). Play wants the bundle signed by the upload key alone,
+      # as a JAR signature. The bundle arrives with the debug key's JAR
+      # signature, so that is removed first.
       #
       # The self-test runs on every run, with a throwaway key and a made-up
       # bundle that already carries another key's signature. Only the release
@@ -301,6 +302,12 @@ jobs:
           echo "self-test passed"
 
           mapfile -d '' -t aabs < <(find work -type f -name '*.aab' -print0 | sort -z)
+          # Only the release workflow builds a bundle. Anywhere else one in the
+          # artifact is refused before any tool here opens it.
+          if [ "$EXPECT_BUNDLE" != "true" ] && [ "${#aabs[@]}" -gt 0 ]; then
+            echo "::error::found ${#aabs[@]} App Bundle(s) in the build's artifact, but this workflow builds none: refusing to open or sign them"
+            exit 1
+          fi
           # A release must end with one bundle, signed here: not none, and
           # not several to choose from.
           if [ "$EXPECT_BUNDLE" = "true" ] && { [ "$SIGNED" != "true" ] || [ "${#aabs[@]}" -ne 1 ]; }; then
