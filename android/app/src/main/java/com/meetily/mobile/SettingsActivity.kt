@@ -34,6 +34,7 @@ import com.meetily.mobile.summarize.SummaryTemplates
 import com.meetily.mobile.reminders.Reminders
 import com.meetily.mobile.security.BackupCrypto
 import com.meetily.mobile.security.EndpointApproval
+import com.meetily.mobile.security.EndpointCertificate
 import com.meetily.mobile.security.EndpointOrigin
 import com.meetily.mobile.security.EndpointTrust
 import com.meetily.mobile.whisper.CaptureTuning
@@ -180,6 +181,10 @@ class SettingsActivity : AppCompatActivity() {
     private val whisperCancel: View by lazy { findViewById(R.id.modelDownloadCancel) }
     private val diarizeCancel: View by lazy { findViewById(R.id.diarizeDownloadCancel) }
     private val llmCancel: View by lazy { findViewById(R.id.localLlmDownloadCancel) }
+
+    // The approved server certificate's line under the address field.
+    private val certStatus: TextView by lazy { findViewById(R.id.llmCertStatus) }
+    private val certForget: View by lazy { findViewById(R.id.llmCertForget) }
 
     /** The word re-timing model's row (AlignModelRow). */
     private val alignRow: AlignModelRow by lazy {
@@ -506,6 +511,8 @@ class SettingsActivity : AppCompatActivity() {
         urlInput.setText(settings.llmBaseUrl)
         keyInput.setText(settings.llmApiKey)
         modelInput.setText(settings.llmModel)
+        renderCertificateStatus()
+        certForget.setOnClickListener { confirmForgetCertificate() }
 
         updateLlmSectionVisibility()
         setUpLlmEngine()
@@ -633,6 +640,12 @@ class SettingsActivity : AppCompatActivity() {
 
         /** Saved, but this host could not be looked up: said after saving. */
         var unresolvedHost: String? = null
+
+        /** A server certificate approved in this Save (EndpointCertificate.encode). */
+        var approveCertificate: String? = null
+
+        /** Said after saving: why the certificate cannot be used, or was not checked. */
+        var certificateNotice: String? = null
     }
 
     /** A Save is asking its questions; another tap waits for it. */
@@ -713,6 +726,7 @@ class SettingsActivity : AppCompatActivity() {
      * unconfirmed and is refused until a Save with it in use. A name is
      * looked up off the main thread, for at most [PROBE_TIMEOUT_MS], with
      * Save disabled meanwhile; "localhost" and an IP literal need no lookup.
+     * Any other address goes on to the certificate step ([checkCertificate]).
      */
     private fun checkPlainHttp(plan: SavePlan) {
         if (isFinishing || isDestroyed) return
@@ -720,7 +734,7 @@ class SettingsActivity : AppCompatActivity() {
         if (!useLlmSwitch.isChecked || settings.llmEngine == "local" ||
             origin == null || origin.scheme != "http"
         ) {
-            askAutoSend(plan)
+            checkCertificate(plan)
             return
         }
         EndpointTrust.probeKnown(this, origin)?.let {
@@ -811,6 +825,159 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     /**
+     * Step 3 for https: the certificate of the user's own server on this
+     * phone or at a private IP address (EndpointCertificate). Checked while
+     * it is the endpoint in use and no approval for it can be read
+     * (EndpointApproval.shouldCheckCertificate); any other address, a name
+     * included, goes straight on, with no lookup and no connection. The
+     * check is up to three handshakes and no request, off the main thread,
+     * for at most [CERT_CHECK_TIMEOUT_MS], with Save disabled meanwhile.
+     */
+    private fun checkCertificate(plan: SavePlan) {
+        if (isFinishing || isDestroyed) return
+        val origin = plan.origin
+        val inUse = useLlmSwitch.isChecked && settings.llmEngine != "local"
+        if (origin == null || !EndpointApproval.shouldCheckCertificate(
+                inUse, origin, settings.endpointTrust(), ::certificateReadable
+            )
+        ) {
+            askAutoSend(plan)
+            return
+        }
+        // "Could not check" is said only for an address changed in this Save.
+        val changed = origin.key != settings.llmOriginKey
+        val saveButton = findViewById<View>(R.id.saveButton)
+        saveButton.isEnabled = false
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var answered = false
+        val slow = Runnable {
+            if (!answered && !isFinishing && !isDestroyed) {
+                Toast.makeText(this, R.string.endpoint_cert_checking, Toast.LENGTH_SHORT).show()
+            }
+        }
+        lateinit var timeout: Runnable
+        fun deliver(found: EndpointCertificate.Found) {
+            if (answered) return
+            answered = true
+            handler.removeCallbacks(slow)
+            handler.removeCallbacks(timeout)
+            saveButton.isEnabled = true
+            if (isFinishing || isDestroyed) return
+            onCertificate(plan, origin, found, changed)
+        }
+        timeout = Runnable { deliver(EndpointCertificate.Found.NoAnswer) }
+        handler.postDelayed(slow, CERT_CHECK_TOAST_MS)
+        handler.postDelayed(timeout, CERT_CHECK_TIMEOUT_MS)
+        Thread {
+            val found = EndpointCertificate.checkAt(origin.host, origin.port)
+            runOnUiThread { deliver(found) }
+        }.start()
+    }
+
+    private fun onCertificate(
+        plan: SavePlan,
+        origin: EndpointOrigin,
+        found: EndpointCertificate.Found,
+        changed: Boolean
+    ) {
+        val question = EndpointCertificate.question(found, changed)
+        if (question == EndpointCertificate.Question.APPROVE && found is EndpointCertificate.Found.Offered) {
+            val fingerprint = EndpointCertificate.fingerprint(found.certificate)
+            AlertDialog.Builder(this)
+                .setTitle(R.string.endpoint_cert_approve_title)
+                .setMessage(
+                    monospaced(
+                        getString(R.string.endpoint_cert_approve_body, origin.key, fingerprint),
+                        fingerprint
+                    )
+                )
+                .setPositiveButton(R.string.endpoint_cert_approve_yes) { _, _ ->
+                    plan.approveCertificate = EndpointCertificate.encode(found.certificate)
+                    askAutoSend(plan)
+                }
+                // Saves everything else; nothing is approved.
+                .setNegativeButton(R.string.platform_lan_not_now) { _, _ -> askAutoSend(plan) }
+                .setOnCancelListener { abandonSave() }
+                .show()
+            return
+        }
+        plan.certificateNotice = when (question) {
+            EndpointCertificate.Question.UNUSABLE ->
+                getString(R.string.endpoint_cert_unusable, origin.key, origin.host)
+            EndpointCertificate.Question.NO_ANSWER ->
+                getString(R.string.endpoint_cert_unchecked, origin.key)
+            else -> null
+        }
+        askAutoSend(plan)
+    }
+
+    /** Whether a stored approval still reads as a certificate. */
+    private fun certificateReadable(stored: String): Boolean =
+        EndpointCertificate.decode(stored) != null
+
+    /** [text] with each occurrence of [part] (a fingerprint) set in a monospace typeface. */
+    private fun monospaced(text: String, part: String): CharSequence {
+        val out = android.text.SpannableString(text)
+        var at = if (part.isEmpty()) -1 else text.indexOf(part)
+        while (at >= 0) {
+            out.setSpan(
+                android.text.style.TypefaceSpan("monospace"), at, at + part.length,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            at = text.indexOf(part, at + part.length)
+        }
+        return out
+    }
+
+    /**
+     * The certificate approved for the saved address, under the address
+     * field, with Forget certificate. It names the origin it is for, so it
+     * stays true while the field is edited. Shown whenever one is stored,
+     * also when it cannot be read, so it can always be forgotten; nothing
+     * stored can keep this screen from opening.
+     */
+    private fun renderCertificateStatus() {
+        try {
+            val record = settings.endpointTrust()
+            if (record.certificate.isEmpty() || record.origin.isEmpty()) {
+                certStatus.visibility = View.GONE
+                certForget.visibility = View.GONE
+                return
+            }
+            val certificate = EndpointCertificate.decode(record.certificate)
+            certStatus.text = if (certificate == null) {
+                getString(R.string.endpoint_cert_status_unreadable, record.origin)
+            } else {
+                val fingerprint = EndpointCertificate.fingerprint(certificate)
+                monospaced(getString(R.string.endpoint_cert_status, record.origin, fingerprint), fingerprint)
+            }
+            certStatus.visibility = View.VISIBLE
+            certForget.visibility = View.VISIBLE
+        } catch (_: Exception) {
+            certStatus.visibility = View.GONE
+            certForget.visibility = View.GONE
+        }
+    }
+
+    /**
+     * Forget certificate: written at once, without Save. It can only make
+     * Recap refuse more; a user who forgets and leaves with Back would
+     * otherwise still trust the certificate.
+     */
+    private fun confirmForgetCertificate() {
+        val origin = settings.endpointTrust().origin
+        AlertDialog.Builder(this)
+            .setTitle(R.string.endpoint_cert_forget_title)
+            .setMessage(getString(R.string.endpoint_cert_forget_body, origin))
+            .setPositiveButton(R.string.endpoint_cert_forget) { _, _ ->
+                settings.forgetEndpointCertificate()
+                renderCertificateStatus()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /**
      * Step 4: "send automatically" is valid for one address. When a switch
      * is on and there is no consent for the address being saved, ask, naming
      * it (EndpointApproval.autoSendQuestion). Declining withdraws any
@@ -877,13 +1044,16 @@ class SettingsActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         if (keyInput.text.toString().trim() != plan.key) keyInput.setText(plan.key)
         persistAll(plan)
-        val host = plan.unresolvedHost
-        if (host == null) {
+        renderCertificateStatus()
+        // Each begins by saying the settings were saved, so no toast follows.
+        val notice = plan.unresolvedHost?.let { getString(R.string.endpoint_saved_unconfirmed, it) }
+            ?: plan.certificateNotice
+        if (notice == null) {
             finishSave()
             return
         }
         AlertDialog.Builder(this)
-            .setMessage(getString(R.string.endpoint_saved_unconfirmed, host))
+            .setMessage(notice)
             .setPositiveButton(android.R.string.ok, null)
             .setOnDismissListener { if (!isFinishing && !isDestroyed) finishSave(toast = false) }
             .show()
@@ -1367,13 +1537,19 @@ class SettingsActivity : AppCompatActivity() {
         settings.userName =
             findViewById<android.widget.EditText>(R.id.userNameInput).text.toString().trim()
         settings.saveAudio = findViewById<MaterialSwitch>(R.id.saveAudioSwitch).isChecked
-        // Address, key, the key's origin, the automatic-send answer and the
-        // plain http confirmation in one edit (AppSettings.saveEndpoint).
+        // Address, key, the key's origin, the automatic-send answer, the
+        // plain http confirmation and the approved certificate in one edit
+        // (AppSettings.saveEndpoint). A stored certificate that cannot be
+        // read is dropped here (EndpointApproval.withCertificate).
         val originKey = plan.origin?.key.orEmpty()
         settings.saveEndpoint(
             plan.url, plan.key, plan.keyOrigin, plan.autoSend, originKey,
-            EndpointApproval.afterSave(
-                settings.endpointTrust(), originKey, plan.ack, plan.network, plan.clearRefused
+            EndpointApproval.withCertificate(
+                EndpointApproval.afterSave(
+                    settings.endpointTrust(), originKey, plan.ack, plan.network, plan.clearRefused
+                ),
+                plan.approveCertificate,
+                ::certificateReadable
             )
         )
         settings.llmModel = modelInput.text.toString().trim()
@@ -2875,5 +3051,11 @@ class SettingsActivity : AppCompatActivity() {
 
         /** How long Save waits for a plain http host to be looked up. */
         private const val PROBE_TIMEOUT_MS = 5_000L
+
+        /** How long Save waits for the certificate check (EndpointCertificate.check). */
+        private const val CERT_CHECK_TIMEOUT_MS = 12_000L
+
+        /** After this, Save says it is checking the certificate. */
+        private const val CERT_CHECK_TOAST_MS = 800L
     }
 }

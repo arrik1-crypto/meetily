@@ -591,11 +591,11 @@
          (localhost, 127.x). %1$s is the address's scheme, host and port,
          for example http://localhost:11434. -->
     <string name="endpoint_http_loopback_title">Use an address on this phone?</string>
-    <string name="endpoint_http_loopback_body">%1$s is an address on this phone, reached over plain http. Recap cannot check which app answers there.\n\nWhile your own server is not running, any other app on this phone can answer at this address. It would receive the meeting text and the API key, if you saved one, and could write the reply.\n\nRecap\'s on-device engine needs no server.</string>
+    <string name="endpoint_http_loopback_body">%1$s is an address on this phone, reached over plain http. Recap cannot check which app answers there.\n\nWhile your own server is not running, any other app on this phone can answer at this address. It would receive the meeting text and the API key, if you saved one, and could write the reply.\n\nRecap\'s on-device engine needs no server. A server on this phone that uses https with a certificate of its own can be verified: save its address as https with localhost or 127.0.0.1, and Recap asks you to approve the certificate. The certificate must list that address as a subject alternative name.</string>
     <!-- Settings, Save: confirming a plain http LAN address for the network
          the phone is on. %1$s is the address's scheme, host and port. -->
     <string name="endpoint_http_lan_title">Use this address on this network?</string>
-    <string name="endpoint_http_lan_body">%1$s uses plain http, which is not encrypted, and Recap cannot verify who answers at that address. On another network a different device could answer there. It would receive the meeting text and the API key, if you saved one, and could write the reply.\n\nRecap will send to this address only while the phone is on a network you confirmed here. Anywhere else nothing is sent until you open Settings and tap Save.\n\nThis guards against sending on another network by mistake. Recap tells networks apart by their addresses, so a hostile network that copies your network\'s addresses looks the same. A verified connection needs https.</string>
+    <string name="endpoint_http_lan_body">%1$s uses plain http, which is not encrypted, and Recap cannot verify who answers at that address. On another network a different device could answer there. It would receive the meeting text and the API key, if you saved one, and could write the reply.\n\nRecap will send to this address only while the phone is on a network you confirmed here. Anywhere else nothing is sent until you open Settings and tap Save.\n\nThis guards against sending on another network by mistake. Recap tells networks apart by their addresses, so a hostile network that copies your network\'s addresses looks the same. A verified connection needs https. If your server has a certificate of its own, save its address as https with the server\'s IP address, and Recap asks you to approve the certificate. The certificate must list that IP address as a subject alternative name.</string>
     <!-- Added to endpoint_http_lan_body when the phone's network could not be
          identified. No arguments. -->
     <string name="endpoint_http_lan_unknown">Recap could not tell which network the phone is on right now. If you confirm, this address is used whenever Recap cannot tell.</string>
@@ -606,6 +606,37 @@
     <!-- Settings, after saving: a plain http host could not be looked up, so
          it could not be confirmed. %1$s is the host. -->
     <string name="endpoint_saved_unconfirmed">Settings saved. Recap could not look up %1$s, so that address is not confirmed yet. Connect to its network and tap Save again.</string>
+    <!-- Settings, Save: shown after a moment while the certificate of an
+         https address on this phone or at a private IP address is checked. -->
+    <string name="endpoint_cert_checking">Checking the server\'s certificate…</string>
+    <!-- Settings, Save: approve the certificate the user's own https server
+         presented. %1$s is the address's scheme, host and port, %2$s the
+         certificate's SHA-256 fingerprint (four lines). -->
+    <string name="endpoint_cert_approve_title">Trust this server\'s certificate?</string>
+    <string name="endpoint_cert_approve_body">Android does not trust the certificate that %1$s presented. That is expected for a server you set up yourself with a certificate of its own.\n\nSHA-256 fingerprint of the certificate:\n%2$s\n\nCompare it with the fingerprint of the certificate on your server, and approve only if they are the same. On a network you do not control, another device could answer at this address with a certificate of its own.\n\nIf you approve, Recap trusts this certificate for %1$s and nothing else, and sends there only when the server presents this same certificate.</string>
+    <string name="endpoint_cert_approve_yes">Trust this certificate</string>
+    <!-- Settings, after saving: the server's certificate cannot be used even
+         as the only one trusted. %1$s is the address's scheme, host and
+         port, %2$s its host. -->
+    <string name="endpoint_cert_unusable">Settings saved, but Recap cannot use the certificate that %1$s presented. Android does not trust it by itself, and does not accept it even when Recap trusts only that certificate. The usual reason is that it does not list %2$s as a subject alternative name.\n\nGive the server a certificate that lists %2$s as a subject alternative name, then tap Save again. Until then nothing is sent to this address.</string>
+    <!-- Settings, after saving a new https address on this phone or at a
+         private IP address that did not answer over https. %1$s is the
+         address's scheme, host and port. -->
+    <string name="endpoint_cert_unchecked">Settings saved. Recap could not check the certificate of %1$s, because it could not reach that address over https. If the server uses a certificate of its own, tap Save again when the server is running and the phone is on its network.</string>
+    <!-- Settings, under the address field while a certificate is approved.
+         %1$s is the scheme, host and port it is approved for, %2$s its
+         SHA-256 fingerprint (four lines). -->
+    <string name="endpoint_cert_status">Certificate approved for %1$s. Recap trusts only this certificate there.\nSHA-256 fingerprint:\n%2$s</string>
+    <!-- As endpoint_cert_status, when the stored certificate cannot be read.
+         %1$s is the scheme, host and port. -->
+    <string name="endpoint_cert_status_unreadable">A certificate is stored for %1$s but cannot be read, so nothing is sent there. Tap Save to check the server\'s certificate again.</string>
+    <!-- Settings: button under endpoint_cert_status, and the confirming
+         button of endpoint_cert_forget_body. -->
+    <string name="endpoint_cert_forget">Forget certificate</string>
+    <!-- Settings: confirm forgetting the approved certificate, which takes
+         effect at once, without Save. %1$s is the scheme, host and port. -->
+    <string name="endpoint_cert_forget_title">Forget this certificate?</string>
+    <string name="endpoint_cert_forget_body">Recap will stop trusting the certificate you approved for %1$s. Nothing is sent to that address until you tap Save and approve a certificate again, or until the server presents one that Android trusts by itself.</string>
     <string name="privacy_policy">Privacy policy</string>
     <string name="open_source_licenses">Open-source licences</string>
     <string name="licenses_unavailable">Could not load the notices: %1$s</string>
