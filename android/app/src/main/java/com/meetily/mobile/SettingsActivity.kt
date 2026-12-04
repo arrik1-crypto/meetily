@@ -45,6 +45,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var useLlmSwitch: MaterialSwitch
     private lateinit var offlineSwitch: MaterialSwitch
+    private lateinit var offlineDesc: TextView
     private lateinit var muteSoundsSwitch: MaterialSwitch
     private lateinit var whisperSwitch: MaterialSwitch
     private lateinit var calendarSwitch: MaterialSwitch
@@ -73,6 +74,34 @@ class SettingsActivity : AppCompatActivity() {
      * choice the user has already made.
      */
     private var systemEngineConfirmed = false
+
+    /**
+     * This phone has an offline recognizer the speech service can use
+     * (RecognizerChoice.onDeviceOnPhone). It cannot change while the screen
+     * is up, so it is asked once.
+     */
+    private var onDeviceOnPhone = false
+
+    /**
+     * The warning for turning "Prefer on-device transcription" off is up and
+     * unanswered. Kept across recreation, which takes the dialog away while
+     * the switch stays off: the new screen asks again.
+     */
+    private var offlineOffAsking = false
+
+    /**
+     * The saved state is being put back, which runs the switches' listeners.
+     * That is not the user turning "Prefer on-device transcription" off, and
+     * the engine switch below it is restored later, so what it says at that
+     * moment is the stored engine rather than the one on screen.
+     */
+    private var restoringSwitches = false
+
+    /**
+     * The voiceprint capture this screen started and still owns. Ended, with
+     * nothing saved, when the screen stops or is destroyed (EnrollmentCapture).
+     */
+    private var enrollment: EnrollmentCapture? = null
 
     /**
      * Turning the app lock off was confirmed with the unlock on this screen;
@@ -350,6 +379,9 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        // A voiceprint capture is on screen or it is not running: the
+        // microphone closes and nothing is saved.
+        enrollment?.orphan()
         if (LibraryExportRunner.listener === libraryExportListener) LibraryExportRunner.listener = null
         downloadService?.let { if (it.observer === downloadObserver) it.observer = null }
         if (downloadBound) {
@@ -361,6 +393,13 @@ class SettingsActivity : AppCompatActivity() {
         }
         downloadService = null
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        // onStop has normally done this; a screen destroyed without it must
+        // not leave a capture running either.
+        enrollment?.orphan()
+        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -391,6 +430,7 @@ class SettingsActivity : AppCompatActivity() {
 
         useLlmSwitch = findViewById(R.id.useLlmSwitch)
         offlineSwitch = findViewById(R.id.offlineSwitch)
+        offlineDesc = findViewById(R.id.offlineDesc)
         muteSoundsSwitch = findViewById(R.id.muteSoundsSwitch)
         whisperSwitch = findViewById(R.id.whisperSwitch)
         calendarSwitch = findViewById(R.id.calendarSwitch)
@@ -410,10 +450,14 @@ class SettingsActivity : AppCompatActivity() {
 
         useLlmSwitch.isChecked = settings.useLlm
         offlineSwitch.isChecked = settings.preferOfflineRecognition
+        onDeviceOnPhone = RecognizerChoice.onDeviceOnPhone(this)
+        updateOfflineDesc()
         muteSoundsSwitch.isChecked = settings.muteRecognizerSounds
         whisperSwitch.isChecked = settings.transcriptionEngine == "whisper"
         systemEngineConfirmed =
             savedInstanceState?.getBoolean(KEY_SYSTEM_ENGINE_OK, false) ?: false
+        offlineOffAsking =
+            savedInstanceState?.getBoolean(KEY_OFFLINE_OFF_ASKING, false) ?: false
         diarizeSwitch.isChecked = settings.diarizationEnabled
         findViewById<MaterialSwitch>(R.id.translateSwitch).isChecked = settings.whisperTranslate
         findViewById<MaterialSwitch>(R.id.vadSwitch).isChecked = settings.vadSpeechGate
@@ -483,6 +527,16 @@ class SettingsActivity : AppCompatActivity() {
                 }.start()
             } else if (!systemEngineConfirmed) {
                 confirmSystemEngine()
+            }
+        }
+        offlineSwitch.setOnCheckedChangeListener { _, checked ->
+            updateOfflineDesc()
+            if (!restoringSwitches &&
+                RecognizerChoice.offNeedsWarning(
+                    checked, speechServiceSelected = !whisperSwitch.isChecked
+                )
+            ) {
+                confirmOfflineOff()
             }
         }
         manageModelsButton.setOnClickListener { showModelDialog() }
@@ -907,19 +961,13 @@ class SettingsActivity : AppCompatActivity() {
      * servers, and which leaves no recording to re-transcribe. Said once per
      * switch-off; Cancel or Back puts the switch back. The cloud half of the
      * warning is dropped only when the phone's offline recognizer is both
-     * preferred and available, the same test RecordingService.createRecognizer
-     * makes.
+     * preferred and available, the test RecordingService makes for the
+     * session (RecognizerChoice); a phone that has none is told so.
      */
     private fun confirmSystemEngine() {
-        val offlineRecognizer = offlineSwitch.isChecked &&
-            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
-            android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
         AlertDialog.Builder(this)
             .setTitle(R.string.privacy_system_engine_title)
-            .setMessage(
-                if (offlineRecognizer) R.string.privacy_system_engine_body_offline
-                else R.string.privacy_system_engine_body
-            )
+            .setMessage(RecognizerChoice.warningRes(offlineSwitch.isChecked, onDeviceOnPhone))
             .setPositiveButton(R.string.privacy_system_engine_confirm) { _, _ ->
                 systemEngineConfirmed = true
             }
@@ -930,9 +978,65 @@ class SettingsActivity : AppCompatActivity() {
             .show()
     }
 
+    /** What this phone will do with "Prefer on-device transcription" as it stands. */
+    private fun updateOfflineDesc() {
+        offlineDesc.setText(
+            RecognizerChoice.descriptionRes(offlineSwitch.isChecked, onDeviceOnPhone)
+        )
+    }
+
+    /**
+     * Turning "Prefer on-device transcription" off while Android's speech
+     * service is the engine lets it send the audio to its servers. The
+     * switch had no confirmation of its own, and the engine's may have said
+     * only that the phone's offline model would be used, so the servers
+     * could go unnamed. The same warning as [confirmSystemEngine]; Cancel or
+     * Back puts the switch back on.
+     */
+    private fun confirmOfflineOff() {
+        offlineOffAsking = true
+        AlertDialog.Builder(this)
+            .setTitle(R.string.privacy_system_engine_title)
+            .setMessage(RecognizerChoice.warningRes(preferOffline = false, onDeviceOnPhone))
+            .setPositiveButton(R.string.privacy_system_engine_confirm) { _, _ ->
+                offlineOffAsking = false
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ ->
+                offlineOffAsking = false
+                offlineSwitch.isChecked = true
+            }
+            .setOnCancelListener {
+                offlineOffAsking = false
+                offlineSwitch.isChecked = true
+            }
+            .show()
+    }
+
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        restoringSwitches = true
+        try {
+            super.onRestoreInstanceState(savedInstanceState)
+        } finally {
+            restoringSwitches = false
+        }
+        updateOfflineDesc()
+        // The warning that was up when the screen was re-created, asked
+        // again now that both switches are back as they were.
+        if (offlineOffAsking) {
+            offlineOffAsking = false
+            if (RecognizerChoice.offNeedsWarning(
+                    offlineSwitch.isChecked, speechServiceSelected = !whisperSwitch.isChecked
+                )
+            ) {
+                confirmOfflineOff()
+            }
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(KEY_SYSTEM_ENGINE_OK, systemEngineConfirmed)
+        outState.putBoolean(KEY_OFFLINE_OFF_ASKING, offlineOffAsking)
         outState.putBoolean(KEY_LOCK_OFF_OK, appLockOffConfirmed)
         pendingEncryptedBackup?.let { outState.putString(KEY_PENDING_BACKUP, it.toString()) }
     }
@@ -1840,13 +1944,15 @@ class SettingsActivity : AppCompatActivity() {
      * read-aloud script first, the mic goes hot only when "Start voiceprint
      * recording" is tapped, and a countdown bar drains over the 15-second
      * window so it's obvious when recording is live and how long remains.
+     *
+     * The capture is this screen's ([enrollment]): leaving or re-creating
+     * the screen ends it and saves nothing.
      */
     private fun recordEnrollment(name: String) {
         val dModel = DiarizationModels.byKey(settings.diarizationModel)
         val modelPath = DiarizationModels.fileFor(this, dModel).absolutePath
-        val started = java.util.concurrent.atomic.AtomicBoolean(false)
-        val stopped = java.util.concurrent.atomic.AtomicBoolean(false)
-        val discarded = java.util.concurrent.atomic.AtomicBoolean(false)
+        val capture = EnrollmentCapture()
+        enrollment = capture
         // A fixed read-aloud script beats improvised speech for voiceprints:
         // continuous, phonetically varied audio with no dead air.
         val density = resources.displayMetrics.density
@@ -1913,15 +2019,17 @@ class SettingsActivity : AppCompatActivity() {
             .show()
         val actionButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
-            discarded.set(true)
-            stopped.set(true)
+            capture.discard()
             // Not yet recording: nothing will dismiss the dialog for us.
-            if (!started.get()) dialog.dismiss()
+            if (!capture.isStarted) {
+                if (enrollment === capture) enrollment = null
+                dialog.dismiss()
+            }
         }
         val ticker = android.os.Handler(mainLooper)
         actionButton.setOnClickListener {
-            if (!started.compareAndSet(false, true)) {
-                stopped.set(true) // second tap = "Done"
+            if (!capture.start()) {
+                capture.finish() // second tap = "Done"
                 return@setOnClickListener
             }
             actionButton.text = getString(R.string.enroll_stop)
@@ -1929,7 +2037,7 @@ class SettingsActivity : AppCompatActivity() {
             val startedAt = android.os.SystemClock.elapsedRealtime()
             ticker.post(object : Runnable {
                 override fun run() {
-                    if (stopped.get() || isFinishing || isDestroyed) return
+                    if (capture.stopped || isFinishing || isDestroyed) return
                     val elapsed =
                         android.os.SystemClock.elapsedRealtime() - startedAt
                     countdown.progress =
@@ -1937,7 +2045,7 @@ class SettingsActivity : AppCompatActivity() {
                     if (elapsed < ENROLL_MS) ticker.postDelayed(this, 150)
                 }
             })
-            startEnrollmentCapture(name, dModel.key, modelPath, stopped, discarded, dialog)
+            startEnrollmentCapture(name, dModel.key, modelPath, capture, dialog)
         }
     }
 
@@ -1945,8 +2053,7 @@ class SettingsActivity : AppCompatActivity() {
         name: String,
         modelKey: String,
         modelPath: String,
-        stopped: java.util.concurrent.atomic.AtomicBoolean,
-        discarded: java.util.concurrent.atomic.AtomicBoolean,
+        capture: EnrollmentCapture,
         dialog: AlertDialog
     ) {
         Thread {
@@ -1958,6 +2065,8 @@ class SettingsActivity : AppCompatActivity() {
                     android.media.AudioFormat.CHANNEL_IN_MONO,
                     android.media.AudioFormat.ENCODING_PCM_FLOAT
                 )
+                val audio = FloatArray((sampleRate * ENROLL_MS / 1000L).toInt())
+                var filled = 0
                 val record = android.media.AudioRecord(
                     android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION,
                     sampleRate,
@@ -1965,57 +2074,88 @@ class SettingsActivity : AppCompatActivity() {
                     android.media.AudioFormat.ENCODING_PCM_FLOAT,
                     maxOf(minBuffer, sampleRate * 4)
                 )
-                if (record.state == android.media.AudioRecord.STATE_INITIALIZED) {
-                    record.startRecording()
-                    val audio = FloatArray((sampleRate * ENROLL_MS / 1000L).toInt())
-                    val frame = FloatArray(sampleRate / 10)
-                    var filled = 0
-                    while (!stopped.get() && filled < audio.size) {
-                        val n = record.read(
-                            frame, 0, frame.size,
-                            android.media.AudioRecord.READ_BLOCKING
-                        )
-                        if (n <= 0) continue
-                        val count = minOf(n, audio.size - filled)
-                        System.arraycopy(frame, 0, audio, filled, count)
-                        filled += count
+                // Released whatever happens in between: an exception from
+                // startRecording or read used to leave the microphone to the
+                // finalizer.
+                try {
+                    if (record.state == android.media.AudioRecord.STATE_INITIALIZED) {
+                        record.startRecording()
+                        val frame = FloatArray(sampleRate / 10)
+                        val startedAt = android.os.SystemClock.elapsedRealtime()
+                        while (capture.keepsReading(
+                                filled, audio.size,
+                                android.os.SystemClock.elapsedRealtime() - startedAt, ENROLL_MS
+                            )
+                        ) {
+                            val n = record.read(
+                                frame, 0, frame.size,
+                                android.media.AudioRecord.READ_BLOCKING
+                            )
+                            if (EnrollmentCapture.readFailed(n)) break
+                            if (n == 0) continue
+                            val count = minOf(n, audio.size - filled)
+                            System.arraycopy(frame, 0, audio, filled, count)
+                            filled += count
+                        }
                     }
-                    record.stop()
-                    record.release()
-                    // Cancelled recordings are discarded, never embedded.
-                    if (!discarded.get() && filled >= sampleRate * 3) {
-                        val embedder = com.meetily.mobile.whisper.SherpaEmbedder
-                            .create(modelPath, modelKey)
-                        if (embedder != null) {
-                            try {
-                                val captured = audio.copyOf(filled)
-                                embedder.embed(captured)?.let { embedding ->
+                } finally {
+                    try {
+                        record.stop()
+                    } catch (_: Throwable) {
+                        // Never started, or already dead: release still runs.
+                    }
+                    try {
+                        record.release()
+                    } catch (_: Throwable) {
+                    }
+                }
+                // Cancelled recordings, and ones whose screen has gone, are
+                // dropped here, never embedded.
+                if (capture.mayStillSave && EnrollmentCapture.enoughAudio(filled, sampleRate)) {
+                    val embedder = com.meetily.mobile.whisper.SherpaEmbedder
+                        .create(modelPath, modelKey)
+                    if (embedder != null) {
+                        try {
+                            val captured = audio.copyOf(filled)
+                            embedder.embed(captured)?.let { embedding ->
+                                // Embedding takes a while, and Cancel or the
+                                // screen going away in that time still rules
+                                // the save out: asked again, for good, as
+                                // the last step before the write.
+                                if (capture.claimSave()) {
                                     // Banking the audio lets the profile
                                     // roll over to future speaker models.
                                     saved = VoiceProfileStore.addSample(
                                         this, name, embedding, modelKey, captured
                                     )
                                 }
-                            } finally {
-                                embedder.release()
                             }
+                        } finally {
+                            embedder.release()
                         }
                     }
                 }
             } catch (_: Throwable) {
             }
+            val outcome = capture.outcome(saved)
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                try {
-                    dialog.dismiss()
-                } catch (_: Exception) {
+                if (enrollment === capture) enrollment = null
+                if (!isFinishing && !isDestroyed) {
+                    try {
+                        dialog.dismiss()
+                    } catch (_: Exception) {
+                    }
+                    updateVoicesStatus()
                 }
-                updateVoicesStatus()
-                if (!discarded.get()) {
+                // Through the application rather than this screen, which may
+                // be gone by now: a profile that was saved is always
+                // reported, and so is a capture that ended because the
+                // screen went away.
+                outcome.messageRes?.let { res ->
                     Toast.makeText(
-                        this,
-                        if (saved) getString(R.string.voice_saved, name)
-                        else getString(R.string.enroll_failed),
+                        applicationContext,
+                        if (outcome == EnrollmentCapture.Outcome.SAVED) getString(res, name)
+                        else getString(res),
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -2410,6 +2550,9 @@ class SettingsActivity : AppCompatActivity() {
 
         /** Saved-state key for [systemEngineConfirmed]. */
         private const val KEY_SYSTEM_ENGINE_OK = "sys_engine_ok"
+
+        /** Saved-state key for [offlineOffAsking]. */
+        private const val KEY_OFFLINE_OFF_ASKING = "offline_off_asking"
 
         /** Saved-state key for [appLockOffConfirmed]. */
         private const val KEY_LOCK_OFF_OK = "app_lock_off_ok"

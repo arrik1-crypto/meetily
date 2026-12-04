@@ -432,6 +432,7 @@
     <string name="enroll_start">Start voiceprint recording</string>
     <string name="enroll_stop">Done</string>
     <string name="enroll_failed">Couldn\'t save that voiceprint — try again with at least a few seconds of clear speech.</string>
+    <string name="enroll_interrupted">Voiceprint recording stopped because the Settings screen was left or reloaded (rotating the phone does that). Nothing was saved.</string>
     <string name="enroll_needs_mic">Microphone access hasn\'t been granted yet — record one meeting first.</string>
     <string name="enroll_needs_model">Download a speaker model first (Settings → Speaker models…).</string>
     <string name="enroll_wait_recording">Finish the current recording before enrolling a voice.</string>
@@ -741,7 +742,11 @@
     <string name="settings_section_transcription">Transcription</string>
     <string name="settings_section_summaries">Summaries</string>
     <string name="setting_prefer_offline">Prefer on-device transcription</string>
-    <string name="setting_prefer_offline_desc">Uses the phone\'s offline speech model when available (Android 12+, language pack must be downloaded in system settings). Keeps audio fully on-device.</string>
+    <!-- Under the switch, one of three: what this phone will do with the
+         switch as it stands (RecognizerChoice.descriptionRes). -->
+    <string name="setting_prefer_offline_desc_used">Only matters while \"Transcribe with on-device Whisper\" is off. This phone has an offline speech model and it will be used, so the audio is transcribed on this phone. The language pack must be downloaded in system settings.</string>
+    <string name="setting_prefer_offline_desc_unused">Only matters while \"Transcribe with on-device Whisper\" is off. This phone has an offline speech model, but it is not used while this is off: Android\'s speech service may send audio to its servers.</string>
+    <string name="setting_prefer_offline_desc_none">Only matters while \"Transcribe with on-device Whisper\" is off. This phone has no offline speech model, so Android\'s speech service will be used and may send audio to its servers. With this on, Recap asks it to work offline, but it may not.</string>
     <string name="setting_mute_sounds">Mute recognizer chime while recording</string>
     <string name="setting_mute_sounds_desc">Silences the speech recognizer\'s repeating start/stop chime by muting media, notification, and system sounds during recording (restored when you pause or finish). Turn this off if you need to hear audio from the phone while recording, e.g. a call on speaker.</string>
     <string name="setting_use_llm">Use an LLM for summaries</string>

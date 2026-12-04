@@ -103,6 +103,14 @@ class RecordingService : Service() {
     private var whisperMode = false
 
     /**
+     * The speech-service recognizer this session uses, decided once as the
+     * session starts, like the engine. It was read from the settings at
+     * every restart between utterances, so a Settings save in the middle of
+     * a meeting changed where the rest of it was transcribed.
+     */
+    private var sessionRecognizer = RecognizerChoice.Kind.DEFAULT
+
+    /**
      * The on-device session transcribes as it records. False in whisper mode
      * means capture only: the audio is kept and transcribed afterwards.
      */
@@ -370,6 +378,13 @@ class RecordingService : Service() {
         SystemSoundsGuard.restoreLeftover(this, duringRecording = true)
 
         whisperMode = settings.transcriptionEngine == "whisper"
+        // Only the speech service has a recognizer to choose.
+        if (!whisperMode) {
+            sessionRecognizer = RecognizerChoice.decide(
+                settings.preferOfflineRecognition,
+                RecognizerChoice.onDeviceOnPhone(this)
+            )
+        }
         liveWhisper = whisperMode && !plannedAudioOnly(this, settings)
         // Device audio rides the Whisper pipeline; without it, fall back to
         // the normal microphone path (the activity gates this upstream too).
@@ -939,17 +954,15 @@ class RecordingService : Service() {
 
     // --- Recognizer path (ported from RecordingActivity) ------------------
 
-    private fun createRecognizer(): SpeechRecognizer {
-        val preferOffline = settings.preferOfflineRecognition
-        return if (preferOffline &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
+    /** The recognizer chosen for this session ([sessionRecognizer]), at every restart. */
+    private fun createRecognizer(): SpeechRecognizer =
+        if (sessionRecognizer == RecognizerChoice.Kind.ON_DEVICE &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         ) {
             SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
         } else {
             SpeechRecognizer.createSpeechRecognizer(this)
         }
-    }
 
     private fun recognizerIntent(): Intent =
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -957,6 +970,13 @@ class RecordingService : Service() {
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            // "Prefer on-device transcription" on a phone with no offline
+            // recognizer of its own: the default one is at least asked to
+            // work offline. It may ignore that, so nothing on screen calls
+            // this path on-device (RecognizerChoice).
+            if (RecognizerChoice.asksOffline(sessionRecognizer)) {
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            }
         }
 
     /**
@@ -1834,6 +1854,17 @@ class RecordingService : Service() {
         // Whatever the dead AudioRecord still hands back must not reach the
         // recording after this point.
         whisperRecorder?.pause()
+        // The capture can also end with the projection still granted (a read
+        // error, a source that stops delivering). Nothing reads from it any
+        // more, so it is given back now rather than held, with its status
+        // bar indicator, until Finish. The field is cleared first: the
+        // callback's identity check then ignores the onStop this causes.
+        val projection = mediaProjection
+        mediaProjection = null
+        try {
+            projection?.stop()
+        } catch (_: Exception) {
+        }
         setStatus(
             Status.PAUSED,
             getString(DeviceAudioLock.endedStatusRes(Build.VERSION.SDK_INT))

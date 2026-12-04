@@ -4,6 +4,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -110,10 +111,18 @@ class TranscriptCheckActivity : AppCompatActivity() {
     /** This screen's hold on audio focus while it plays a line; null when it has none. */
     private var focusRequest: AudioFocusRequest? = null
 
-    /** Speech for the user to hear, as MeetingPlayback plays a meeting. */
+    /**
+     * Speech for the user to hear, as MeetingPlayback plays a meeting, and
+     * like it closed to other apps' capture of what the phone plays.
+     */
     private val playbackAttributes: AudioAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_SYSTEM)
+            }
+        }
         .build()
 
     override fun onCreate(savedInstanceState: Bundle?) {

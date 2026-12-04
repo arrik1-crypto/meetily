@@ -9,6 +9,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.audiofx.LoudnessEnhancer
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -123,9 +124,21 @@ object MeetingPlayback {
     private var resumeOnGain = false
     private var noisyRegistered = false
 
+    /**
+     * A meeting being played is not for other apps to record. Media playback
+     * is by default open to any app holding a screen-capture session, and
+     * "Hide content from screenshots" blanks only the picture. From Android
+     * 10 the system alone may capture it (live captions still work); Recap's
+     * own device-audio recording of other apps is not affected.
+     */
     private val attributes: AudioAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_SYSTEM)
+            }
+        }
         .build()
 
     // --- What the screen and the service read ---------------------------------
