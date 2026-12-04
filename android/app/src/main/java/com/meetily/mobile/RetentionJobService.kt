@@ -35,13 +35,21 @@ class RetentionJobService : JobService() {
         stopRequested = stop
         Thread {
             try {
-                RetentionRunner.runAutomatic(app) { stop.get() }
-                // The one daily run there is: an action-item reminder waiting
-                // for a place among the armed alarms gets it here too
-                // (Reminders.topUp). One preference read when none waits.
-                com.meetily.mobile.reminders.Reminders.topUp(app)
-            } catch (_: Throwable) {
-                // A failed run deletes nothing more; tomorrow's tries again.
+                try {
+                    RetentionRunner.runAutomatic(app) { stop.get() }
+                    // The one daily run there is: an action-item reminder waiting
+                    // for a place among the armed alarms gets it here too
+                    // (Reminders.topUp). One preference read when none waits.
+                    com.meetily.mobile.reminders.Reminders.topUp(app)
+                } catch (_: Throwable) {
+                    // A failed run deletes nothing more; tomorrow's tries again.
+                }
+                // Apart, so neither failing skips the other: files nothing
+                // refers to any more, at most once in 20 hours (OrphanSweep).
+                try {
+                    if (!stop.get()) OrphanSweep.run(app)
+                } catch (_: Throwable) {
+                }
             } finally {
                 // Ignored by the system when the job was already stopped.
                 params?.let { jobFinished(it, false) }

@@ -79,6 +79,9 @@ class RecapApp : Application() {
             // A photo or file being copied into a meeting when the process
             // died: the part written, aside from the folders backups read.
             runCatching { com.meetily.mobile.data.CopyAside.sweepStale(filesDir) }
+            // Last, once swaps and remuxes are settled: removals of audio
+            // left half done, then files nothing refers to any more.
+            runCatching { OrphanSweep.run(this) }
         }.start()
     }
 

@@ -271,6 +271,16 @@ class MeetingTrash(private val context: Context) {
         return held
     }
 
+    /**
+     * The ids of every meeting in the library and here, and every file they
+     * name (OrphanFiles.references); null when any of them cannot be read.
+     * Under [LOCK], so a meeting moving between the two while this reads is
+     * seen in one of them.
+     */
+    @WorkerThread
+    fun references(): OrphanFiles.References? =
+        synchronized(LOCK) { OrphanFiles.references(File(context.filesDir, "meetings"), folder.dir) }
+
     /** What a backup restore must leave alone here; see Trash.RestoreGuard. */
     @WorkerThread
     fun restoreGuard(): Trash.RestoreGuard = synchronized(LOCK) { Trash.RestoreGuard(ids(), held()) }

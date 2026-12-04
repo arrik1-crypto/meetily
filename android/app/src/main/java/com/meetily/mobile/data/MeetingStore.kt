@@ -470,6 +470,20 @@ class MeetingStore(context: Context) {
     }
 
     /**
+     * Deletes what a save the process did not live to finish left in the
+     * library folder: AtomicJson's write-aside copy, `<id>.json.tmp`, which
+     * holds a meeting's text. Under the write lock, so never the copy of a
+     * save that is running. How many went.
+     */
+    fun dropTempLeftovers(): Int = AtomicJson.exclusive {
+        var removed = 0
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && file.name.endsWith(".json.tmp") && file.delete()) removed++
+        }
+        removed
+    }
+
+    /**
      * Moves the meeting's file, whole and unchanged, to [target] in
      * Recently deleted (MeetingTrash), and remembers the id as [delete]
      * does, so a job still holding the meeting cannot write it back into
