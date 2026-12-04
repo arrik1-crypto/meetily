@@ -18,6 +18,7 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.meetily.mobile.data.HttpRangeTransport
+import com.meetily.mobile.data.ResumableDownload
 import com.meetily.mobile.licences.ModelTerms
 import com.meetily.mobile.llm.LocalLlmModels
 import com.meetily.mobile.security.NotificationUnlock
@@ -275,6 +276,10 @@ class ModelDownloadService : Service() {
             } catch (e: InterruptedException) {
                 // Cancelled: the partial file is kept, so the next attempt
                 // resumes from where this one stopped (ResumableDownload).
+            } catch (e: ResumableDownload.TooLargeException) {
+                // Far larger than the catalogue says this model is: stopped,
+                // and nothing of it kept.
+                error = getString(R.string.download_error_too_large)
             } catch (e: Exception) {
                 error = e.message ?: getString(R.string.platform_error_network)
             }

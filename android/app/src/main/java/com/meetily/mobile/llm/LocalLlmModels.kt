@@ -1,10 +1,13 @@
 package com.meetily.mobile.llm
 
 import android.content.Context
+import com.meetily.mobile.R
 import com.meetily.mobile.data.DeviceFit
 import com.meetily.mobile.data.ResumableDownload
+import com.meetily.mobile.data.ResumeLogic
 import com.meetily.mobile.security.ModelIntegrity
 import java.io.File
+import java.io.IOException
 
 data class LocalLlmModel(
     val key: String,
@@ -37,7 +40,17 @@ data class LocalLlmModel(
      * ([DeviceFit.llmPlan]); llama_jni.c then clamps it to the window the
      * model was trained on.
      */
-    val contextTokens: Int = DeviceFit.defaultLlmContextTokens(sizeMb)
+    val contextTokens: Int = DeviceFit.defaultLlmContextTokens(sizeMb),
+    /**
+     * The architecture the published file declares (its
+     * "general.architecture" entry), read off the file's own metadata
+     * upstream, never assumed from the model's name. llama.cpp chooses its
+     * loader by that entry, so a file that names any other architecture is
+     * refused before it is loaded ([LocalLlmModels.fileProblem]). Null only
+     * for an entry whose value could not be confirmed: its file loads
+     * unchecked, with a warning in the log.
+     */
+    val architecture: String? = null
 ) {
     /** [url] with [revision] pinned in, when set. */
     val downloadUrl: String
@@ -62,6 +75,14 @@ data class LocalLlmModel(
 /** GGUF chat models for the embedded llama.cpp engine (filesDir/llm-models). */
 object LocalLlmModels {
 
+    /**
+     * Each entry's [LocalLlmModel.architecture] is what its repository's
+     * published GGUF metadata declared on 2026-12-04 (Hugging Face's model
+     * API, which reads the files' own "general.architecture"), not a
+     * guess from the name: Mistral 7B v0.3's file, for one, declares
+     * "llama". A re-export upstream that changes it makes new downloads
+     * of that model fail until the value here is checked and updated.
+     */
     val ALL: List<LocalLlmModel> = listOf(
         LocalLlmModel(
             "qwen2.5-1.5b",
@@ -69,7 +90,8 @@ object LocalLlmModels {
             "qwen2.5-1.5b-instruct-q4_k_m.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/" +
                 "qwen2.5-1.5b-instruct-q4_k_m.gguf",
-            1120
+            1120,
+            architecture = "qwen2"
         ),
         LocalLlmModel(
             "qwen2.5-0.5b",
@@ -77,7 +99,8 @@ object LocalLlmModels {
             "qwen2.5-0.5b-instruct-q4_k_m.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/" +
                 "qwen2.5-0.5b-instruct-q4_k_m.gguf",
-            491
+            491,
+            architecture = "qwen2"
         ),
         LocalLlmModel(
             "llama3.2-3b",
@@ -85,7 +108,8 @@ object LocalLlmModels {
             "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
             "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/" +
                 "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
-            2020
+            2020,
+            architecture = "llama"
         ),
         LocalLlmModel(
             "gemma3-1b",
@@ -93,7 +117,8 @@ object LocalLlmModels {
             "google_gemma-3-1b-it-Q4_K_M.gguf",
             "https://huggingface.co/bartowski/google_gemma-3-1b-it-GGUF/resolve/main/" +
                 "google_gemma-3-1b-it-Q4_K_M.gguf",
-            800
+            800,
+            architecture = "gemma3"
         ),
         LocalLlmModel(
             "gemma3-4b",
@@ -102,7 +127,8 @@ object LocalLlmModels {
             "https://huggingface.co/bartowski/google_gemma-3-4b-it-GGUF/resolve/main/" +
                 "google_gemma-3-4b-it-Q4_K_M.gguf",
             2490,
-            documentedRamGb = 6
+            documentedRamGb = 6,
+            architecture = "gemma3"
         ),
         LocalLlmModel(
             "gemma4-e2b",
@@ -111,7 +137,8 @@ object LocalLlmModels {
             "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/" +
                 "gemma-4-E2B-it-Q4_K_M.gguf",
             3110,
-            documentedRamGb = 8
+            documentedRamGb = 8,
+            architecture = "gemma4"
         ),
         // Google's own quantisation-aware-trained Q4_0 builds, opt-in next to
         // the unsloth files (which stay as they are). Text model only: the
@@ -135,7 +162,8 @@ object LocalLlmModels {
             "https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/main/" +
                 "gemma-4-E2B_q4_0-it.gguf",
             3350,
-            documentedRamGb = 8
+            documentedRamGb = 8,
+            architecture = "gemma4"
         ),
         LocalLlmModel(
             "gemma4-e4b",
@@ -144,7 +172,8 @@ object LocalLlmModels {
             "https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/main/" +
                 "gemma-4-E4B-it-Q4_K_M.gguf",
             4980,
-            documentedRamGb = 12
+            documentedRamGb = 12,
+            architecture = "gemma4"
         ),
         LocalLlmModel(
             "gemma4-e4b-qat",
@@ -153,7 +182,8 @@ object LocalLlmModels {
             "https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/main/" +
                 "gemma-4-E4B_q4_0-it.gguf",
             5155,
-            documentedRamGb = 12
+            documentedRamGb = 12,
+            architecture = "gemma4"
         ),
         LocalLlmModel(
             "mistral-7b",
@@ -162,7 +192,8 @@ object LocalLlmModels {
             "https://huggingface.co/bartowski/Mistral-7B-Instruct-v0.3-GGUF/resolve/main/" +
                 "Mistral-7B-Instruct-v0.3-Q4_K_M.gguf",
             4370,
-            documentedRamGb = 12
+            documentedRamGb = 12,
+            architecture = "llama"
         ),
         LocalLlmModel(
             "llama3.1-8b",
@@ -171,7 +202,8 @@ object LocalLlmModels {
             "https://huggingface.co/bartowski/Meta-Llama-3.1-8B-Instruct-GGUF/resolve/main/" +
                 "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
             4920,
-            documentedRamGb = 12
+            documentedRamGb = 12,
+            architecture = "llama"
         ),
         // The smaller Qwen 3.5 sizes, opt-in next to the 9B and from the same
         // quantiser. Same architecture (qwen35) and template family: the
@@ -191,7 +223,8 @@ object LocalLlmModels {
             "https://huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF/resolve/main/" +
                 "Qwen_Qwen3.5-2B-Q4_K_M.gguf",
             1396,
-            documentedRamGb = 4
+            documentedRamGb = 4,
+            architecture = "qwen35"
         ),
         LocalLlmModel(
             "qwen35-4b",
@@ -200,7 +233,8 @@ object LocalLlmModels {
             "https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF/resolve/main/" +
                 "Qwen_Qwen3.5-4B-Q4_K_M.gguf",
             3013,
-            documentedRamGb = 8
+            documentedRamGb = 8,
+            architecture = "qwen35"
         ),
         LocalLlmModel(
             "qwen3.5-9b",
@@ -209,7 +243,8 @@ object LocalLlmModels {
             "https://huggingface.co/bartowski/Qwen_Qwen3.5-9B-GGUF/resolve/main/" +
                 "Qwen_Qwen3.5-9B-Q4_K_M.gguf",
             5680,
-            documentedRamGb = 16
+            documentedRamGb = 16,
+            architecture = "qwen35"
         ),
         // Domain specialist — same engine, domain-tuned weights (a Gemma 3 4B
         // base, so its chat template is already proven here). Summaries
@@ -225,7 +260,8 @@ object LocalLlmModels {
             "https://huggingface.co/unsloth/medgemma-4b-it-GGUF/resolve/main/" +
                 "medgemma-4b-it-Q4_K_M.gguf",
             2490,
-            documentedRamGb = 6
+            documentedRamGb = 6,
+            architecture = "gemma3"
         )
     )
 
@@ -268,6 +304,18 @@ object LocalLlmModels {
     fun isRuntimeAvailable(): Boolean = LlamaBridge.load()
 
     /**
+     * Why [file] must not be loaded as [model], or null when it may be: it
+     * is a GGUF file that declares the architecture recorded for this
+     * catalogue entry (see [GgufSanity]). Null as well, unchecked, for an
+     * entry with no architecture recorded. Reads the file's metadata, a few
+     * megabytes at most: call from a worker thread.
+     */
+    fun fileProblem(file: File, model: LocalLlmModel): String? {
+        val expected = model.architecture ?: return null
+        return GgufSanity.refusal(file, expected)
+    }
+
+    /**
      * Blocking download with 0..100 progress; call from a worker thread.
      * Resumes an interrupted `.part` when the server supports it.
      */
@@ -277,13 +325,26 @@ object LocalLlmModels {
         onProgress: (Int) -> Unit,
         cancelled: () -> Boolean = { false }
     ) {
+        val file = fileFor(context, model)
         ResumableDownload.download(
             url = model.downloadUrl,
-            target = fileFor(context, model),
+            target = file,
             label = model.fileName,
             expectedSha256 = model.sha256,
+            maxBytes = ResumeLogic.maxBytes(model.sizeMb),
             cancelled = cancelled,
             onBytes = ResumableDownload.percentReporter(onProgress)
         )
+        // Checked once here as well as before every load (LocalLlm), so a
+        // file that is not this model is refused and gone as soon as it
+        // arrives, instead of counting as downloaded until the next summary.
+        fileProblem(file, model)?.let { why ->
+            // By catalogue key, never by path.
+            android.util.Log.w(TAG, "model ${model.key} refused after download: $why")
+            delete(context, model)
+            throw IOException(context.getString(R.string.download_error_wrong_model))
+        }
     }
+
+    private const val TAG = "LocalLlmModels"
 }

@@ -8,6 +8,7 @@ import com.meetily.mobile.data.ResumableDownload
 import com.meetily.mobile.data.ResumeLogic
 import com.meetily.mobile.llm.LocalLlmModels
 import com.meetily.mobile.security.ModelIntegrity
+import com.meetily.mobile.whisper.AlignerModels
 import com.meetily.mobile.whisper.DiarizationModels
 import com.meetily.mobile.whisper.NemoModels
 import com.meetily.mobile.whisper.WhisperModels
@@ -90,6 +91,98 @@ class ResumableDownloadTest {
         assertTrue(ResumeLogic.isPermanentFailure(404))
         assertFalse(ResumeLogic.isPermanentFailure(429))
         assertFalse(ResumeLogic.isPermanentFailure(503))
+    }
+
+    @Test
+    fun aTailOfAFileOfAnotherLengthIsNotAppended() {
+        // Well-formed and from the right offset, but of a file shorter or
+        // longer than the one the part was started from.
+        assertEquals(RangeDecision.Retry, ResumeLogic.decide(206, 500, "bytes 500-899/900", 400, storedTotal = 1000))
+        assertEquals(RangeDecision.Retry, ResumeLogic.decide(206, 500, "bytes 500-1199/1200", 700, storedTotal = 1000))
+        // The total worked out from the tail's own length counts the same.
+        assertEquals(RangeDecision.Retry, ResumeLogic.decide(206, 500, "bytes 500-899/*", 400, storedTotal = 1000))
+        // No total to be had at all: it cannot be shown to be the same file.
+        assertEquals(RangeDecision.Retry, ResumeLogic.decide(206, 500, "bytes 500-999/*", -1, storedTotal = 1000))
+        // The same total is the same file, as far as a length can say.
+        assertEquals(
+            RangeDecision.Append(500, 1000),
+            ResumeLogic.decide(206, 500, "bytes 500-999/1000", 500, storedTotal = 1000)
+        )
+        assertEquals(
+            RangeDecision.Append(500, 1000),
+            ResumeLogic.decide(206, 500, "bytes 500-999/*", 500, storedTotal = 1000)
+        )
+        // A full response is never compared: it replaces the part anyway.
+        assertEquals(RangeDecision.Fresh(900), ResumeLogic.decide(200, 500, null, 900, storedTotal = 1000))
+    }
+
+    @Test
+    fun theCeilingIsTheCatalogueSizeAndAMargin() {
+        val mb = 1024L * 1024
+        // No size stated, no ceiling.
+        assertEquals(-1L, ResumeLogic.maxBytes(0))
+        assertEquals(-1L, ResumeLogic.maxBytes(-5))
+        // 16 MB of room up to 160 MB...
+        assertEquals(17 * mb, ResumeLogic.maxBytes(1))
+        assertEquals(63 * mb, ResumeLogic.maxBytes(47))
+        assertEquals(176 * mb, ResumeLogic.maxBytes(160))
+        // ...and 10% from there on.
+        assertEquals((1120 + 112) * mb, ResumeLogic.maxBytes(1120))
+        assertEquals((5680 + 568) * mb, ResumeLogic.maxBytes(5680))
+
+        assertFalse(ResumeLogic.exceeds(100, 100))
+        assertTrue(ResumeLogic.exceeds(101, 100))
+        // A length the server did not state, and a download with no ceiling.
+        assertFalse(ResumeLogic.exceeds(-1, 100))
+        assertFalse(ResumeLogic.exceeds(Long.MAX_VALUE, -1))
+        assertFalse(ResumeLogic.exceeds(Long.MAX_VALUE, 0))
+    }
+
+    @Test
+    fun everyCatalogueEntryStatesASizeAndSoHasACeiling() {
+        val sizes = LocalLlmModels.ALL.map { it.key to it.sizeMb } +
+            WhisperModels.ALL.map { it.key to it.sizeMb } +
+            NemoModels.ALL.flatMap { m -> m.files.map { "${m.key}/${it.name}" to it.sizeMb } } +
+            DiarizationModels.ALL.map { it.key to it.approxSizeMb } +
+            AlignerModels.ALL.map { it.key to it.approxSizeMb }
+        for ((key, sizeMb) in sizes) {
+            assertTrue(key, sizeMb > 0)
+            assertTrue(key, ResumeLogic.maxBytes(sizeMb) >= sizeMb * 1024L * 1024L + ResumeLogic.SIZE_MARGIN_BYTES)
+        }
+    }
+
+    @Test
+    fun filesOfKnownSizeFitUnderTheirCeilings() {
+        // Byte counts the catalogues record for the published files
+        // (AlignerModels, NemoModels): a ceiling must never stop the real one.
+        val aligner = AlignerModels.ALL.first { it.key == "english-mfa-v3.0.0" }
+        assertFalse(ResumeLogic.exceeds(48_540_205L, ResumeLogic.maxBytes(aligner.approxSizeMb)))
+        val ultra = NemoModels.ALL.first { it.key == "parakeet-ultra" }.files.associate { it.name to it.sizeMb }
+        val published = mapOf(
+            "encoder.int8.onnx" to 652_282_345L,
+            "decoder.int8.onnx" to 11_845_274L,
+            "joiner.int8.onnx" to 6_355_277L,
+            "tokens.txt" to 93_939L
+        )
+        for ((name, bytes) in published) {
+            assertFalse(name, ResumeLogic.exceeds(bytes, ResumeLogic.maxBytes(ultra.getValue(name))))
+        }
+        // What the release assets weighed when the ceilings were introduced
+        // (their Content-Length, 2026-12-04).
+        assertFalse(ResumeLogic.exceeds(48_529_641L, ResumeLogic.maxBytes(aligner.approxSizeMb)))
+        val served = mapOf(
+            "resnet34-en" to 26_530_550L,
+            "resnet293-en" to 114_336_527L,
+            "resnet152-en" to 79_158_470L,
+            "titanet-large-en" to 101_405_493L,
+            "titanet-en" to 40_257_283L,
+            "campplus-zh-en-v2" to 28_281_165L,
+            "campplus-zh-en" to 28_281_165L
+        )
+        for ((key, bytes) in served) {
+            val model = DiarizationModels.ALL.first { it.key == key }
+            assertFalse(key, ResumeLogic.exceeds(bytes, ResumeLogic.maxBytes(model.approxSizeMb)))
+        }
     }
 
     @Test
@@ -257,7 +350,9 @@ class ResumableDownloadTest {
         var etag: String = "\"v1\"",
         var content: ByteArray = data,
         var honourRange: Boolean = true,
-        var failAfter: Int = -1
+        var failAfter: Int = -1,
+        /** Answers a range with 206 whatever If-Range says, as a careless CDN might. */
+        var ignoreIfRange: Boolean = false
     ) : RangeTransport {
         val requests = mutableListOf<Map<String, String>>()
         override fun open(url: String, headers: Map<String, String>): RangeResponse {
@@ -265,7 +360,7 @@ class ResumableDownloadTest {
             val range = headers["Range"]
             val ifRange = headers["If-Range"]
             val fail = failAfter.also { failAfter = -1 }
-            if (range != null && honourRange && (ifRange == null || ifRange == etag)) {
+            if (range != null && honourRange && (ifRange == null || ifRange == etag || ignoreIfRange)) {
                 val start = range.removePrefix("bytes=").removeSuffix("-").toInt()
                 if (start >= content.size) {
                     return Resp(416, mapOf("Content-Range" to "bytes */${content.size}"), ByteArray(0))
@@ -291,7 +386,12 @@ class ResumableDownloadTest {
         }
     }
 
-    private fun run(server: FakeServer, sha: String? = dataSha, progress: MutableList<Long>? = null) =
+    private fun run(
+        server: FakeServer,
+        sha: String? = dataSha,
+        progress: MutableList<Long>? = null,
+        maxBytes: Long = -1L
+    ) =
         ResumableDownload.download(
             url = url,
             target = target,
@@ -299,8 +399,15 @@ class ResumableDownloadTest {
             expectedSha256 = sha,
             cancelled = { false },
             onBytes = { received, _ -> progress?.add(received) },
-            transport = server
+            transport = server,
+            maxBytes = maxBytes
         )
+
+    private fun assertNothingKept() {
+        assertFalse(target.exists())
+        assertFalse(ResumableDownload.partFile(target).exists())
+        assertFalse(ResumableDownload.metaFile(target).exists())
+    }
 
     private fun interruptedRun(server: FakeServer, after: Int) {
         server.failAfter = after
@@ -348,6 +455,95 @@ class ResumableDownloadTest {
         server.honourRange = false
         run(server)
         assertArrayEquals(data, target.readBytes())
+    }
+
+    @Test
+    fun aServerThatIgnoresIfRangeCannotJoinTwoFiles() {
+        val server = FakeServer()
+        interruptedRun(server, 4_000)
+        // Upstream replaced the file, and this server answers the range all
+        // the same: without a pinned hash nothing else would notice the join.
+        val v2 = ByteArray(8_000) { (it * 17).toByte() }
+        server.etag = "\"v2\""
+        server.content = v2
+        server.ignoreIfRange = true
+        run(server, sha = null)
+        assertArrayEquals(v2, target.readBytes())
+        // interrupted run, then the tail that was not taken, then a whole request
+        assertEquals(3, server.requests.size)
+        assertEquals("bytes=4000-", server.requests[1]["Range"])
+        assertNull(server.requests[2]["Range"])
+    }
+
+    @Test
+    fun aResumeOfTheSameFileStillAppendsUnderACarelessServer() {
+        val server = FakeServer(ignoreIfRange = true)
+        interruptedRun(server, 4_000)
+        run(server)
+        assertEquals(2, server.requests.size)
+        assertArrayEquals(data, target.readBytes())
+    }
+
+    @Test
+    fun aDownloadDeclaredPastItsCeilingIsRefused() {
+        val server = FakeServer()
+        try {
+            run(server, maxBytes = data.size - 1L)
+            fail("a file larger than its ceiling was accepted")
+        } catch (_: ResumableDownload.TooLargeException) {
+        }
+        assertNothingKept()
+        // At the ceiling, and with none, it is taken.
+        run(server, maxBytes = data.size.toLong())
+        assertArrayEquals(data, target.readBytes())
+    }
+
+    @Test
+    fun aBodyThatGrowsPastItsCeilingIsStoppedAndDiscarded() {
+        // No declared length, as a chunked response has none: only counting
+        // what arrives can stop it. Sixteen times the ceiling is on offer.
+        val ceiling = 1_000_000L
+        var sent = 0L
+        val oversized = RangeTransport { _, _ ->
+            object : RangeResponse {
+                override val status = 200
+                override val contentLength = -1L
+                override fun header(name: String): String? = if (name == "ETag") "\"v1\"" else null
+                override fun body(): InputStream = object : InputStream() {
+                    override fun read(): Int = if (sent >= 16 * ceiling) -1 else 0x41.also { sent++ }
+                    override fun read(b: ByteArray, off: Int, len: Int): Int {
+                        if (sent >= 16 * ceiling) return -1
+                        java.util.Arrays.fill(b, off, off + len, 0x41)
+                        sent += len
+                        return len
+                    }
+                }
+                override fun close() {}
+            }
+        }
+        try {
+            ResumableDownload.download(
+                url, target, "model.bin", null, { false }, { _, _ -> }, oversized, maxBytes = ceiling
+            )
+            fail("a download that outgrew its ceiling was not stopped")
+        } catch (_: ResumableDownload.TooLargeException) {
+        }
+        assertNothingKept()
+        // Stopped within one read of the ceiling, and nothing past it written.
+        assertTrue("took $sent bytes", sent <= ceiling + 256 * 1024)
+    }
+
+    @Test
+    fun aResumedDownloadIsHeldToTheSameCeiling() {
+        val server = FakeServer()
+        interruptedRun(server, 4_000)
+        assertEquals(4_000L, ResumableDownload.partFile(target).length())
+        try {
+            run(server, maxBytes = 9_000)
+            fail("a resumed file larger than its ceiling was accepted")
+        } catch (_: ResumableDownload.TooLargeException) {
+        }
+        assertNothingKept()
     }
 
     @Test

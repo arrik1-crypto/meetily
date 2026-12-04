@@ -99,6 +99,11 @@
     <string name="download_line_fail">✗ %1$s — %2$s</string>
     <string name="download_batch_done">%1$d models downloaded</string>
     <string name="download_batch_partial">Model downloads finished — %1$d failed</string>
+    <!-- Why a model download failed, shown after "Download failed:" and in
+         the notification: the file was not the model that was asked for, or
+         was far larger than that model is. -->
+    <string name="download_error_wrong_model">The file that arrived is not the model Recap expects, so it was deleted</string>
+    <string name="download_error_too_large">The file is larger than this model should be, so the download was stopped and what had arrived was deleted</string>
     <string name="vocab_add_medical">＋ Medical terms</string>
     <string name="vocab_add_legal">＋ Legal terms</string>
     <string name="vocab_preset_added">Starter terms added — prune the list to fit your meetings; your own names matter most.</string>
@@ -255,6 +260,10 @@
     <string name="engine_local">On-device</string>
     <string name="engine_local_desc">Runs a small language model entirely on this phone — no endpoint, and no network once its model is downloaded. Expect slower answers than a server, and give long meetings a minute: the model reads the transcript before it writes. Larger models answer better and slower.</string>
     <string name="manage_llm_models">Manage AI models</string>
+    <!-- An on-device AI model whose file is not the model its name says, so
+         it is not loaded. %1$s is the model's name. Shown as the reason a
+         summary or an answer failed. -->
+    <string name="local_llm_file_refused">The file for %1$s is not the model Recap expects — delete it under “Manage AI models” in Settings and download it again</string>
 
     <string name="followups_title">Follow-ups</string>
     <string name="followups_hint">Open action items from every meeting. Check one off to complete it in its meeting; long-press to open that meeting.</string>

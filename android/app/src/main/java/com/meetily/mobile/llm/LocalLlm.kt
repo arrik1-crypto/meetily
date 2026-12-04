@@ -16,6 +16,8 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object LocalLlm {
 
+    private const val TAG = "LocalLlm"
+
     private const val MAX_REPLY_TOKENS = 700
 
     /**
@@ -525,6 +527,22 @@ object LocalLlm {
         // with the larger KV cache; where it is tight, a sliding-window
         // model's (Gemma's) local layers get the small cache: llama_jni.c.
         val plan = plan(context, model)
+        // Before native code sees the file: llama.cpp picks its loader from
+        // the file's own architecture entry, so a file that does not name
+        // this catalogue entry's architecture is refused here (GgufSanity).
+        // The file stays, counted as downloaded, for the user to delete: it
+        // is never removed from under a summary.
+        val file = LocalLlmModels.fileFor(context, model)
+        if (model.architecture == null) {
+            android.util.Log.w(TAG, "model ${model.key}: no architecture recorded, file not checked")
+        }
+        LocalLlmModels.fileProblem(file, model)?.let { why ->
+            // By catalogue key, never by path.
+            android.util.Log.w(TAG, "model ${model.key} refused: $why")
+            throw IllegalStateException(
+                context.getString(com.meetily.mobile.R.string.local_llm_file_refused, model.displayName)
+            )
+        }
         // Tagged before the load, not after: mapping a multi-gigabyte GGUF
         // is exactly where a memory kill or native crash lands, and the
         // exit record should say which model it was. Ends at freeLocked.
@@ -533,7 +551,7 @@ object LocalLlm {
         )
         val loaded = try {
             LlamaBridge.initModel(
-                LocalLlmModels.fileFor(context, model).absolutePath,
+                file.absolutePath,
                 plan.contextTokens, threads, !plan.ramTight
             )
         } catch (t: Throwable) {
