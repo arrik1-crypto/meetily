@@ -29,6 +29,9 @@ class RecapApp : Application() {
         // The API key and an automatic-send consent are bound to the address
         // they were given for, once, before anything sends.
         AppSettings(this).migrateEndpointBinding()
+        // Summary styles remembered per series lose the title words they
+        // were stored under (digests from now on).
+        AppSettings(this).migrateSeriesTemplates()
 
         // Night-mode preference is process-wide state; reapply on every start.
         ThemeManager.applyNightMode(AppSettings(this).themeMode)
@@ -56,6 +59,8 @@ class RecapApp : Application() {
         // records its own folder, which a late release would take from it.
         runCatching { LibraryExportRunner.releaseLeftover(this) }
         Thread {
+            // Crash reports are kept 30 days at most, with the files beside them.
+            runCatching { com.meetily.mobile.diag.CrashLog.expireOld(this) }
             dropRemovedLiteRtModels()
             reselectWithdrawnLlmModel()
             runCatching { com.meetily.mobile.whisper.DiarizationModels.retireLegacySelection(this) }
@@ -76,6 +81,12 @@ class RecapApp : Application() {
             // What a backup restore had written aside when its process died:
             // up to most of the backup, in a directory no screen lists.
             runCatching { com.meetily.mobile.data.BackupManager.sweepStaleRestore(this) }
+            // A photo or file being copied into a meeting when the process
+            // died: the part written, aside from the folders backups read.
+            runCatching { com.meetily.mobile.data.CopyAside.sweepStale(filesDir) }
+            // Last, once swaps and remuxes are settled: removals of audio
+            // left half done, then files nothing refers to any more.
+            runCatching { OrphanSweep.run(this) }
         }.start()
     }
 

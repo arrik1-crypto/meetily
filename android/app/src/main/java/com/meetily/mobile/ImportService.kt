@@ -233,7 +233,15 @@ class ImportService : Service() {
                 // its worker is still unwinding. A bound client keeps the
                 // object alive, so a queued job could otherwise land on it and
                 // race the run that is on its way out.
-                if (isRunning || timedOut || uri == null) {
+                // Nor an address that is neither a content address nor a
+                // file in Recap's audio folder: every caller passes one of
+                // the two, and nothing else is ever to be opened here.
+                if (isRunning || timedOut || uri == null ||
+                    com.meetily.mobile.whisper.MediaOpen.sourceOf(
+                        uri.scheme, uri.path,
+                        listOf(com.meetily.mobile.data.AudioStore.dir(this))
+                    ) == com.meetily.mobile.whisper.MediaOpen.Source.REFUSED
+                ) {
                     refuseStart(startId)
                     return START_NOT_STICKY
                 }
@@ -434,12 +442,18 @@ class ImportService : Service() {
                         if (directImport) {
                             // With the model the importer runs, which it
                             // records on the meeting: the one a continuation
-                            // has to use.
+                            // has to use. And with the name of the copy the
+                            // importer makes next, as it names it: a run
+                            // that dies before the meeting is first saved
+                            // leaves that copy to this marker alone.
                             com.meetily.mobile.data.JobQueue.markRunning(
                                 this, com.meetily.mobile.data.JobQueue.KIND_CHECK, id,
                                 modelKey?.takeIf { it.isNotBlank() } ?: settings.whisperModel,
                                 firstTranscript = true,
-                                language = language.orEmpty()
+                                language = language.orEmpty(),
+                                audioCopy = com.meetily.mobile.data.AudioStore.importName(
+                                    id, adoptFile ?: sourceName
+                                )
                             )
                         }
                         main.post {
@@ -534,8 +548,9 @@ class ImportService : Service() {
      * For a video picked straight away: its sound remuxed into AudioStore
      * (VideoAudioExtractor), the name of that file; null when [uri] is not a
      * video, or its sound cannot be remuxed, and the importer copies the
-     * file as before. Throws for a file with no sound to transcribe, and
-     * when cancelled, before anything is loaded or saved.
+     * file as before. Throws for a file with no sound to transcribe, when
+     * cancelled, and when the phone has too little free space for the sound
+     * (ImportSpace), before anything is loaded or saved.
      */
     private fun extractSound(uri: Uri): String? {
         val extractor = com.meetily.mobile.whisper.VideoAudioExtractor
@@ -554,7 +569,15 @@ class ImportService : Service() {
             out.delete()
             throw AudioFileImporter.ImportException(getString(R.string.import_cancelled_nothing_kept))
         }
-        return if (kept) out.name else null
+        // The whole file would need more room still: no copy is tried.
+        if (kept == com.meetily.mobile.whisper.VideoAudioExtractor.Extract.NO_SPACE) {
+            throw AudioFileImporter.ImportException(getString(R.string.import_no_space))
+        }
+        return if (kept == com.meetily.mobile.whisper.VideoAudioExtractor.Extract.DONE) {
+            out.name
+        } else {
+            null
+        }
     }
 
     /**

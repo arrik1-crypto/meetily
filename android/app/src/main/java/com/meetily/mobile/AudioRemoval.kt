@@ -6,10 +6,15 @@ import android.text.format.Formatter
 import androidx.annotation.WorkerThread
 import androidx.appcompat.app.AlertDialog
 import com.meetily.mobile.data.AudioStore
+import com.meetily.mobile.data.BackupManager
+import com.meetily.mobile.data.ClearVoice
 import com.meetily.mobile.data.JobQueue
+import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingAssets
 import com.meetily.mobile.data.MeetingStore
+import com.meetily.mobile.data.SafeFiles
 import com.meetily.mobile.data.TranscriptDraft
+import com.meetily.mobile.data.Trash
 import com.meetily.mobile.export.ClipExporter
 
 /**
@@ -168,28 +173,61 @@ object AudioRemoval {
      * the meeting is gone, has no audio, or became busy since it was
      * offered. Worker threads only.
      *
-     * The reference goes first: a meeting saved without it and files that
-     * outlive it (a process death in between) only leaks space, while files
-     * deleted under a reference that failed to save would leave a meeting
-     * pointing at audio that is not there.
+     * The reference goes first: files deleted under a reference that failed
+     * to save would leave a meeting pointing at audio that is not there. A
+     * process death between the two is noted beforehand ([willRemove]) and
+     * finished at the next start ([settlePending]).
      */
     @WorkerThread
     fun remove(context: Context, store: MeetingStore, meetingId: String): Long {
         if (isBlocked(context, meetingId)) return -1L
+        val (cleared, bytes) = clearAndDelete(context, store, meetingId, clearResume = true) { true }
+        return if (cleared == Cleared.REMOVED) bytes else -1L
+    }
+
+    /** How [clearAndDelete] ended. */
+    enum class Cleared {
+        /** The reference was cleared and the files deleted. */
+        REMOVED,
+
+        /** The meeting has no audio, or the caller did not want it removed: nothing written. */
+        UNCHANGED,
+
+        /** The meeting is not in the library, or its save failed: nothing deleted. */
+        FAILED
+    }
+
+    /**
+     * Clears the audio reference of [meetingId] when [wanted] says so for the
+     * stored meeting (and its resume point when [clearResume]), then deletes
+     * the files; the bytes freed with REMOVED. The removal is noted on disk
+     * inside the store's lock, before the save that clears the reference
+     * ([willRemove]), and the note goes once the files have. Worker threads
+     * only.
+     */
+    @WorkerThread
+    internal fun clearAndDelete(
+        context: Context,
+        store: MeetingStore,
+        meetingId: String,
+        clearResume: Boolean,
+        wanted: (Meeting) -> Boolean
+    ): Pair<Cleared, Long> {
         var name: String? = null
         var copy: String? = null
         // Written only when there is a reference to clear, so a meeting with
         // none keeps its file time (the clean-up's "changed recently").
         val saved = store.mutateIf(meetingId) { meeting ->
             val audio = meeting.audioFile
-            if (audio.isNullOrBlank()) {
+            if (audio.isNullOrBlank() || !wanted(meeting)) {
                 false
             } else {
                 name = audio
                 copy = meeting.clearVoiceFile
+                willRemove(context, audio)
                 meeting.audioFile = null
                 // Nothing can continue its transcript now; it keeps what it has.
-                meeting.transcriptResumeMs = null
+                if (clearResume) meeting.transcriptResumeMs = null
                 // The clear-voice copy is made from the recording and goes
                 // with it (deleteFiles).
                 meeting.clearVoiceFile = null
@@ -197,11 +235,144 @@ object AudioRemoval {
             }
         }
         val removed = name
-        if (!saved || removed.isNullOrBlank()) return -1L
+        if (removed.isNullOrBlank()) return (if (saved) Cleared.UNCHANGED else Cleared.FAILED) to 0L
+        if (!saved) {
+            // Nothing was deleted. The note stays for the next settle, which
+            // forgets it while a meeting still names the recording.
+            removing.remove(removed)
+            return Cleared.FAILED to 0L
+        }
         // Playing on in the background (MeetingPlayback): asked to stop
         // before its file goes, not only told afterwards (AudioDeletions).
         MeetingPlayback.stopMeeting(meetingId)
-        return deleteFiles(context, removed, copy)
+        val bytes = deleteFiles(context, removed, copy)
+        didRemove(context, removed)
+        return Cleared.REMOVED to bytes
+    }
+
+    // --- Removals a process did not live to finish -------------------------
+
+    /**
+     * The recordings whose reference a removal is about to clear, or has
+     * cleared, and whose files it has not deleted yet: written before the
+     * save that clears the reference, taken off once the files went. One
+     * left by a process that died in between is finished, or forgotten, by
+     * [settlePending]. Only recording file names, which are made from
+     * meeting ids; nothing of a meeting's content.
+     */
+    private const val PENDING_PREFS = "audio_removal_pending"
+    private const val KEY_PENDING = "names"
+
+    /** Removals this process is doing now, which [settlePending] leaves to it. */
+    private val removing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Guards the read-modify-write of the stored set. */
+    private val journalLock = Any()
+
+    private fun journal(context: Context) =
+        context.applicationContext.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE)
+
+    private fun pendingNames(context: Context): Set<String> =
+        synchronized(journalLock) { journal(context).getStringSet(KEY_PENDING, emptySet()).orEmpty().toSet() }
+
+    /**
+     * Notes, on disk before it returns, that the recording [audio] is about
+     * to lose its reference and then its files. Worker threads only.
+     */
+    @WorkerThread
+    fun willRemove(context: Context, audio: String) {
+        if (audio.isBlank()) return
+        // Before the stored note, so a settle running beside it never takes
+        // this one for an earlier process's (see forgetSettled).
+        removing.add(audio)
+        synchronized(journalLock) {
+            val prefs = journal(context)
+            val names = prefs.getStringSet(KEY_PENDING, emptySet()).orEmpty()
+            if (audio !in names) prefs.edit().putStringSet(KEY_PENDING, names + audio).commit()
+        }
+    }
+
+    /**
+     * The removal of [audio] is over: its files went, or the stored meeting
+     * still names it. Not called when neither is known, so the next process
+     * settles it.
+     */
+    fun didRemove(context: Context, audio: String) {
+        synchronized(journalLock) { dropNote(context, audio) }
+        removing.remove(audio)
+    }
+
+    /** Caller holds [journalLock]. */
+    private fun dropNote(context: Context, audio: String) {
+        val prefs = journal(context)
+        val names = prefs.getStringSet(KEY_PENDING, emptySet()).orEmpty()
+        if (audio in names) prefs.edit().putStringSet(KEY_PENDING, names - audio).apply()
+    }
+
+    /** [dropNote] for a settled removal, unless this process has begun the same one since. */
+    private fun forgetSettled(context: Context, audio: String) {
+        synchronized(journalLock) {
+            if (audio !in removing) dropNote(context, audio)
+        }
+    }
+
+    /** Whether a removal an earlier process began may wait to be settled. One preference read. */
+    fun hasPending(context: Context): Boolean = pendingNames(context).any { it !in removing }
+
+    /** What [settlePending] does with one removal an earlier process left. */
+    enum class Settle {
+        /** Nothing names the recording or what goes with it: the files go. */
+        DELETE,
+
+        /** Something still names it: its reference was never cleared, and nothing is deleted. */
+        FORGET
+    }
+
+    /**
+     * The files [deleteFiles] removes from the audio folder for the
+     * recording [audio] (clips aside, which no meeting names). Pure.
+     */
+    internal fun removedWith(audio: String): List<String> =
+        if (ClearVoice.isCopyName(audio)) {
+            listOf(audio, "$audio.peaks")
+        } else {
+            listOf(audio, "$audio.peaks", ClearVoice.copyNameFor(audio), ClearVoice.partNameFor(audio))
+        }
+
+    /**
+     * The removal of [audio] a process did not live to finish: FORGET when
+     * [held] (every meeting in the library and in Recently deleted, and work
+     * under way) names any file the removal would delete, else DELETE. Pure.
+     */
+    fun settleFor(audio: String, held: Trash.Held): Settle =
+        if (removedWith(audio).any { it in held.audio }) Settle.FORGET else Settle.DELETE
+
+    /**
+     * Finishes or forgets every removal an earlier process left ([willRemove]
+     * with no [didRemove]); how many recordings went. Null, with every note
+     * left for a later try, when nothing can be decided: [held] is null (a
+     * meeting that cannot be read may name anything), or a restore is
+     * running or began while this ran. Worker threads only.
+     */
+    @WorkerThread
+    fun settlePending(context: Context, held: () -> Trash.Held?): Int? {
+        val names = pendingNames(context).filter { it !in removing }
+        if (names.isEmpty()) return 0
+        if (BackupManager.isRestoring()) return null
+        val restores = BackupManager.restoresStarted()
+        val named = held() ?: return null
+        var removed = 0
+        for (audio in names) {
+            if (SafeFiles.isPlainName(audio) && settleFor(audio, named) == Settle.DELETE) {
+                // Asked again just before each: a restore may name it from now on.
+                if (BackupManager.isRestoring() || BackupManager.restoresStarted() != restores) return null
+                if (audio in removing) continue
+                deleteFiles(context, audio)
+                removed++
+            }
+            forgetSettled(context, audio)
+        }
+        return removed
     }
 
     /**

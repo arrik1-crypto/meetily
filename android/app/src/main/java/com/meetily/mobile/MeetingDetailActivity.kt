@@ -765,7 +765,10 @@ class MeetingDetailActivity : AppCompatActivity() {
         pendingPhotoResult = null
         val file = pendingPhotoFile
         pendingPhotoFile = null
-        if (success && file != null && file.exists() && file.length() > 0 && m != null) {
+        // A meeting deleted while the camera was open would never name it.
+        if (success && file != null && file.exists() && file.length() > 0 && m != null &&
+            store.exists(m.id)
+        ) {
             m.photos.add(file.name)
             persist(m)
             renderPhotos(m)
@@ -2283,9 +2286,9 @@ class MeetingDetailActivity : AppCompatActivity() {
         // that downloads it while it is read, which froze the screen for as
         // long as that took.
         runCopy(
-            copy = {
+            copy = { target ->
                 contentResolver.openInputStream(uri)?.use { input ->
-                    file.outputStream().use { output -> input.copyTo(output) }
+                    target.outputStream().use { output -> input.copyTo(output) }
                 } ?: throw RuntimeException("cannot open image")
             },
             file = file,
@@ -2299,13 +2302,16 @@ class MeetingDetailActivity : AppCompatActivity() {
 
     /**
      * Runs [copy] on a worker, then [record]s the file on the meeting and
-     * calls [done] back on the main thread. A copy that throws deletes
-     * whatever part of [file] it had written, rather than leaving it orphaned
-     * in filesDir. If the screen went away meanwhile (a rotation), the file
-     * is still recorded, straight onto the stored meeting.
+     * calls [done] back on the main thread. [copy] writes to the file it is
+     * given, a work file aside (CopyAside) that becomes [file] by one rename
+     * once whole: a copy that throws, or that the process does not live to
+     * finish, leaves nothing in the folders a backup reads. If the screen
+     * went away meanwhile (a rotation), the file is still recorded, straight
+     * onto the stored meeting. A meeting deleted while the copy ran would
+     * never name it, so the file goes.
      */
     private fun runCopy(
-        copy: () -> Unit,
+        copy: (File) -> Unit,
         file: File,
         failedText: Int,
         record: (Meeting) -> Unit,
@@ -2315,17 +2321,28 @@ class MeetingDetailActivity : AppCompatActivity() {
         val store = this.store
         Toast.makeText(this, R.string.file_copying, Toast.LENGTH_SHORT).show()
         Thread {
+            var work: File? = null
             val ok = try {
-                copy()
+                val aside = com.meetily.mobile.data.CopyAside.workFileFor(file).also { work = it }
+                copy(aside)
+                if (!aside.renameTo(file)) throw java.io.IOException("not moved into place")
                 true
             } catch (_: Exception) {
+                work?.delete()
                 file.delete()
                 false
             }
             runOnUiThread {
                 val m = meeting
                 if (isFinishing || isDestroyed || m == null) {
-                    if (ok) SYNC_EXECUTOR.execute { store.mutate(meetingId) { record(it) } }
+                    // False when the meeting is gone or the save failed:
+                    // either way nothing names the file.
+                    if (ok) SYNC_EXECUTOR.execute { if (!store.mutate(meetingId) { record(it) }) file.delete() }
+                    return@runOnUiThread
+                }
+                if (ok && !store.exists(meetingId)) {
+                    file.delete()
+                    Toast.makeText(this, failedText, Toast.LENGTH_SHORT).show()
                     return@runOnUiThread
                 }
                 if (ok) {
@@ -3176,6 +3193,13 @@ class MeetingDetailActivity : AppCompatActivity() {
             if (::playerBar.isInitialized) showPlayerBar(false)
             val untranscribed = current.segments.isEmpty()
             val copy = current.clearVoiceFile
+            val app = applicationContext
+            val id = current.id
+            // Noted on disk before either save below can clear the reference
+            // (the executor runs one task at a time, in order): a removal the
+            // process does not live to finish is finished at the next start
+            // (AudioRemoval.settlePending).
+            SYNC_EXECUTOR.execute { AudioRemoval.willRemove(app, name) }
             current.audioFile = null
             // Nothing can continue the transcript now; it keeps what it has.
             current.transcriptResumeMs = null
@@ -3189,8 +3213,6 @@ class MeetingDetailActivity : AppCompatActivity() {
             renderTranscript(current)
             // The audio items go from the menu with it (onPrepareOptionsMenu).
             invalidateOptionsMenu()
-            val app = applicationContext
-            val id = current.id
             SYNC_EXECUTOR.execute {
                 // True once the stored copy no longer names the file: cleared
                 // here, or already by the screen save. A screen save queued
@@ -3208,8 +3230,13 @@ class MeetingDetailActivity : AppCompatActivity() {
                         false
                     }
                 }
-                // A meeting deleted meanwhile names nothing either.
-                if (released || !store.exists(id)) AudioRemoval.deleteFiles(app, name, copy)
+                // A meeting deleted meanwhile names nothing either. When the
+                // save failed, nothing is deleted and the note stays for the
+                // next start, which forgets it while a meeting names the file.
+                if (released || !store.exists(id)) {
+                    AudioRemoval.deleteFiles(app, name, copy)
+                    AudioRemoval.didRemove(app, name)
+                }
             }
             Toast.makeText(
                 this,
@@ -4881,11 +4908,11 @@ class MeetingDetailActivity : AppCompatActivity() {
         // Drive downloads while it is read, blocked the main thread for the
         // whole copy.
         runCopy(
-            copy = {
+            copy = { target ->
                 contentResolver.openInputStream(uri)?.use { input ->
-                    file.outputStream().use { output -> input.copyTo(output) }
+                    target.outputStream().use { output -> input.copyTo(output) }
                 } ?: throw RuntimeException("cannot open file")
-                if (file.length() <= 0) throw RuntimeException("empty file")
+                if (target.length() <= 0) throw RuntimeException("empty file")
             },
             file = file,
             failedText = R.string.attach_failed,

@@ -653,6 +653,12 @@
     <string name="model_lang_en">English</string>
     <string name="model_lang_multi">Multilingual</string>
     <string name="bug_report_subject">Recap bug report</string>
+    <!-- Asked by Settings → Report a bug when a crash report is stored.
+         %1$s is the date the report was saved. -->
+    <string name="bug_report_attach_title">Attach the last crash report?</string>
+    <string name="bug_report_attach_message">Recap saved a report on this phone on %1$s. It holds the app and Android versions, the phone model and the technical error, and can include fragments of what the app was working on. If you attach it, it is added to the end of your bug report, where you can read or remove it before you send.</string>
+    <string name="bug_report_attach_yes">Attach</string>
+    <string name="bug_report_attach_no">Don\'t attach</string>
     <string name="crash_prompt_title">Recap crashed last time</string>
     <string name="crash_prompt_body">A crash report was saved on this device (it never leaves your phone on its own). Would you like to share it with the developer? You choose where it goes.</string>
     <string name="crash_share">Share report…</string>
@@ -707,7 +713,7 @@
     <string name="mic_no_signal">No sound reaching the microphone</string>
     <string name="mic_no_signal_detail">Recap has been recording silence for a while. Another app — a screen recorder or a call — may have taken the microphone. Stop it and Recap will pick the sound back up.</string>
     <string name="discard_title">Discard this recording?</string>
-    <string name="discard_message">The transcript and notes from this session will be lost.</string>
+    <string name="discard_message">The recording, transcript and notes from this session will be lost, with any photos and files you attached to it. It is not kept in Recently deleted.</string>
     <string name="discard">Discard</string>
     <string name="keep_recording">Keep recording</string>
 

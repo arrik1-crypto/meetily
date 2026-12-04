@@ -127,7 +127,17 @@ object JobQueue {
          * Blank for a file on its own, and for every job queued before this
          * field.
          */
-        val batchId: String = ""
+        val batchId: String = "",
+        /**
+         * Check marker of a file picked and started straight away only
+         * (ImportService's direct import): the copy of the file the import
+         * makes in AudioStore. The marker is written before the copy, and the
+         * meeting is first saved after the first batch; a run that dies in
+         * between leaves a copy nothing else knows of, which the next launch
+         * deletes with the marker (MainActivity.findInterruptedWork). Blank
+         * for every other job and in rows written before this field.
+         */
+        val audioCopy: String = ""
     )
 
     /**
@@ -207,6 +217,13 @@ object JobQueue {
     fun remove(existing: List<Job>, kind: String, meetingId: String): List<Job> =
         existing.filterNot { it.kind == kind && it.meetingId == meetingId }
 
+    /**
+     * Every entry of meeting [meetingId], deferred or run marker, of every
+     * kind; unchanged for a blank id (imports not yet a meeting share it).
+     */
+    fun removeMeeting(existing: List<Job>, meetingId: String): List<Job> =
+        if (meetingId.isBlank()) existing else existing.filterNot { it.meetingId == meetingId }
+
     /** Removes only the in-flight marker, leaving any request queued behind it. */
     fun removeInterrupted(existing: List<Job>, kind: String, meetingId: String): List<Job> =
         existing.filterNot { it.kind == kind && it.meetingId == meetingId && it.interrupted }
@@ -274,8 +291,10 @@ object JobQueue {
     private fun prefs(context: Context) =
         context.getSharedPreferences("meetily_jobs", Context.MODE_PRIVATE)
 
-    fun load(context: Context): List<Job> =
-        decode(prefs(context).getString("jobs", "[]") ?: "[]")
+    fun load(context: Context): List<Job> = decode(raw(context))
+
+    /** The stored queue as it is written, "[]" when there is none. */
+    fun raw(context: Context): String = prefs(context).getString("jobs", "[]") ?: "[]"
 
     fun save(context: Context, jobs: List<Job>) {
         prefs(context).edit().putString("jobs", encode(jobs)).apply()
@@ -291,6 +310,24 @@ object JobQueue {
         (0 until array.length()).mapNotNull { i -> fromJson(array.optJSONObject(i)) }
     } catch (_: Exception) {
         emptyList()
+    }
+
+    /**
+     * [decode] for a caller that deletes what no job names: null, not empty,
+     * when the text is not an array or any row does not read as a job. An
+     * unreadable row may be the only reference to a file. Pure.
+     */
+    fun decodeStrict(raw: String): List<Job>? {
+        return try {
+            val array = JSONArray(raw)
+            val jobs = ArrayList<Job>(array.length())
+            for (i in 0 until array.length()) {
+                jobs.add(fromJson(array.optJSONObject(i)) ?: return null)
+            }
+            jobs
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /** [jobs] as the stored queue; [decode] reads it back. */
@@ -333,7 +370,9 @@ object JobQueue {
             batchIndex = o.optInt("batchIndex").coerceAtLeast(0),
             batchSize = o.optInt("batchSize").coerceAtLeast(0),
             // Absent in older rows and for a file on its own.
-            batchId = o.optString("batchId")
+            batchId = o.optString("batchId"),
+            // Absent in older rows and for every job but a direct import's marker.
+            audioCopy = o.optString("audioCopy")
         )
     }
 
@@ -358,6 +397,7 @@ object JobQueue {
             o.put("batchSize", job.batchSize)
         }
         if (job.batchId.isNotBlank()) o.put("batchId", job.batchId)
+        if (job.audioCopy.isNotBlank()) o.put("audioCopy", job.audioCopy)
         return o
     }
 
@@ -375,6 +415,15 @@ object JobQueue {
     @Synchronized
     fun dequeueDeferred(context: Context, kind: String, meetingId: String) {
         save(context, removeDeferred(load(context), kind, meetingId))
+    }
+
+    /** Takes every entry of meeting [meetingId] off the queue; see [removeMeeting]. */
+    @Synchronized
+    fun dequeueMeeting(context: Context, meetingId: String) {
+        if (meetingId.isBlank()) return
+        val existing = load(context)
+        val kept = removeMeeting(existing, meetingId)
+        if (kept.size != existing.size) save(context, kept)
     }
 
     @Synchronized
@@ -451,14 +500,16 @@ object JobQueue {
          * restart offered later does too, and the copy is kept for it
          * (AudioRemoval.copyInUse).
          */
-        clearVoice: Boolean = false
+        clearVoice: Boolean = false,
+        /** A direct import's copy, named before it is made; see [Job.audioCopy]. */
+        audioCopy: String = ""
     ) {
         enqueue(
             context,
             Job(
                 kind, meetingId, payload, System.currentTimeMillis(), interrupted = true,
                 firstTranscript = firstTranscript, language = language,
-                resumeFromMs = resumeFromMs, clearVoice = clearVoice
+                resumeFromMs = resumeFromMs, clearVoice = clearVoice, audioCopy = audioCopy
             )
         )
     }

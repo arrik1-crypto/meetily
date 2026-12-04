@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.AudioStore
+import com.meetily.mobile.data.ImportSpace
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingLanguage
 import com.meetily.mobile.data.MeetingStore
@@ -289,7 +290,7 @@ class AudioFileImporter(
         val probedMs = if (recheckTarget != null) -1L else runCatching {
             val mmr = android.media.MediaMetadataRetriever()
             try {
-                mmr.setDataSource(context, uri)
+                MediaOpen.into(mmr, context, uri)
                 mmr.extractMetadata(
                     android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
                 )?.toLongOrNull() ?: -1L
@@ -411,6 +412,11 @@ class AudioFileImporter(
             persist(complete = false)
         }
 
+        // How the copy of the source ended when it did not finish: Cancel
+        // came, or the space budget ran out (ImportSpace). Acted on at the
+        // top of the try below; the copy itself must not throw up here, or
+        // the models loaded above are never freed.
+        var copyStop: ImportSpace.End? = null
         if (recheck) {
             meeting.audioFile = recheckTarget?.audioFile
         } else {
@@ -430,13 +436,24 @@ class AudioFileImporter(
                     // Queued import: the bytes are already ours.
                     meeting.audioFile = audioCopy.name
                 } else {
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        audioCopy.outputStream().use { input.copyTo(it) }
+                    // The source says how long it is, or does not, or never
+                    // ends: the copy stops at what the phone has room for
+                    // less a reserve, and at Cancel.
+                    val meter = ImportSpace.meterFor(audioCopy.parentFile)
+                    val end = MediaOpen.stream(context, uri).use { src ->
+                        if (!ImportSpace.fits(src.length, meter.limit)) {
+                            ImportSpace.End.NO_SPACE
+                        } else {
+                            audioCopy.outputStream().use {
+                                ImportSpace.copy(src.stream, it, meter, cancelled)
+                            }
+                        }
                     }
-                    if (audioCopy.length() > 0) {
+                    if (end == ImportSpace.End.DONE && audioCopy.length() > 0) {
                         meeting.audioFile = audioCopy.name
                     } else {
                         audioCopy.delete()
+                        if (end != ImportSpace.End.DONE) copyStop = end
                     }
                 }
             } catch (_: Exception) {
@@ -461,7 +478,7 @@ class AudioFileImporter(
         try {
             val mmr = android.media.MediaMetadataRetriever()
             try {
-                mmr.setDataSource(context, decodeUri)
+                MediaOpen.into(mmr, context, decodeUri)
                 totalMs = mmr.extractMetadata(
                     android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
                 )?.toLongOrNull() ?: -1L
@@ -924,6 +941,18 @@ class AudioFileImporter(
         }
 
         try {
+            // Part of a file is of no use as its audio, so nothing is kept
+            // of an import whose copy was stopped: the handlers below drop
+            // the meeting, which has no lines yet, and pass the reason on.
+            when (copyStop) {
+                ImportSpace.End.CANCELLED -> throw ImportException(
+                    context.getString(com.meetily.mobile.R.string.import_cancelled_nothing_kept)
+                )
+                ImportSpace.End.NO_SPACE -> throw ImportException(
+                    context.getString(com.meetily.mobile.R.string.import_no_space)
+                )
+                else -> Unit
+            }
             if (settings.vadSpeechGate) {
                 vad = runCatching { SileroVad.open(context) }.getOrNull()
                 speech = vad?.newRun()

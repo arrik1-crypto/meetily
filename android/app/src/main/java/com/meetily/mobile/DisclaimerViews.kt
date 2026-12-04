@@ -1,8 +1,11 @@
 package com.meetily.mobile
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Intent
+import android.os.Build
+import android.os.PersistableBundle
 import android.view.ActionMode
 import android.view.LayoutInflater
 import android.view.Menu
@@ -63,7 +66,14 @@ object DisclaimerViews {
                 val handled = try {
                     if (id == android.R.id.copy) {
                         val clipboard = view.context.getSystemService(ClipboardManager::class.java)
-                        clipboard?.setPrimaryClip(ClipData.newPlainText(null, text))
+                        val clip = ClipData.newPlainText(null, text)
+                        // Meeting text: kept out of clipboard previews, as AiReport's copy is.
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            clip.description.extras = PersistableBundle().apply {
+                                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                            }
+                        }
+                        clipboard?.setPrimaryClip(clip)
                         clipboard != null
                     } else {
                         val send = Intent(Intent.ACTION_SEND).apply {

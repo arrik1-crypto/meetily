@@ -70,7 +70,8 @@ object VideoAudio {
      * Remuxed files waiting to be adopted by an import are named with this
      * prefix and the token of the process that made them, so one left by a
      * process that died can be told from one being written now (see
-     * [isStale]).
+     * [isStale]). So is a file being copied for the import queue until it is
+     * whole (ImportQueue.stage).
      */
     const val EXTRACT_PREFIX = "extract-"
 

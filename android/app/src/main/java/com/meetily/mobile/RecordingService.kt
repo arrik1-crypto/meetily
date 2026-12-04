@@ -939,12 +939,32 @@ class RecordingService : Service() {
         } catch (_: Exception) {
         }
         store.clearActive()
-        store.delete(meetingId)
+        // Read as it is deleted, so a photo or a file attached from the
+        // meeting's page up to this moment is in it: those never reach this
+        // session's own list, and nothing else would ever name them again.
+        val stored = store.deleteReturning(meetingId, com.meetily.mobile.data.MeetingAssets.FIELDS)
+        try {
+            if (stored != null) {
+                com.meetily.mobile.data.MeetingAssets.deleteAll(this, stored)
+            } else {
+                com.meetily.mobile.data.MeetingAssets.deleteById(this, meetingId)
+            }
+        } catch (_: Throwable) {
+            // Nothing here may keep the service from stopping; what is left
+            // has no meeting, and OrphanSweep takes it.
+        }
+        // As before: these can be newer than the last snapshot.
         for (name in photos) {
             PhotoStore.delete(this, name)
         }
         AudioStore.delete(this, audioFileName)
         audioFileName = null
+        // Work queued for it from the meeting's page would wait for a
+        // meeting that is gone.
+        try {
+            com.meetily.mobile.data.JobQueue.dequeueMeeting(this, meetingId)
+        } catch (_: Throwable) {
+        }
         active = false
         isRunning = false
         activeSpeaker = null

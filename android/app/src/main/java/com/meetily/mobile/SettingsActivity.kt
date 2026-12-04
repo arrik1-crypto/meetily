@@ -595,18 +595,7 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.termsLink).setOnClickListener {
             startActivity(Intent(this, TermsActivity::class.java))
         }
-        findViewById<View>(R.id.reportBugLink).setOnClickListener {
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, getString(R.string.bug_report_subject))
-                putExtra(
-                    Intent.EXTRA_TEXT,
-                    com.meetily.mobile.diag.CrashLog.bugReportText(this@SettingsActivity)
-                )
-            }
-            com.meetily.mobile.export.MeetingShareFile.clearAll(this)
-            startActivity(Intent.createChooser(send, getString(R.string.report_bug)))
-        }
+        findViewById<View>(R.id.reportBugLink).setOnClickListener { askToAttachCrash() }
 
         findViewById<View>(R.id.saveButton).setOnClickListener { beginSave() }
 
@@ -1074,6 +1063,41 @@ class SettingsActivity : AppCompatActivity() {
 
     /** The address in the field as an origin; null while it has no usable host. */
     private fun fieldOrigin(): EndpointOrigin? = EndpointOrigin.parse(urlInput.text.toString())
+
+    /**
+     * Report a bug: a stored crash report is added only when the user says
+     * so, after seeing its date. With none stored, the share opens at once.
+     */
+    private fun askToAttachCrash() {
+        val crash = com.meetily.mobile.diag.CrashLog.latestReport(this)
+        if (crash == null) {
+            shareBugReport(null)
+            return
+        }
+        val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+            .format(java.util.Date(com.meetily.mobile.diag.CrashLog.reportTimeMs(crash)))
+        AlertDialog.Builder(this)
+            .setTitle(R.string.bug_report_attach_title)
+            .setMessage(getString(R.string.bug_report_attach_message, date))
+            .setPositiveButton(R.string.bug_report_attach_yes) { _, _ -> shareBugReport(crash) }
+            .setNegativeButton(R.string.bug_report_attach_no) { _, _ -> shareBugReport(null) }
+            .setNeutralButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** The bug-report draft in the share sheet, with [crash] at its end when given. */
+    private fun shareBugReport(crash: java.io.File?) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, getString(R.string.bug_report_subject))
+            putExtra(
+                Intent.EXTRA_TEXT,
+                com.meetily.mobile.diag.CrashLog.bugReportText(this@SettingsActivity, crash)
+            )
+        }
+        com.meetily.mobile.export.MeetingShareFile.clearAll(this)
+        startActivity(Intent.createChooser(send, getString(R.string.report_bug)))
+    }
 
     /** A local network question is under way; Save waits for it. */
     private var localNetworkAsking = false

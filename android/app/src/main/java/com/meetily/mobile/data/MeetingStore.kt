@@ -449,6 +449,41 @@ class MeetingStore(context: Context) {
     }
 
     /**
+     * [delete], returning the meeting as it stood with only [fields] read
+     * (no word timings): read and deleted under the write lock, so nothing
+     * can be saved onto it in between. Null when it was missing or could not
+     * be read; the file is deleted and the id remembered either way.
+     */
+    fun deleteReturning(id: String, fields: Set<String>): Meeting? {
+        val file = fileFor(id) ?: return null
+        return AtomicJson.exclusive {
+            val stored = try {
+                if (file.isFile) fromFields(file.readText(), fields) else null
+            } catch (_: Throwable) {
+                null
+            }
+            tombstones.add(id)
+            if (lastTranscribed?.id == id) lastTranscribed = null
+            file.delete()
+            stored
+        }
+    }
+
+    /**
+     * Deletes what a save the process did not live to finish left in the
+     * library folder: AtomicJson's write-aside copy, `<id>.json.tmp`, which
+     * holds a meeting's text. Under the write lock, so never the copy of a
+     * save that is running. How many went.
+     */
+    fun dropTempLeftovers(): Int = AtomicJson.exclusive {
+        var removed = 0
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && file.name.endsWith(".json.tmp") && file.delete()) removed++
+        }
+        removed
+    }
+
+    /**
      * Moves the meeting's file, whole and unchanged, to [target] in
      * Recently deleted (MeetingTrash), and remembers the id as [delete]
      * does, so a job still holding the meeting cannot write it back into

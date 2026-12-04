@@ -18,6 +18,12 @@ import java.io.File
  */
 object MeetingAssets {
 
+    /**
+     * The members of a meeting's file that [deleteAll] reads: the files it
+     * names (Trash.ENTRY_FIELDS) and its action items, whose reminders go.
+     */
+    val FIELDS: Set<String> = Trash.ENTRY_FIELDS + "actionItems"
+
     fun deleteAll(context: Context, meeting: Meeting) {
         for (photo in meeting.photos) {
             PhotoStore.delete(context, photo)
@@ -32,18 +38,29 @@ object MeetingAssets {
         // named after the recording.
         AudioStore.delete(context, meeting.audioFile)
         deleteStaleClearVoice(context, meeting.audioFile, meeting.clearVoiceFile)
-        TranscriptDraft.delete(context, meeting.id)
-        // Staged speaker names, left behind when the meeting is deleted
-        // before its suggestions were reviewed.
-        SpeakerSuggestions.delete(context, meeting.id)
-        deletePassageLeftovers(context, meeting.id)
-        // A long meeting shared as a file left the whole of it in the cache.
-        com.meetily.mobile.export.MeetingShareFile.deleteFor(context, meeting.id)
+        deleteById(context, meeting.id)
         // Its reminders' alarms carry a task's text, and one already posted
         // shows it with the meeting's title until it is swiped away. Both
         // went when it was moved to Recently deleted; a meeting deleted by
         // a build before that still has them.
         com.meetily.mobile.reminders.Reminders.forgetMeeting(context, meeting.id, meeting.actionItems)
+    }
+
+    /**
+     * What [deleteAll] removes by the meeting's id alone: the staged accuracy
+     * check, staged speaker names, passage leftovers and a share left in the
+     * cache. On its own for a meeting whose file cannot be read: the files
+     * it named cannot be found from here, and OrphanSweep removes them once
+     * nothing names them.
+     */
+    fun deleteById(context: Context, meetingId: String) {
+        TranscriptDraft.delete(context, meetingId)
+        // Staged speaker names, left behind when the meeting is deleted
+        // before its suggestions were reviewed.
+        SpeakerSuggestions.delete(context, meetingId)
+        deletePassageLeftovers(context, meetingId)
+        // A long meeting shared as a file left the whole of it in the cache.
+        com.meetily.mobile.export.MeetingShareFile.deleteFor(context, meetingId)
     }
 
     /**

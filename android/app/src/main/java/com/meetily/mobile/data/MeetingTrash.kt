@@ -200,18 +200,22 @@ class MeetingTrash(private val context: Context) {
      * shared clips, audio with its waveform cache and clear-voice copy, the
      * staged accuracy check, staged speaker names, its reminders), then its
      * own file. A file that no longer parses names nothing that can be
-     * found, so only it goes, with the reminders showing for its meeting.
-     * Should the same meeting be back in the library (never expected),
-     * those files are its files and stay. Caller holds [LOCK].
+     * found: it goes with what is found by its meeting's id alone
+     * (MeetingAssets.deleteById) and the reminders showing for it, and the
+     * files it named are left to OrphanSweep, which can tell once it is gone
+     * that nothing names them. Should the same meeting be back in the
+     * library (never expected), those files are its files and stay. Caller
+     * holds [LOCK].
      */
     private fun erase(entry: Trash.Entry): Boolean {
         val file = folder.fileOf(entry)
         if (!file.isFile) return false
-        val meeting = folder.read(entry, Trash.ENTRY_FIELDS + ACTION_ITEMS)
+        val meeting = folder.read(entry, MeetingAssets.FIELDS)
         val store = MeetingStore(context)
         if (meeting != null && !store.exists(entry.id) && !store.exists(meeting.id)) {
             MeetingAssets.deleteAll(context, meeting)
         } else if (meeting == null && !store.exists(entry.id)) {
+            runCatching { MeetingAssets.deleteById(context, entry.id) }
             runCatching {
                 com.meetily.mobile.reminders.Reminders.forgetMeeting(context, entry.id, emptyList())
             }
@@ -266,6 +270,16 @@ class MeetingTrash(private val context: Context) {
         }
         return held
     }
+
+    /**
+     * The ids of every meeting in the library and here, and every file they
+     * name (OrphanFiles.references); null when any of them cannot be read.
+     * Under [LOCK], so a meeting moving between the two while this reads is
+     * seen in one of them.
+     */
+    @WorkerThread
+    fun references(): OrphanFiles.References? =
+        synchronized(LOCK) { OrphanFiles.references(File(context.filesDir, "meetings"), folder.dir) }
 
     /** What a backup restore must leave alone here; see Trash.RestoreGuard. */
     @WorkerThread

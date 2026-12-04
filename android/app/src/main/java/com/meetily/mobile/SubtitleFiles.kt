@@ -3,8 +3,10 @@ package com.meetily.mobile
 import android.content.Context
 import android.net.Uri
 import com.meetily.mobile.data.ImportBatch
+import com.meetily.mobile.data.ImportIntake
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.SubtitleImport
+import com.meetily.mobile.whisper.MediaOpen
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 
@@ -17,26 +19,83 @@ import java.util.UUID
 object SubtitleFiles {
 
     sealed class Outcome {
-        /** [skipped]: caption blocks whose timings could not be read. */
-        class Imported(val meetingId: String, val title: String, val skipped: Int) : Outcome()
+        /**
+         * [skipped]: caption blocks whose timings could not be read.
+         * [bytes] and [lines]: the file's size, counted against what one
+         * launch may add together (ImportBatch.MAX_CAPTION_BYTES and
+         * MAX_CAPTION_LINES).
+         */
+        class Imported(
+            val meetingId: String,
+            val title: String,
+            val skipped: Int,
+            val bytes: Long,
+            val lines: Int
+        ) : Outcome()
 
         /** [reason] says why, for the user. Nothing was saved. */
         class Failed(val reason: String) : Outcome()
+
+        /** More than this launch may still add; nothing was saved. */
+        object OverBatchLimit : Outcome()
+
+        /** Cancel came while it was read; nothing was saved. */
+        object Cancelled : Outcome()
     }
 
-    /** Reads [uri] (named [fileName]) and saves it as a new meeting. Blocking. */
-    fun import(context: Context, uri: Uri, fileName: String): Outcome {
+    /**
+     * Reads [uri] (named [fileName]) and saves it as a new meeting. Blocking.
+     * [maxBytes] and [maxLines] are what the launch still has room for
+     * (ImportBatch.captionAllowance); a file over either, but not over what
+     * a file may have by itself, is [Outcome.OverBatchLimit]. [cancelled] is
+     * asked while the file is read and parsed, and once more before the
+     * meeting is saved.
+     *
+     * Everything done with the file happens inside ImportIntake.guarded: it
+     * is someone else's, and whatever handling it throws, running out of
+     * memory included, the answer is that it could not be read.
+     */
+    fun import(
+        context: Context,
+        uri: Uri,
+        fileName: String,
+        maxBytes: Long = SubtitleImport.MAX_BYTES.toLong(),
+        maxLines: Int = SubtitleImport.MAX_LINES,
+        cancelled: () -> Boolean = { false }
+    ): Outcome {
         val app = context.applicationContext
-        val parsed = try {
-            when (val bytes = read(app, uri)) {
-                null -> return Outcome.Failed(app.getString(R.string.import_sub_unreadable))
-                TOO_LARGE -> SubtitleImport.Result.Failed(SubtitleImport.Problem.TOO_LARGE)
-                else -> SubtitleImport.parse(bytes)
-            }
-        } catch (_: Exception) {
-            return Outcome.Failed(app.getString(R.string.import_sub_unreadable))
+        val unreadable = Outcome.Failed(app.getString(R.string.import_sub_unreadable))
+        return ImportIntake.guarded<Outcome>(unreadable) {
+            importFile(app, uri, fileName, maxBytes, maxLines, cancelled) ?: unreadable
         }
-        return when (parsed) {
+    }
+
+    /** [import]'s work; null when the file cannot be opened. */
+    private fun importFile(
+        app: Context,
+        uri: Uri,
+        fileName: String,
+        maxBytes: Long,
+        maxLines: Int,
+        cancelled: () -> Boolean
+    ): Outcome? {
+        // A file another app's provider serves, and nothing else.
+        if (MediaOpen.sourceOf(uri.scheme, uri.path, emptyList()) != MediaOpen.Source.CONTENT) {
+            return null
+        }
+        val limit = minOf(maxBytes, SubtitleImport.MAX_BYTES.toLong())
+        val bytes = read(app, uri, limit, cancelled) ?: return null
+        if (bytes === CANCELLED) return Outcome.Cancelled
+        if (bytes === TOO_LARGE) {
+            return if (limit < SubtitleImport.MAX_BYTES) {
+                Outcome.OverBatchLimit
+            } else {
+                Outcome.Failed(reasonFor(app, SubtitleImport.Problem.TOO_LARGE))
+            }
+        }
+        return when (val parsed = SubtitleImport.parse(bytes, maxLines, cancelled)) {
+            is SubtitleImport.Result.Cancelled -> Outcome.Cancelled
+            is SubtitleImport.Result.OverAllowance -> Outcome.OverBatchLimit
             is SubtitleImport.Result.Failed -> Outcome.Failed(reasonFor(app, parsed.problem))
             is SubtitleImport.Result.Ok -> {
                 val meeting = SubtitleImport.toMeeting(
@@ -45,8 +104,11 @@ object SubtitleFiles {
                     parsed.cues,
                     System.currentTimeMillis()
                 )
+                if (cancelled()) return Outcome.Cancelled
                 if (MeetingStore(app).save(meeting)) {
-                    Outcome.Imported(meeting.id, meeting.title, parsed.skipped)
+                    Outcome.Imported(
+                        meeting.id, meeting.title, parsed.skipped, bytes.size.toLong(), parsed.lines
+                    )
                 } else {
                     Outcome.Failed(app.getString(R.string.import_sub_save_failed))
                 }
@@ -64,21 +126,29 @@ object SubtitleFiles {
             }
         )
 
-    /** Stands for a file over SubtitleImport.MAX_BYTES; never parsed. */
+    /** Stands for a file over the limit it was read with; never parsed. */
     private val TOO_LARGE = ByteArray(0)
 
-    /** The file's bytes, [TOO_LARGE] past the limit, null when it cannot be opened. */
-    private fun read(context: Context, uri: Uri): ByteArray? {
+    /** Stands for a read that Cancel ended; told apart by identity, like [TOO_LARGE]. */
+    private val CANCELLED = ByteArray(0)
+
+    /**
+     * The file's bytes; [TOO_LARGE] once there are more than [limit];
+     * [CANCELLED] when [cancelled] turned true, asked before each read; null
+     * when the file cannot be opened.
+     */
+    private fun read(context: Context, uri: Uri, limit: Long, cancelled: () -> Boolean): ByteArray? {
         val input = context.contentResolver.openInputStream(uri) ?: return null
         input.use {
             val out = ByteArrayOutputStream()
             val buffer = ByteArray(64 * 1024)
             var total = 0L
             while (true) {
+                if (cancelled()) return CANCELLED
                 val n = it.read(buffer)
                 if (n < 0) break
                 total += n
-                if (total > SubtitleImport.MAX_BYTES) return TOO_LARGE
+                if (total > limit) return TOO_LARGE
                 out.write(buffer, 0, n)
             }
             return out.toByteArray()

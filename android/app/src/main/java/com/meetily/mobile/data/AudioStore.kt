@@ -25,13 +25,20 @@ object AudioStore {
         File(dir(context), "$meetingId.aac")
 
     /** Import copies keep the source extension so players pick the codec. */
-    fun newImportFile(context: Context, meetingId: String, sourceName: String): File {
+    fun newImportFile(context: Context, meetingId: String, sourceName: String): File =
+        File(dir(context), importName(meetingId, sourceName))
+
+    /**
+     * The name [newImportFile] gives an import's copy. Pure, so a run marker
+     * can carry it before the file exists (JobQueue.Job.audioCopy).
+     */
+    fun importName(meetingId: String, sourceName: String): String {
         val ext = sourceName.substringAfterLast('.', "")
             .lowercase()
             .filter { it.isLetterOrDigit() }
             .take(5)
             .ifBlank { "bin" }
-        return File(dir(context), "$meetingId.$ext")
+        return "$meetingId.$ext"
     }
 
     // Names come from meeting JSON, which a restored backup controls.

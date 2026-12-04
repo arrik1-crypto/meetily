@@ -1,0 +1,265 @@
+package com.meetily.mobile
+
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.w3c.dom.Element
+
+/**
+ * How other apps reach the import screen, pinned in the manifest and in the
+ * sources: only through an exported alias, which the screen tells from
+ * Recap's own launches; every screen another app can start unpacks its
+ * launch intent's extras under a guard before anything else; and the import
+ * screen never takes a second intent.
+ */
+class ImportEntryTest {
+
+    private val androidNs = "http://schemas.android.com/apk/res/android"
+    private val real = "com.meetily.mobile.ImportActivity"
+    private val alias = "com.meetily.mobile.ShareImportActivity"
+
+    /** Unit tests run from the module directory; the others are fallbacks. */
+    private fun source(path: String): File {
+        val candidates = listOf("src/main/$path", "app/src/main/$path", "android/app/src/main/$path")
+        return candidates.map(::File).firstOrNull { it.isFile }
+            ?: run {
+                fail("$path not found from ${File(".").absolutePath}")
+                throw IllegalStateException()
+            }
+    }
+
+    private val application: Element by lazy {
+        val manifest = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+            .newDocumentBuilder().parse(source("AndroidManifest.xml")).documentElement
+        manifest.children("application").single()
+    }
+
+    /** Direct children only. */
+    private fun Element.children(tag: String): List<Element> {
+        val out = mutableListOf<Element>()
+        var node = firstChild
+        while (node != null) {
+            if (node is Element && node.tagName == tag) out.add(node)
+            node = node.nextSibling
+        }
+        return out
+    }
+
+    private fun Element.attr(name: String): String = getAttributeNS(androidNs, name)
+
+    /** ".MainActivity" and "com.meetily.mobile.MainActivity" are the same class. */
+    private fun className(name: String): String =
+        if (name.startsWith(".")) "com.meetily.mobile$name" else name
+
+    private fun sourceOf(className: String): String =
+        source("java/" + className.replace('.', '/') + ".kt").readText()
+
+    // --- The manifest --------------------------------------------------------
+
+    @Test
+    fun theImportScreenItselfIsClosedToOtherApps() {
+        val activity = application.children("activity").single { className(it.attr("name")) == real }
+        assertEquals("false", activity.attr("exported"))
+        assertTrue(activity.children("intent-filter").isEmpty())
+    }
+
+    @Test
+    fun otherAppsComeInThroughOneAliasThatCarriesTheFilters() {
+        val entry = application.children("activity-alias").single()
+        // Both written in full: the application id is not the code's package.
+        assertEquals(alias, entry.attr("name"))
+        assertEquals(real, entry.attr("targetActivity"))
+        assertEquals("true", entry.attr("exported"))
+        assertFalse(entry.hasAttributeNS(androidNs, "permission"))
+
+        val filters = entry.children("intent-filter")
+        val actions = filters.map { f -> f.children("action").map { it.attr("name") }.toSet() }
+        assertEquals(
+            setOf(
+                setOf("android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE"),
+                setOf("android.intent.action.VIEW")
+            ),
+            actions.toSet()
+        )
+        assertEquals(2, filters.size)
+        for (filter in filters) {
+            assertEquals(
+                listOf("android.intent.category.DEFAULT"),
+                filter.children("category").map { it.attr("name") }
+            )
+            val types = filter.children("data").map { it.attr("mimeType") }.filter { it.isNotEmpty() }
+            assertEquals(setOf("audio/*", "video/*", "text/vtt", "application/x-subrip"), types.toSet())
+        }
+        // "Open with" is offered for content addresses only.
+        val view = filters.single { f ->
+            f.children("action").any { it.attr("name") == "android.intent.action.VIEW" }
+        }
+        val schemes = view.children("data").map { it.attr("scheme") }.filter { it.isNotEmpty() }
+        assertEquals(listOf("content"), schemes)
+    }
+
+    @Test
+    fun theAliasComesAfterTheActivityItTargets() {
+        val order = mutableListOf<String>()
+        var node = application.firstChild
+        while (node != null) {
+            if (node is Element && (node.tagName == "activity" || node.tagName == "activity-alias")) {
+                order.add(className(node.attr("name")))
+            }
+            node = node.nextSibling
+        }
+        assertTrue(order.indexOf(real) >= 0)
+        assertTrue(order.indexOf(alias) > order.indexOf(real))
+    }
+
+    @Test
+    fun theScreenTellsTheAliasFromItsOwnClassByName() {
+        // What ImportIntake.isOwnLaunch is given: the launch's component and
+        // this class's own name, which is the real component's and not the
+        // alias's. (Read from the source: a unit test cannot load a screen.)
+        val text = sourceOf(real)
+        assertTrue(text.contains("\npackage com.meetily.mobile\n") || text.startsWith("package com.meetily.mobile\n"))
+        assertTrue(text.contains("\nclass ImportActivity : AppCompatActivity() {"))
+        assertTrue(text.contains("incoming?.component?.className, ImportActivity::class.java.name"))
+        assertTrue(text.contains("val outside = !ImportIntake.isOwnLaunch("))
+    }
+
+    /**
+     * The entry check refuses Recap's own providers by their name: every one
+     * starts with the application id and a dot (ImportIntake.isAcceptable).
+     */
+    @Test
+    fun everyProviderIsNamedAfterTheApplicationAndClosed() {
+        val providers = application.children("provider")
+        assertTrue(providers.isNotEmpty())
+        for (provider in providers) {
+            for (authority in provider.attr("authorities").split(';')) {
+                assertTrue(authority, authority.startsWith("\${applicationId}."))
+            }
+            assertEquals("false", provider.attr("exported"))
+        }
+    }
+
+    // --- Every screen another app can start ----------------------------------
+
+    /** The classes of the exported activities, an exported alias counting as its target. */
+    private fun exportedScreens(): List<String> {
+        val direct = application.children("activity")
+            .filter { it.attr("exported") == "true" }
+            .map { className(it.attr("name")) }
+        val aliased = application.children("activity-alias")
+            .filter { it.attr("exported") == "true" }
+            .map { className(it.attr("targetActivity")) }
+        return (direct + aliased).distinct()
+    }
+
+    @Test
+    fun theScreensOtherAppsCanStartAreTheHomeScreenAndTheImportScreen() {
+        // A screen added here needs the same care as these two: see below.
+        assertEquals(
+            setOf("com.meetily.mobile.MainActivity", real),
+            exportedScreens().toSet()
+        )
+        // No activity leaves "exported" to a default.
+        for (activity in application.children("activity") + application.children("activity-alias")) {
+            assertTrue(activity.attr("name"), activity.attr("exported") in setOf("true", "false"))
+        }
+    }
+
+    /**
+     * Up to Android 12L the platform unpacks a launch intent's extras itself
+     * when a screen finishes, stops or starts another one, and extras another
+     * app built can make that throw with no handler of ours around it. So
+     * each such screen unpacks them first thing in onCreate, inside
+     * ImportIntake.guarded, with a call on the intent itself.
+     */
+    @Test
+    fun everyScreenAnotherAppCanStartUnpacksItsExtrasUnderTheGuardFirst() {
+        val call = "hasExtra(Intent.EXTRA_STREAM)"
+        for (screen in exportedScreens()) {
+            val text = sourceOf(screen)
+            assertTrue("$screen never makes the call", text.contains(call))
+            val onCreate = text.substringAfter("override fun onCreate(savedInstanceState: Bundle?) {", "")
+            assertTrue("$screen has no onCreate", onCreate.isNotEmpty())
+            val beforeSuper = onCreate.substringBefore("super.onCreate(")
+            assertTrue(
+                "$screen must unpack the extras before super.onCreate",
+                beforeSuper.contains(call) || beforeSuper.contains("readIncoming()")
+            )
+            // The call sits directly inside the guard.
+            val guardAt = text.lastIndexOf("ImportIntake.guarded(", text.indexOf(call))
+            assertTrue("$screen makes the call outside the guard", guardAt >= 0)
+            val between = text.substring(guardAt, text.indexOf(call))
+            assertEquals("$screen: $between", 1, between.count { it == '{' })
+            assertEquals("$screen: $between", 0, between.count { it == '}' })
+            // An exported screen that took a later intent as its own would
+            // have to unpack that one the same way; none does.
+            assertFalse("$screen replaces its intent", text.contains("setIntent("))
+        }
+    }
+
+    @Test
+    fun theImportScreenReadsTheCallersExtrasInOnePlaceAfterUnpackingThem() {
+        val text = sourceOf(real)
+        val body = text.substringAfter("private fun readIncoming(): Incoming =", "")
+            .substringBefore("\n    private fun ")
+        assertTrue(body.isNotEmpty())
+        val unpack = body.indexOf("hasExtra(Intent.EXTRA_STREAM)")
+        assertTrue(unpack >= 0)
+        for (read in listOf(".data", ".action", "getParcelableExtra", "getParcelableArrayListExtra", ".component")) {
+            val at = body.indexOf(read)
+            assertTrue("$read is not read there", at >= 0)
+            assertTrue("$read is read before the extras are unpacked", at > unpack)
+        }
+        // Nowhere else, and nothing that reads them by another route.
+        val code = text.replace(body, "").lines().filterNot {
+            val t = it.trim()
+            t.startsWith("//") || t.startsWith("*") || t.startsWith("/*")
+        }.joinToString("\n")
+        for (read in listOf(
+            "getParcelableExtra", "getParcelableArrayListExtra", "getStringExtra", "getBooleanExtra",
+            "getIntExtra", "getLongExtra", ".extras", "getExtras", "clipData", "getClipData",
+            "referrer", "getReferrer", "getBundleExtra", "getSerializableExtra", "hasExtra"
+        )) {
+            assertFalse("$read outside readIncoming", code.contains(read))
+        }
+    }
+
+    /**
+     * The launch's origin and files are read from the intent the screen was
+     * created with. A second intent delivered to a screen that is up must
+     * change neither, so the screen does not take one.
+     */
+    @Test
+    fun theImportScreenNeverTakesASecondIntent() {
+        val text = sourceOf(real)
+        assertFalse(text.contains("override fun onNewIntent"))
+        assertFalse(text.contains("setIntent("))
+    }
+
+    @Test
+    fun aLaunchFromOutsideAsksBeforeItClassifiesAnything() {
+        val onCreate = sourceOf(real)
+            .substringAfter("override fun onCreate(savedInstanceState: Bundle?) {")
+            .substringBefore("\n    private fun refuse(")
+        // Every start of work in onCreate is behind a check that the launch
+        // is Recap's own, or was agreed to.
+        val starts = Regex("""classifyAndStart\(""").findAll(onCreate).map { it.range.first }.toList()
+        assertEquals(2, starts.size)
+        for (at in starts) {
+            val before = onCreate.substring(0, at)
+            val guard = maxOf(
+                before.lastIndexOf("if (external && !confirmed) {"),
+                before.lastIndexOf("if (external) {")
+            )
+            assertTrue(guard >= 0)
+            val between = before.substring(guard)
+            assertTrue(between, between.contains("askToAdd(uris)") && between.contains("return"))
+            assertFalse(between, between.contains("classifyAndStart("))
+        }
+    }
+}

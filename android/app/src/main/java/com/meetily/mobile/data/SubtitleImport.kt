@@ -12,15 +12,39 @@ import java.nio.charset.CodingErrorAction
  * and many other tools as SRT.
  *
  * Pure: bytes in, cues and a meeting out, so every edge case is unit-tested.
- * Anything it cannot read comes back as a [Problem] rather than a throw.
+ * Anything it cannot read comes back as a [Problem] rather than a throw, and
+ * a caller that gives up comes back as [Result.Cancelled]. The file is
+ * someone else's: the work it can cause grows with its size and no faster,
+ * and its size, its lines and its names all have a limit.
  */
 object SubtitleImport {
 
     /**
-     * Far more than any meeting's captions (a three-hour Teams transcript is
+     * More than any meeting's captions (a three-hour Teams transcript is
      * about a megabyte); anything bigger is refused rather than read whole.
+     * Reading a file takes several times its size in memory for a moment,
+     * which is what keeps this small.
      */
-    const val MAX_BYTES = 16 * 1024 * 1024
+    const val MAX_BYTES = 4 * 1024 * 1024
+
+    /**
+     * Lines one file may have ([lineCount]). Each becomes a string, and
+     * most a transcript line the library holds in memory; a file with more
+     * is refused before it is split.
+     */
+    const val MAX_LINES = 200_000
+
+    /**
+     * How far before the import a meeting made from captions may be dated,
+     * whatever times the file states ([toMeeting]).
+     */
+    const val MAX_BACKDATE_MS = 24L * 60 * 60 * 1000
+
+    /** Speaker names of one file that become attendees; later ones still label their lines. */
+    const val MAX_ATTENDEES = 50
+
+    /** A timestamp is at most 14 chars; a longer token on a timing line is not one. */
+    private const val MAX_TIMESTAMP_CHARS = 24
 
     /** One caption: when it starts and ends (ms), its text, who said it. */
     data class Cue(
@@ -40,14 +64,26 @@ object SubtitleImport {
         /** Timings were there, but none of them could be read. */
         NO_CUES,
 
-        /** Larger than [MAX_BYTES]. */
+        /** Larger than [MAX_BYTES], or more lines than [MAX_LINES]. */
         TOO_LARGE
     }
 
     sealed class Result {
-        /** [skipped]: caption blocks whose timings could not be read. */
-        data class Ok(val cues: List<Cue>, val skipped: Int) : Result()
+        /**
+         * [skipped]: caption blocks whose timings could not be read.
+         * [lines]: how many lines the file had ([lineCount]).
+         */
+        data class Ok(val cues: List<Cue>, val skipped: Int, val lines: Int) : Result()
         data class Failed(val problem: Problem) : Result()
+
+        /**
+         * A file of a size that is fine by itself, with more lines than the
+         * caller allowed this time ([parse]'s maxLines). Nothing was read.
+         */
+        object OverAllowance : Result()
+
+        /** The caller gave up while the file was read ([parse]'s cancelled). */
+        object Cancelled : Result()
     }
 
     // --- Text ----------------------------------------------------------------
@@ -93,10 +129,30 @@ object SubtitleImport {
 
     // --- Parsing -------------------------------------------------------------
 
-    /** [bytes] as read from the file, at most [MAX_BYTES] + 1 of them. */
-    fun parse(bytes: ByteArray): Result {
+    /**
+     * [bytes] as read from the file, at most [MAX_BYTES] + 1 of them.
+     * [maxLines] and [cancelled] as for the text.
+     */
+    fun parse(
+        bytes: ByteArray,
+        maxLines: Int = MAX_LINES,
+        cancelled: () -> Boolean = { false }
+    ): Result {
         if (bytes.size > MAX_BYTES) return Result.Failed(Problem.TOO_LARGE)
-        return parse(decode(bytes))
+        return parse(decode(bytes), maxLines, cancelled)
+    }
+
+    /**
+     * How many lines [text] has, counted without splitting it: one more
+     * than its line breaks, where CRLF, LF and a lone CR are one break each.
+     */
+    fun lineCount(text: String): Int {
+        var breaks = 0
+        for (i in text.indices) {
+            val ch = text[i]
+            if (ch == '\n' || (ch == '\r' && (i + 1 >= text.length || text[i + 1] != '\n'))) breaks++
+        }
+        return breaks + 1
     }
 
     /**
@@ -106,12 +162,26 @@ object SubtitleImport {
      * and entities decoded. Lenient where real files are: hours may be left
      * out or have one digit, milliseconds may follow a comma or a full stop
      * and have fewer than three digits, line endings may be CRLF or CR.
+     *
+     * A text with more than [MAX_LINES] lines is [Problem.TOO_LARGE]; one
+     * within that but with more than [maxLines] (what the caller still has
+     * room for) is [Result.OverAllowance]. Both are decided before the text
+     * is split. [cancelled] is asked once per caption block and per caption,
+     * and a true answer ends the reading with [Result.Cancelled].
      */
-    fun parse(text: String): Result {
+    fun parse(
+        text: String,
+        maxLines: Int = MAX_LINES,
+        cancelled: () -> Boolean = { false }
+    ): Result {
+        val count = lineCount(text)
+        if (count > MAX_LINES) return Result.Failed(Problem.TOO_LARGE)
+        if (count > maxLines) return Result.OverAllowance
         val lines = text.removePrefix("\uFEFF")
             .replace("\r\n", "\n")
             .replace('\r', '\n')
             .split('\n')
+        if (cancelled()) return Result.Cancelled
         if (lines.all { it.isBlank() }) return Result.Failed(Problem.EMPTY)
         val vtt = lines.first().trimStart().let {
             it.startsWith("WEBVTT") && (it.length == 6 || it[6] == ' ' || it[6] == '\t')
@@ -121,6 +191,7 @@ object SubtitleImport {
         var timed = 0
         var skipped = 0
         for ((n, whole) in blocks.withIndex()) {
+            if (cancelled()) return Result.Cancelled
             // The header runs to the first blank line and is not a cue,
             // unless a file leaves that line out before its first cue.
             val start = if (vtt && n == 0) {
@@ -135,6 +206,7 @@ object SubtitleImport {
             // the blank lines between its cues.
             var rest: List<String>? = start
             while (rest != null) {
+                if (cancelled()) return Result.Cancelled
                 val block: List<String> = rest
                 rest = null
                 // A cue's timing line comes first, or after an identifier or
@@ -171,7 +243,7 @@ object SubtitleImport {
         if (timed == 0) return Result.Failed(if (vtt) Problem.EMPTY else Problem.NOT_CAPTIONS)
         if (raw.isEmpty() && skipped > 0) return Result.Failed(Problem.NO_CUES)
         if (raw.isEmpty()) return Result.Failed(Problem.EMPTY)
-        return Result.Ok(withSpeakerPrefixes(raw).sortedBy { it.startMs }, skipped)
+        return Result.Ok(withSpeakerPrefixes(raw).sortedBy { it.startMs }, skipped, count)
     }
 
     /** Runs of non-blank lines. */
@@ -201,15 +273,40 @@ object SubtitleImport {
         return word == "NOTE" || word == "STYLE" || word == "REGION"
     }
 
-    /** "start --> end [settings]" as (startMs, endMs), or null. */
+    /**
+     * "start --> end [settings]" as (startMs, endMs), or null. Each time is
+     * looked for within a few chars of the arrow and nothing of the line is
+     * copied or split, so a very long line costs one pass over it. It reads
+     * every timing line the reader before it did, apart from one with a
+     * dozen or more odd spaces (no-break spaces, say) glued to the end time.
+     */
     internal fun timingOf(line: String): Pair<Long, Long>? {
         val arrow = line.indexOf("-->")
         if (arrow < 0) return null
-        val start = timestampMs(line.substring(0, arrow).trim()) ?: return null
-        val endToken = line.substring(arrow + 3).trim()
-            .split(' ', '\t').firstOrNull { it.isNotBlank() } ?: return null
-        val end = timestampMs(endToken) ?: return null
+        val start = timestampMs(boundedToken(line, 0, arrow) ?: return null) ?: return null
+        var a = arrow + 3
+        while (a < line.length && line[a].isWhitespace()) a++
+        var b = a
+        while (b < line.length && line[b] != ' ' && line[b] != '\t') {
+            b++
+            if (b - a > MAX_TIMESTAMP_CHARS) return null
+        }
+        if (b == a) return null
+        val end = timestampMs(line.substring(a, b)) ?: return null
         return start to maxOf(end, start)
+    }
+
+    /**
+     * The text of [line] from [from] to [to] without the space around it, or
+     * null when that is longer than a timestamp can be.
+     */
+    private fun boundedToken(line: String, from: Int, to: Int): String? {
+        var a = from
+        var b = to
+        while (a < b && line[a].isWhitespace()) a++
+        while (b > a && line[b - 1].isWhitespace()) b--
+        if (b - a > MAX_TIMESTAMP_CHARS) return null
+        return line.substring(a, b)
     }
 
     private val TIMESTAMP = Regex("""^(?:(\d{1,4}):)?(\d{1,2}):(\d{1,2})(?:[.,](\d{1,3}))?$""")
@@ -260,19 +357,28 @@ object SubtitleImport {
         return out
     }
 
-    private val VOICE = Regex("""<v(?:\.[^\s>]*)?(?:[ \t]+([^>]*))?>""")
+    // A voice tag and an override block end at the next "<" or "{": the
+    // scans that start at two tags never run over the same text, and the
+    // possessive quantifiers keep the engine from going back over one. So a
+    // line costs one pass however it is built. (The patterns these replace
+    // ran to the end of the line from every tag that was never closed.) A
+    // name or a class can therefore not hold "<"; WebVTT writes that as an
+    // entity.
+    private val VOICE = Regex("""<v(?:\.[^\s<>]*+)?(?:[ \t]++([^<>]*+))?>""")
     private val TAG = Regex("""</?(?:[A-Za-z]|\d)[^<>]*>""")
-    private val ASS_OVERRIDE = Regex("""\{\\[^}]*\}""")
+    private val ASS_OVERRIDE = Regex("""\{\\[^{}]*+\}""")
     private val SPACES = Regex("""\s+""")
 
     /**
-     * One text line: the speaker its <v> tag names (null when none), and its
-     * text with tags, karaoke timestamps and SRT {\an8}-style overrides
-     * removed and entities decoded.
+     * One text line: the speaker its <v> tag names (null when none), on one
+     * line and of bounded length (NameCleaner), and its text with tags,
+     * karaoke timestamps and SRT {\an8}-style overrides removed and entities
+     * decoded.
      */
     internal fun cleanLine(line: String): Pair<String?, String> {
-        val voice = VOICE.find(line)?.groupValues?.get(1)?.trim()?.let { decodeEntities(it) }
-            ?.takeIf { it.isNotBlank() }
+        val voice = VOICE.find(line)?.groupValues?.get(1)
+            ?.let { NameCleaner.clean(decodeEntities(it)) }
+            ?.takeIf { it.isNotEmpty() }
         val stripped = ASS_OVERRIDE.replace(TAG.replace(line, ""), "")
         val text = SPACES.replace(decodeEntities(stripped), " ").trim()
         return voice to text
@@ -363,16 +469,21 @@ object SubtitleImport {
     /**
      * A meeting holding [cues] as its transcript, with no audio. It reads as
      * having ended at [nowMs], as an imported recording does: it starts the
-     * captions' length before. Each line's audioMs is its cue start, so line
-     * times, subtitle export and chapters follow the captions' own clock.
-     * Named speakers become line speakers and attendees; "Speaker 2" becomes
+     * captions' length before, and at most [MAX_BACKDATE_MS] before, so the
+     * times a file states cannot place it among much older meetings. Each
+     * line's audioMs is its cue start, so line times, subtitle export and
+     * chapters follow the captions' own clock. Named speakers become line
+     * speakers, cleaned and cut like any name from outside (NameCleaner),
+     * and the first [MAX_ATTENDEES] of them attendees; "Speaker 2" becomes
      * voice 2; "Unknown" stays unnamed.
      */
     fun toMeeting(id: String, title: String, cues: List<Cue>, nowMs: Long): Meeting {
-        val createdAtMs = nowMs - durationMs(cues)
+        val createdAtMs = nowMs - durationMs(cues).coerceIn(0L, MAX_BACKDATE_MS)
         val meeting = Meeting(id = id, title = title, createdAtMs = createdAtMs)
+        // Names already taken as attendees, whatever their case.
+        val seen = HashSet<String>()
         for (cue in cues) {
-            val name = cue.speaker?.trim()?.takeIf {
+            val name = cue.speaker?.let { NameCleaner.clean(it) }?.takeIf {
                 it.isNotEmpty() && it.lowercase() !in UNKNOWN_SPEAKERS
             }
             val voice = name?.let { genericSpeaker(it) }
@@ -385,8 +496,8 @@ object SubtitleImport {
                     audioMs = cue.startMs
                 )
             )
-            if (name != null && voice == null &&
-                meeting.attendees.none { it.equals(name, ignoreCase = true) }
+            if (name != null && voice == null && meeting.attendees.size < MAX_ATTENDEES &&
+                seen.add(name.lowercase())
             ) {
                 meeting.attendees.add(name)
             }
