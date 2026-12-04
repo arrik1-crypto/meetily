@@ -1,6 +1,7 @@
 package com.meetily.mobile.security
 
 import android.content.Context
+import com.meetily.mobile.data.AppSettings
 
 /**
  * The Android half of the endpoint checks: reads what Settings stored and
@@ -34,10 +35,20 @@ object EndpointTrust {
      * Whether, and with what, a request to [origin] may go now. Throws
      * EndpointGuard.BlockedEndpointException, before any socket, when
      * nothing may be sent.
+     *
+     * The key goes only to the origin it was entered or approved for, and
+     * only when it is the stored key: a screen that read the address and
+     * the key at different moments cannot pair an old key with a new
+     * address.
      */
     @Suppress("UNUSED_PARAMETER")
-    fun admit(origin: EndpointOrigin, vetted: EndpointGuard.Vetted, key: String): Admission =
-        Admission(sendKey = key.isNotEmpty(), keyWithheld = false)
+    fun admit(origin: EndpointOrigin, vetted: EndpointGuard.Vetted, key: String): Admission {
+        val context = appContext ?: throw EndpointGuard.BlockedEndpointException(NOT_READY)
+        val settings = AppSettings(context)
+        val sendKey = key == settings.llmApiKey &&
+            EndpointApproval.sendKey(key, settings.llmApiKeyOrigin, origin.key)
+        return Admission(sendKey = sendKey, keyWithheld = key.isNotEmpty() && !sendKey)
+    }
 
     /** A string resource through the application context; [NOT_READY] before [init]. */
     fun text(resId: Int, vararg args: Any): String =

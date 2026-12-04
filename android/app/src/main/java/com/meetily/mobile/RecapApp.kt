@@ -26,6 +26,9 @@ class RecapApp : Application() {
         }
         // The old example AI endpoint address, saved but never in use, goes.
         AppSettings(this).migrateEndpointExample()
+        // The API key and an automatic-send consent are bound to the address
+        // they were given for, once, before anything sends.
+        AppSettings(this).migrateEndpointBinding()
 
         // Night-mode preference is process-wide state; reapply on every start.
         ThemeManager.applyNightMode(AppSettings(this).themeMode)

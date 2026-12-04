@@ -33,6 +33,8 @@ import com.meetily.mobile.security.AppLock
 import com.meetily.mobile.summarize.SummaryTemplates
 import com.meetily.mobile.reminders.Reminders
 import com.meetily.mobile.security.BackupCrypto
+import com.meetily.mobile.security.EndpointApproval
+import com.meetily.mobile.security.EndpointOrigin
 import com.meetily.mobile.whisper.CaptureTuning
 import com.meetily.mobile.whisper.DiarizationModel
 import com.meetily.mobile.whisper.DiarizationModels
@@ -598,19 +600,180 @@ class SettingsActivity : AppCompatActivity() {
             startActivity(Intent.createChooser(send, getString(R.string.report_bug)))
         }
 
-        findViewById<View>(R.id.saveButton).setOnClickListener {
-            persistAll()
-            // Nudge/reminder alarms depend on the just-saved settings. Best
-            // effort: nothing else catches on this thread.
-            Thread { runCatching { Reminders.rescheduleAll(applicationContext) } }.start()
-            Toast.makeText(this, R.string.settings_saved, Toast.LENGTH_SHORT).show()
-            if (!askLocalNetworkAfterSave()) finish()
-        }
+        findViewById<View>(R.id.saveButton).setOnClickListener { beginSave() }
 
         // An encrypted backup's passphrase was being asked for when this
         // screen was re-created: ask again for the file the picker made.
         savedInstanceState?.getString(KEY_PENDING_BACKUP)?.let { promptExportPassphrase(Uri.parse(it)) }
     }
+
+    // --- Save -------------------------------------------------------------
+
+    /**
+     * One Save's answers about the AI endpoint, gathered by its questions
+     * before anything is written ([commitSave]). Back on any question, or a
+     * screen re-created on the way, drops it and nothing is saved.
+     */
+    private class SavePlan(val url: String, var key: String, val origin: EndpointOrigin?) {
+        /** The origin the saved key belongs to (llm_api_key_origin). */
+        var keyOrigin = ""
+
+        /** "Send automatically" accepted (true) or declined in this Save; null if not asked. */
+        var autoSend: Boolean? = null
+    }
+
+    /** A Save is asking its questions; another tap waits for it. */
+    private var saveInProgress = false
+
+    /**
+     * Save, step 1: a key that cannot go in a header is sent back to be
+     * typed again, before anything is saved. Checked while the key field
+     * can be seen; a key kept from before in a hidden field is refused at
+     * use instead (LlmClient), so a Save of unrelated settings is never
+     * blocked by a field the user cannot reach.
+     */
+    private fun beginSave() {
+        if (saveInProgress) return
+        val url = urlInput.text.toString().trim()
+        val key = keyInput.text.toString().trim()
+        val keyVisible = useLlmSwitch.isChecked && settings.llmEngine != "local"
+        if (keyVisible && !EndpointApproval.isValidKey(key)) {
+            AlertDialog.Builder(this)
+                .setMessage(R.string.endpoint_key_invalid)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+            keyInput.requestFocus()
+            return
+        }
+        saveInProgress = true
+        askKeyMove(SavePlan(url, key, EndpointOrigin.parse(url)))
+    }
+
+    /**
+     * Step 2: the stored key goes to a new address only when asked. A key
+     * typed on this visit is meant for the address beside it.
+     */
+    private fun askKeyMove(plan: SavePlan) {
+        val origin = plan.origin
+        val storedKey = settings.llmApiKey
+        val storedOrigin = settings.llmApiKeyOrigin
+        if (origin == null ||
+            !EndpointApproval.needsKeyQuestion(plan.key, storedKey, storedOrigin, origin.key)
+        ) {
+            plan.keyOrigin =
+                EndpointApproval.keyOriginAfterSave(plan.key, storedKey, storedOrigin, origin?.key)
+            askAutoSend(plan)
+            return
+        }
+        val from = EndpointOrigin.parse(storedOrigin)
+        val (fromLabel, toLabel) =
+            if (from != null) EndpointOrigin.labels(from, origin) else storedOrigin to origin.host
+        AlertDialog.Builder(this)
+            .setTitle(R.string.endpoint_key_move_title)
+            .setMessage(
+                getString(
+                    if (origin.scheme == "http") {
+                        R.string.endpoint_key_move_body_http
+                    } else {
+                        R.string.endpoint_key_move_body
+                    },
+                    fromLabel, toLabel
+                )
+            )
+            .setPositiveButton(R.string.endpoint_key_move_send) { _, _ ->
+                plan.keyOrigin = origin.key
+                askAutoSend(plan)
+            }
+            .setNegativeButton(R.string.endpoint_key_move_remove) { _, _ ->
+                plan.key = ""
+                plan.keyOrigin = ""
+                askAutoSend(plan)
+            }
+            .setOnCancelListener { abandonSave() }
+            .show()
+    }
+
+    /**
+     * Step 4: "send automatically" is valid for one address. When a switch
+     * is on and there is no consent for the address being saved, ask, naming
+     * it (EndpointApproval.autoSendQuestion). Declining withdraws any
+     * consent in the same write.
+     */
+    private fun askAutoSend(plan: SavePlan) {
+        if (isFinishing || isDestroyed) return
+        val origin = plan.origin
+        val summaries = findViewById<MaterialSwitch>(R.id.autoSummarySwitch)
+        val titles = findViewById<MaterialSwitch>(R.id.autoTitleSwitch)
+        val question = EndpointApproval.autoSendQuestion(
+            summaries.isChecked, titles.isChecked, useLlmSwitch.isChecked, settings.llmEngine,
+            settings.autoSendGranted, settings.autoSendOrigin, origin?.key
+        )
+        if (question == EndpointApproval.AutoSendQuestion.NONE || origin == null) {
+            commitSave(plan)
+            return
+        }
+        val forSummaries = question == EndpointApproval.AutoSendQuestion.SUMMARIES
+        AlertDialog.Builder(this)
+            .setTitle(
+                getString(
+                    if (forSummaries) {
+                        R.string.auto_summary_endpoint_title
+                    } else {
+                        R.string.auto_title_endpoint_title
+                    },
+                    origin.host
+                )
+            )
+            .setMessage(
+                getString(
+                    if (forSummaries) {
+                        R.string.auto_summary_endpoint_body
+                    } else {
+                        R.string.auto_title_endpoint_body
+                    },
+                    origin.host
+                )
+            )
+            .setPositiveButton(R.string.auto_summary_endpoint_yes) { _, _ ->
+                plan.autoSend = true
+                commitSave(plan)
+            }
+            .setNegativeButton(
+                if (forSummaries) R.string.auto_summary_endpoint_no else R.string.auto_title_endpoint_no
+            ) { _, _ ->
+                plan.autoSend = false
+                // Its listener stores the switch at once, as for a tap.
+                if (forSummaries) summaries.isChecked = false
+                commitSave(plan)
+            }
+            .setOnCancelListener { abandonSave() }
+            .show()
+    }
+
+    /** Step 5: everything is written, the endpoint's part in one edit. */
+    private fun commitSave(plan: SavePlan) {
+        saveInProgress = false
+        if (isFinishing || isDestroyed) return
+        if (keyInput.text.toString().trim() != plan.key) keyInput.setText(plan.key)
+        persistAll(plan)
+        finishSave()
+    }
+
+    /** Back on one of Save's questions: nothing is saved. */
+    private fun abandonSave() {
+        saveInProgress = false
+    }
+
+    private fun finishSave() {
+        // Nudge/reminder alarms depend on the just-saved settings. Best
+        // effort: nothing else catches on this thread.
+        Thread { runCatching { Reminders.rescheduleAll(applicationContext) } }.start()
+        Toast.makeText(this, R.string.settings_saved, Toast.LENGTH_SHORT).show()
+        if (!askLocalNetworkAfterSave()) finish()
+    }
+
+    /** The address in the field as an origin; null while it has no usable host. */
+    private fun fieldOrigin(): EndpointOrigin? = EndpointOrigin.parse(urlInput.text.toString())
 
     /** A local network question is under way; Save waits for it. */
     private var localNetworkAsking = false
@@ -916,18 +1079,22 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     /**
-     * An automatic summary against a remote endpoint would send the full text
-     * of every meeting off-device with the user never pressing anything. That
-     * needs saying out loud once, and re-saying if the engine changes.
+     * An automatic summary against an endpoint would send the full text of
+     * every meeting to it with the user never pressing anything. That needs
+     * saying out loud once for each address, naming it, and re-saying if
+     * the engine or the address changes. With no usable address in the
+     * field there is no host to consent to: nothing is asked or granted, and
+     * the Save that stores an address asks (askAutoSend).
      */
     private fun confirmEndpointSummaries(): Boolean {
         if (settings.llmEngine == "local") return true
-        if (settings.autoSummaryEndpointOk) return true
+        val origin = fieldOrigin() ?: return true
+        if (settings.autoSendConsentFor(origin.key)) return true
         AlertDialog.Builder(this)
-            .setTitle(R.string.auto_summary_endpoint_title)
-            .setMessage(R.string.auto_summary_endpoint_body)
+            .setTitle(getString(R.string.auto_summary_endpoint_title, origin.host))
+            .setMessage(getString(R.string.auto_summary_endpoint_body, origin.host))
             .setPositiveButton(R.string.auto_summary_endpoint_yes) { _, _ ->
-                settings.autoSummaryEndpointOk = true
+                settings.grantAutoSend(origin.key)
                 settings.autoSummarize = true
                 findViewById<MaterialSwitch>(R.id.autoSummarySwitch).isChecked = true
             }
@@ -938,20 +1105,24 @@ class SettingsActivity : AppCompatActivity() {
 
     /**
      * The endpoint half of "name meetings from the transcript": it sends the
-     * transcript off-device unprompted, so it asks like the auto-summary
-     * does. Declining keeps the switch on — titles are then taken on the
-     * device only.
+     * transcript to the endpoint unprompted, so it asks like the
+     * auto-summary does, for the address in the field. Declining keeps the
+     * switch on — titles are then taken on the device only — and is
+     * remembered for that address, so Save does not ask again.
      */
     private fun confirmEndpointTitles() {
         if (settings.llmEngine == "local") return
-        if (settings.autoSummaryEndpointOk) return
+        val origin = fieldOrigin() ?: return
+        if (settings.autoSendConsentFor(origin.key)) return
         AlertDialog.Builder(this)
-            .setTitle(R.string.auto_title_endpoint_title)
-            .setMessage(R.string.auto_title_endpoint_body)
+            .setTitle(getString(R.string.auto_title_endpoint_title, origin.host))
+            .setMessage(getString(R.string.auto_title_endpoint_body, origin.host))
             .setPositiveButton(R.string.auto_summary_endpoint_yes) { _, _ ->
-                settings.autoSummaryEndpointOk = true
+                settings.grantAutoSend(origin.key)
             }
-            .setNegativeButton(R.string.auto_title_endpoint_no, null)
+            .setNegativeButton(R.string.auto_title_endpoint_no) { _, _ ->
+                settings.declineAutoSend(origin.key)
+            }
             .show()
     }
 
@@ -1041,7 +1212,7 @@ class SettingsActivity : AppCompatActivity() {
         pendingEncryptedBackup?.let { outState.putString(KEY_PENDING_BACKUP, it.toString()) }
     }
 
-    private fun persistAll() {
+    private fun persistAll(plan: SavePlan) {
         settings.useLlm = useLlmSwitch.isChecked
         settings.preferOfflineRecognition = offlineSwitch.isChecked
         settings.muteRecognizerSounds = muteSoundsSwitch.isChecked
@@ -1066,8 +1237,11 @@ class SettingsActivity : AppCompatActivity() {
         settings.userName =
             findViewById<android.widget.EditText>(R.id.userNameInput).text.toString().trim()
         settings.saveAudio = findViewById<MaterialSwitch>(R.id.saveAudioSwitch).isChecked
-        settings.llmBaseUrl = urlInput.text.toString().trim()
-        settings.llmApiKey = keyInput.text.toString().trim()
+        // Address, key, the key's origin and the automatic-send answer in
+        // one edit (AppSettings.saveEndpoint).
+        settings.saveEndpoint(
+            plan.url, plan.key, plan.keyOrigin, plan.autoSend, plan.origin?.key.orEmpty()
+        )
         settings.llmModel = modelInput.text.toString().trim()
         settings.localOnlyLlm = findViewById<MaterialSwitch>(R.id.localOnlySwitch).isChecked
         // Neither protection is saved as off while its switch still waits
@@ -1134,7 +1308,12 @@ class SettingsActivity : AppCompatActivity() {
             // AppSettings.llmEngine), which left an auto-summary switch
             // showing ON while every automatic summary quietly stood down.
             // Make the switch tell the truth, then ask again.
-            if (settings.llmEngine != "local" && !settings.autoSummaryEndpointOk) {
+            // With no usable address in the field yet, the switches stay as
+            // they are: the Save that stores one asks (askAutoSend).
+            val origin = fieldOrigin()
+            if (settings.llmEngine != "local" && origin != null &&
+                !settings.autoSendConsentFor(origin.key)
+            ) {
                 val autoSummary = findViewById<MaterialSwitch>(R.id.autoSummarySwitch)
                 if (autoSummary.isChecked) {
                     autoSummary.isChecked = false

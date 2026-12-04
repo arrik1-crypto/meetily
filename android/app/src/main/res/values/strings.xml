@@ -574,6 +574,19 @@
     <string name="lock_confirm_off_title">Unlock to turn this off</string>
     <string name="setting_local_only">Local-only AI</string>
     <string name="setting_local_only_desc">Only allow AI endpoints on this device or your private network (localhost, LAN, Tailscale). Turn off to permit cloud providers — transcripts will leave the device.</string>
+    <!-- Settings, Save: the API key field holds a character a key cannot
+         have (a space, a line break, anything outside plain ASCII). Nothing
+         is saved. No arguments. -->
+    <string name="endpoint_key_invalid">The API key contains a space, a line break or another character a key cannot have. Enter it again, then save.</string>
+    <!-- Settings, Save: the stored API key was entered for another address.
+         %1$s is where it was entered for, %2$s the address being saved
+         (hosts, or whole addresses when only the port or scheme differs). -->
+    <string name="endpoint_key_move_title">Send the API key to this address?</string>
+    <string name="endpoint_key_move_body">This key was entered for %1$s. Send it to %2$s too?</string>
+    <!-- As endpoint_key_move_body, for a plain http address being saved. -->
+    <string name="endpoint_key_move_body_http">This key was entered for %1$s. Send it to %2$s too?\n\n%2$s uses plain http, which is not encrypted: anyone who can see that network\'s traffic can read the key.</string>
+    <string name="endpoint_key_move_send">Send</string>
+    <string name="endpoint_key_move_remove">Remove key</string>
     <string name="privacy_policy">Privacy policy</string>
     <string name="open_source_licenses">Open-source licences</string>
     <string name="licenses_unavailable">Could not load the notices: %1$s</string>
@@ -881,12 +894,18 @@
     <string name="setting_auto_summary_when_title">When to summarise</string>
     <string name="auto_summary_when_end">When the meeting ends</string>
     <string name="auto_summary_when_charging">When charging</string>
-    <string name="auto_summary_endpoint_title">Send every meeting to your endpoint?</string>
-    <string name="auto_summary_endpoint_body">Your AI engine is a remote endpoint, so an automatic summary would send the full text of every meeting there with no further prompting. Summaries stay on the device only with the on-device engine.</string>
+    <!-- Consent to automatic summaries and titles, given for one address.
+         %1$s is the endpoint's host. -->
+    <string name="auto_summary_endpoint_title">Send every meeting to %1$s?</string>
+    <string name="auto_summary_endpoint_body">An automatic summary would send the full text of every meeting to %1$s with no further prompting. This answer is for that address only: Recap asks again if the address changes. Summaries stay on the phone only with the on-device engine.</string>
     <string name="auto_summary_endpoint_yes">Send automatically</string>
-    <string name="auto_title_endpoint_title">Improve titles with your endpoint?</string>
-    <string name="auto_title_endpoint_body">Meetings are named on the device either way. Your AI engine is a remote endpoint, so improving those names would send the full text of each meeting there with no further prompting.</string>
+    <string name="auto_title_endpoint_title">Improve titles with %1$s?</string>
+    <string name="auto_title_endpoint_body">Meetings are named on the phone either way. Improving those names would send the full text of each meeting to %1$s with no further prompting. This answer is for that address only.</string>
     <string name="auto_title_endpoint_no">Keep on device</string>
+    <!-- The automatic summaries question asked by Save: turns automatic
+         summaries off and saves the rest ("Cancel" would read as cancelling
+         the Save). -->
+    <string name="auto_summary_endpoint_no">Don\'t send automatically</string>
 
     <!-- Playback follow-along -->
     <string name="follow_playback">Follow transcript during playback</string>
