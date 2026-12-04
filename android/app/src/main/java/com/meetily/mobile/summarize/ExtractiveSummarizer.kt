@@ -1,5 +1,6 @@
 package com.meetily.mobile.summarize
 
+import com.meetily.mobile.data.PlainLine
 import java.util.Locale
 
 /**
@@ -58,7 +59,9 @@ object ExtractiveSummarizer {
         }?.first ?: return ""
         val words = best.trim().trimEnd('.', '!', '?', ',').split(WHITESPACE).take(7)
         if (words.isEmpty()) return ""
-        val title = words.joinToString(" ")
+        // The title names the meeting everywhere, file names included: one
+        // plain line, whatever came with the transcript's words (PlainLine).
+        val title = PlainLine.clean(words.joinToString(" "))
         return title.replaceFirstChar { it.uppercase() }
     }
 

@@ -91,8 +91,7 @@ object CalendarHelper {
                     // Exchange/Outlook leaves TITLE null on some private or
                     // subject-less holds; skipping them meant no nudge at all
                     // for meetings that are common on a work calendar.
-                    val title = cursor.getString(1)?.trim().orEmpty()
-                        .ifBlank { UNTITLED }
+                    val title = cleanTitle(cursor.getString(1)).ifBlank { UNTITLED }
                     val begin = cursor.getLong(2)
                     if (begin <= now) continue
                     out.add(CalendarEvent(cursor.getLong(0), title, begin, cursor.getLong(3)))
@@ -202,8 +201,7 @@ object CalendarHelper {
                 while (cursor.moveToNext()) {
                     val allDay = cursor.getInt(4) != 0
                     if (allDay) continue
-                    val title = cursor.getString(1)?.trim().orEmpty()
-                        .ifBlank { UNTITLED }
+                    val title = cleanTitle(cursor.getString(1)).ifBlank { UNTITLED }
                     val begin = cursor.getLong(2)
                     val end = cursor.getLong(3)
                     val startsSoon = begin <= now + 15L * 60 * 1000
@@ -263,7 +261,7 @@ object CalendarHelper {
                     // The Instances window is inclusive at both ends, so the
                     // recording's own event would otherwise offer itself.
                     if (begin >= beforeMs) continue
-                    val title = cursor.getString(1)?.trim().orEmpty().ifBlank { UNTITLED }
+                    val title = cleanTitle(cursor.getString(1)).ifBlank { UNTITLED }
                     events.add(
                         CalendarEvent(cursor.getLong(0), title, begin, cursor.getLong(3))
                     )
@@ -310,7 +308,10 @@ object CalendarHelper {
         context.contentResolver.query(uri, projection, null, null, sortOrder)
     }
 
-    /** Non-declined attendee display names (falls back to prettified email). */
+    /**
+     * Non-declined attendee display names (falls back to prettified email),
+     * each through [cleanName], at most [MAX_ATTENDEES] of them.
+     */
     fun attendeesFor(context: Context, eventId: Long): List<String> {
         val names = mutableListOf<String>()
         try {
@@ -326,8 +327,8 @@ object CalendarHelper {
                 while (cursor.moveToNext()) {
                     val status = cursor.getInt(2)
                     if (status == CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED) continue
-                    val name = cursor.getString(0)?.trim().orEmpty()
-                    val display = name.ifBlank { prettifyEmail(cursor.getString(1)) }
+                    val display = cleanName(cursor.getString(0))
+                        .ifBlank { cleanName(prettifyEmail(cursor.getString(1))) }
                     if (display.isNotBlank() &&
                         names.none { it.equals(display, ignoreCase = true) }
                     ) {
@@ -336,10 +337,30 @@ object CalendarHelper {
                 }
             }
         } catch (_: Exception) {
-            return names
+            return names.take(MAX_ATTENDEES)
         }
-        return names.take(16)
+        return names.take(MAX_ATTENDEES)
     }
+
+    /**
+     * A guest's name as the calendar gave it, made fit to keep: one line
+     * (PlainLine) of at most [MAX_NAME_CHARS]. Anyone can send an invitation,
+     * and its guest list is theirs to write; the names are saved with the
+     * meeting and read by the AI engine, so each stays the length of a name.
+     */
+    fun cleanName(raw: String?): String = PlainLine.of(raw.orEmpty(), MAX_NAME_CHARS)
+
+    /** An event's title likewise: one line of at most [MAX_TITLE_CHARS]. */
+    fun cleanTitle(raw: String?): String = PlainLine.of(raw.orEmpty(), MAX_TITLE_CHARS)
+
+    /** Guests taken from one event. */
+    const val MAX_ATTENDEES = 16
+
+    /** Longest guest name kept, in characters. */
+    const val MAX_NAME_CHARS = 60
+
+    /** Longest event title kept, in characters. */
+    const val MAX_TITLE_CHARS = 200
 
     private fun prettifyEmail(email: String?): String {
         val local = email?.substringBefore('@')?.trim().orEmpty()

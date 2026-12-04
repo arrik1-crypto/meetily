@@ -1,5 +1,6 @@
 package com.meetily.mobile.summarize
 
+import com.meetily.mobile.data.PlainLine
 import com.meetily.mobile.llm.LocalLlm
 import com.meetily.mobile.llm.PromptShaping
 import com.meetily.mobile.security.EndpointGuard
@@ -118,9 +119,21 @@ object LlmClient {
                         if (notes.isNotBlank()) "\n\nNotes:\n" + notes.take(3_000) else ""
                 )
             )
-        return chat(baseUrl, apiKey, model, messages, localOnly, allowMapReduce = false)
-            .trim().trim('"', '\'').take(80)
+        return titleFrom(chat(baseUrl, apiKey, model, messages, localOnly, allowMapReduce = false))
     }
+
+    /**
+     * A model's [reply] as the title to keep: one plain line (PlainLine)
+     * without the quotes it may come in, at most [TITLE_MAX_CHARS]. What a
+     * model writes follows what it read, a transcript anyone in the meeting
+     * could speak into; the title names the meeting everywhere, files
+     * included, so no line break and no character that is not seen stays in
+     * it. Pure; unit-tested.
+     */
+    internal fun titleFrom(reply: String): String =
+        PlainLine.of(PlainLine.clean(reply).trim('"', '\''), TITLE_MAX_CHARS)
+
+    private const val TITLE_MAX_CHARS = 80
 
     /**
      * Content-based speaker attribution: asks the LLM to label untagged
@@ -520,18 +533,55 @@ object LlmClient {
         val perBlock = perBlockChars(
             contextBlocks, instructions.length + question.length, 30_000, 4_000
         )
-        val systemPrompt = buildString {
-            append(instructions)
-            for ((label, content) in contextBlocks) {
-                append("\n=== MEETING: ").append(label).append(" ===\n")
-                append(blockText(content, perBlock)).append("\n")
-            }
-        }
+        val systemPrompt = instructions + records(contextBlocks) { blockText(it, perBlock) }
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
             .put(JSONObject().put("role", "user").put("content", question))
         return chat(baseUrl, apiKey, model, messages, localOnly)
     }
+
+    /**
+     * The records of a multi-meeting prompt (Ask your library, the brief,
+     * the digest): each of [blocks] under its "=== MEETING: label ===" line,
+     * its content cut by [cut].
+     *
+     * A label is put on one line, and label and content go through
+     * [recordText], so the only lines that read as a record's label are the
+     * ones written here: a title or a transcript line cannot open what the
+     * model would take for another meeting's record and have its words
+     * cited to that meeting. Pure; unit-tested.
+     */
+    internal fun records(
+        blocks: List<Pair<String, String>>,
+        cut: (String) -> String
+    ): String = buildString {
+        for ((label, content) in blocks) {
+            append("\n=== MEETING: ").append(recordText(PlainLine.clean(label))).append(" ===\n")
+            append(recordText(cut(content))).append('\n')
+        }
+    }
+
+    /**
+     * [text] as it goes inside a multi-meeting prompt. In a run of three or
+     * more "=" (or of the characters that pass for it, with or without
+     * characters that are not seen between them) every second one becomes a
+     * space, so nothing in it reads "===". The text never gets longer, so a
+     * record cut to its share of the window still fits it. Pure; unit-tested.
+     */
+    internal fun recordText(text: String): String = MARKER_RUN.replace(text) { run ->
+        val out = StringBuilder(run.value.length)
+        var count = 0
+        for (ch in run.value) {
+            if (ch !in MARKER_CHARS) continue
+            out.append(if (count % 2 == 0) ch else ' ')
+            count++
+        }
+        out
+    }
+
+    /** "=" and its look-alikes: fullwidth, small, box-drawing double line. */
+    private const val MARKER_CHARS = "=\uFF1D\uFE66\u2550"
+    private val MARKER_RUN = Regex("(?:[$MARKER_CHARS]\\p{Cf}*){3,}")
 
     /**
      * Granola-style note enhancement: expands the user's rough in-meeting
@@ -617,7 +667,8 @@ object LlmClient {
         contextBlocks: List<Pair<String, String>>
     ): String {
         val instructions =
-            "You prepare the user for the upcoming \"" + seriesName.take(120) +
+            "You prepare the user for the upcoming \"" +
+                recordText(PlainLine.of(seriesName, 120)) +
                 "\" meeting using records of its past occurrences below. " +
                 "Structure the brief as:\n" +
                 "LAST TIME — the key outcomes of the most recent occurrence.\n" +
@@ -625,13 +676,7 @@ object LlmClient {
                 "SUGGESTED AGENDA — 3-5 concrete items to raise today.\n" +
                 "Use only the records; be specific and concise.\n"
         val perBlock = perBlockChars(contextBlocks, instructions.length + 40, 28_000, 3_000)
-        val systemPrompt = buildString {
-            append(instructions)
-            for ((label, content) in contextBlocks) {
-                append("\n=== MEETING: ").append(label).append(" ===\n")
-                append(blockText(content, perBlock)).append('\n')
-            }
-        }
+        val systemPrompt = instructions + records(contextBlocks) { blockText(it, perBlock) }
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
             .put(
@@ -658,13 +703,7 @@ object LlmClient {
                 "WORTH REVISITING — unresolved questions or follow-ups to schedule.\n" +
                 "Use only the records; be specific and skip empty sections.\n"
         val perBlock = perBlockChars(contextBlocks, instructions.length + 40, 28_000, 3_000)
-        val systemPrompt = buildString {
-            append(instructions)
-            for ((label, content) in contextBlocks) {
-                append("\n=== MEETING: ").append(label).append(" ===\n")
-                append(blockText(content, perBlock)).append('\n')
-            }
-        }
+        val systemPrompt = instructions + records(contextBlocks) { blockText(it, perBlock) }
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
             .put(
