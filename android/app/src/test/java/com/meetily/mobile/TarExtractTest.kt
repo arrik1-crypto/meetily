@@ -339,6 +339,136 @@ class TarExtractTest {
         assertTrue(TarExtract.components("a..b/c")!!.contains("a..b"))
     }
 
+    /**
+     * A tar stream made as it is read, so an archive of hundreds of
+     * megabytes costs no memory: each entry is (name, type, size) and its
+     * data is zeros, as a compressed stream of nothing unpacks. [read]
+     * counts the bytes taken from it.
+     */
+    private inner class ZeroTar(entries: List<Triple<String, Char, Long>>) : InputStream() {
+        private val parts: Iterator<Pair<ByteArray?, Long>> = (
+            entries.asSequence().flatMap { (name, type, size) ->
+                sequenceOf(header(name, size, type, posix = false) to 0L, null to (size + 511) / 512 * 512)
+            } + sequenceOf(ByteArray(1024) to 0L)
+            ).iterator()
+        private var bytes: ByteArray? = null
+        private var at = 0
+        private var zeros = 0L
+        var read = 0L
+
+        override fun read(): Int {
+            val one = ByteArray(1)
+            return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xff
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            while (true) {
+                val current = bytes
+                if (current != null && at < current.size) {
+                    val n = minOf(len, current.size - at)
+                    System.arraycopy(current, at, b, off, n)
+                    at += n
+                    read += n
+                    return n
+                }
+                if (zeros > 0L) {
+                    val n = minOf(len.toLong(), zeros).toInt()
+                    java.util.Arrays.fill(b, off, off + n, 0)
+                    zeros -= n
+                    read += n
+                    return n
+                }
+                if (!parts.hasNext()) return -1
+                val (next, pad) = parts.next()
+                bytes = next
+                at = 0
+                zeros = pad
+            }
+        }
+    }
+
+    private val mb = 1024L * 1024
+
+    /** [count] entries no caller wants, each at the cap for one such entry. */
+    private fun unwanted(count: Int, type: Char = '0'): List<Triple<String, Char, Long>> =
+        List(count) { Triple(if (type == '5') "model/d$it/" else "model/junk$it.bin", type, TarExtract.MAX_OTHER_BYTES) }
+
+    @Test
+    fun entriesTogetherMayHoldUpToTheTotalCap() {
+        // Eight entries of 64 MB are the cap exactly; an empty wanted file adds nothing.
+        assertEquals(TarExtract.MAX_TOTAL_BYTES, 8 * TarExtract.MAX_OTHER_BYTES)
+        val input = ZeroTar(unwanted(8) + Triple("model/meta.json", '0', 0L))
+        assertEquals(setOf("meta.json"), TarExtract.extract(input, out, wanted))
+    }
+
+    @Test
+    fun anArchiveOfManyAllowedEntriesStopsAtTheTotalCap() {
+        // Each entry is within its own cap; there are simply a great many,
+        // as a few kilobytes of compressed zeros can hold.
+        val input = ZeroTar(unwanted(20))
+        try {
+            TarExtract.extract(input, out, wanted)
+            fail("read past ${20 * 64} MB of entries nobody wants")
+        } catch (_: TarExtract.UnsafeArchiveException) {
+        }
+        // Stopped at the ninth header, before its data: the cap bounds the reading.
+        assertTrue("read ${input.read} bytes", input.read <= TarExtract.MAX_TOTAL_BYTES + mb)
+    }
+
+    @Test
+    fun directoriesAndHeaderRecordsCountTowardsTheTotal() {
+        val dirs = ZeroTar(unwanted(20, type = '5'))
+        try {
+            TarExtract.extract(dirs, out, wanted)
+            fail("read past ${20 * 64} MB of directory entries")
+        } catch (_: TarExtract.UnsafeArchiveException) {
+        }
+        assertTrue("read ${dirs.read} bytes", dirs.read <= TarExtract.MAX_TOTAL_BYTES + mb)
+        // Global pax records, each at its own cap of 64 KB.
+        val records = ZeroTar(List(9_000) { Triple("pax", 'g', 64L * 1024) })
+        try {
+            TarExtract.extract(records, out, wanted)
+            fail("read past ${9_000 * 64 / 1024} MB of header records")
+        } catch (_: TarExtract.UnsafeArchiveException) {
+        }
+        assertTrue("read ${records.read} bytes", records.read <= TarExtract.MAX_TOTAL_BYTES + 8 * mb)
+    }
+
+    @Test
+    fun aWantedFilePastTheTotalIsNotWritten() {
+        // Wanted and unwanted bytes count together: the cap is on the archive.
+        val input = ZeroTar(unwanted(8) + Triple("model/lexicon.txt", '0', 1L))
+        try {
+            TarExtract.extract(input, out, wanted)
+            fail("unpacked more than the total cap")
+        } catch (_: TarExtract.UnsafeArchiveException) {
+        }
+        assertFalse(File(out, "lexicon.txt").exists())
+    }
+
+    @Test
+    fun anArchiveOfTooManyEntriesIsRefused() {
+        fun empties(count: Int, type: Char) = List(count) { Triple("model/e$it", type, 0L) }
+        // At the cap it is read to its end.
+        assertEquals(emptySet<String>(), TarExtract.extract(ZeroTar(empties(TarExtract.MAX_ENTRIES, '0')), out, wanted))
+        for (type in listOf('0', '5')) {
+            val input = ZeroTar(empties(TarExtract.MAX_ENTRIES * 3, type))
+            try {
+                TarExtract.extract(input, out, wanted)
+                fail("read ${TarExtract.MAX_ENTRIES * 3} entries of type $type")
+            } catch (_: TarExtract.UnsafeArchiveException) {
+            }
+            assertTrue("read ${input.read} bytes", input.read <= (TarExtract.MAX_ENTRIES + 1) * 512L)
+        }
+        // Header records for a later entry are headers too.
+        val records = ZeroTar(List(TarExtract.MAX_ENTRIES * 3) { Triple("pax", 'g', 0L) })
+        try {
+            TarExtract.extract(records, out, wanted)
+            fail("read ${TarExtract.MAX_ENTRIES * 3} header records")
+        } catch (_: TarExtract.UnsafeArchiveException) {
+        }
+    }
+
     @Test
     fun readsGnuBinarySizes() {
         val h = ByteArray(512)
