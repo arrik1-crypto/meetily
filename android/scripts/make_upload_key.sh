@@ -1,20 +1,54 @@
 #!/usr/bin/env bash
 # Generates Recap's upload signing key and prints the four values that go into
-# GitHub repository secrets.
+# GitHub secrets.
 #
 # Run this on YOUR OWN machine, never on a build runner or in a container: the
 # private key it produces is the app's identity, and anyone holding it can
-# build an APK that installs over yours as an update. Nothing here is written
-# to the repository (android/.gitignore excludes *.keystore).
+# build an APK that installs over yours as an update.
+#
+# It writes two files into the output directory (the current directory when
+# none is given), readable by you alone: recap-upload.keystore, and
+# recap-upload.keystore.base64, a one-line copy of it for the GitHub secret.
+# Both hold the private key. The password is printed on the terminal and
+# stored nowhere.
+#
+# It refuses to write inside a git checkout, where either file could be
+# committed and published by accident; the .gitignore rules for these names
+# are a second line of defence, not the first. Give it a directory outside
+# any repository.
 #
 # Needs a JDK for keytool — Android Studio bundles one, or `brew install
 # openjdk` / `apt install default-jdk`.
 #
-#   bash android/scripts/make_upload_key.sh [output-dir]
+#   bash android/scripts/make_upload_key.sh ~/recap-signing
 #
 set -euo pipefail
+# The keystore and its base64 copy are created readable by their owner only.
+umask 077
 
 OUT_DIR="${1:-$PWD}"
+if [ ! -d "$OUT_DIR" ]; then
+    echo "no such directory: $OUT_DIR" >&2
+    echo "Create it first, for example: mkdir -p ~/recap-signing" >&2
+    exit 1
+fi
+OUT_DIR="$(cd "$OUT_DIR" && pwd -P)"
+
+# Never inside a git checkout (this one or any other): look for a .git entry
+# in the directory and in every directory above it. Done without git itself,
+# so the check cannot be skipped because git is missing or refuses to answer.
+dir="$OUT_DIR"
+while :; do
+    if [ -e "$dir/.git" ]; then
+        echo "refusing to write the key inside a git checkout: $OUT_DIR" >&2
+        echo "(found $dir/.git). A keystore left in a repository can be committed" >&2
+        echo "and published by accident. Give a directory outside any repository:" >&2
+        echo "  bash $0 ~/recap-signing" >&2
+        exit 1
+    fi
+    [ "$dir" = "/" ] && break
+    dir="$(dirname "$dir")"
+done
 ALIAS="recap-upload"
 KEYSTORE="$OUT_DIR/recap-upload.keystore"
 

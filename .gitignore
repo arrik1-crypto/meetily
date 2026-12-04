@@ -77,3 +77,11 @@ experiments/
 target/
 
 frontend/src-tauri/binaries/
+
+# Android signing material: never commit (android/.gitignore repeats these)
+keystore.properties
+*.keystore
+*.jks
+*.keystore.base64
+*.p12
+*.pfx

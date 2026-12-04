@@ -11,6 +11,9 @@ captures/
 keystore.properties
 *.keystore
 *.jks
+*.keystore.base64
+*.p12
+*.pfx
 upload.keystore
 
 # Prebuilt sherpa-onnx JNI libs, fetched by scripts/fetch_sherpa_libs.sh
