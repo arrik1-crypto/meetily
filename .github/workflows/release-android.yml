@@ -1,13 +1,18 @@
 name: Release Android (signed AAB)
 
-# Builds a Play-ready, signed App Bundle (and APK) from the upload keystore.
-# Requires these repository secrets:
+# Builds a Play-ready App Bundle (and APKs) and signs them with the upload
+# key, in two jobs. The build job runs Gradle and the fetched engine sources
+# and is given no secret; what it uploads carries a throwaway debug key and
+# must never go to Play. The sign job (sign-android.yml, shared with
+# build-android.yml) runs no build and is the only one given these secrets,
+# from the repository or from the android-signing environment:
 #   ANDROID_KEYSTORE_BASE64   - base64 of the .jks/.keystore upload key
 #   ANDROID_KEYSTORE_PASSWORD - keystore password
 #   ANDROID_KEY_ALIAS         - key alias
 #   ANDROID_KEY_PASSWORD      - key password
-# When the keystore secret is absent the job fails early with a hint, rather
-# than silently shipping a debug-signed bundle.
+# When the keystore secret is absent the sign job fails with a hint, so the
+# run never ends with a debug-signed bundle under the release artifact's name.
+# It also fails unless it signed exactly one bundle.
 #
 # Started by pushing a tag named android-v<versionName> (for example
 # android-v3.21.0) on the commit to release, from any branch: a tag push runs
@@ -24,12 +29,12 @@ permissions:
   contents: read
 
 jobs:
-  release:
-    name: Signed AAB
+  build:
+    name: Build AAB and APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The build runs fetched third-party CMake; leave it no token.
           persist-credentials: false
@@ -46,24 +51,22 @@ jobs:
             echo "::warning::tag ${GITHUB_REF_NAME} does not match versionName ${version} (expected android-v${version})"
           fi
 
-      - name: Verify signing secret is present
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          if [ -z "$KEYSTORE_B64" ]; then
-            echo "::error::ANDROID_KEYSTORE_BASE64 secret is not set. Add your"
-            echo "::error::upload keystore + passwords as repository secrets first."
-            exit 1
-          fi
+      # llama.cpp and whisper.cpp are fetched by CMake at configure time, by
+      # commit id, and CMake holds each archive against the SHA-256 recorded
+      # in app/src/main/cpp/CMakeLists.txt before it unpacks it. A bundle for
+      # Play is built only when both digests are recorded; build-android.yml
+      # prints them.
+      - name: Check engine source digests are recorded
+        run: bash android/scripts/check_engine_sources.sh --recorded
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
       - name: Fetch sherpa-onnx native libs
         run: bash android/scripts/fetch_sherpa_libs.sh
@@ -82,7 +85,7 @@ jobs:
       # and point FetchContent at it. FETCHCONTENT_SOURCE_DIR skips ggml's URL_HASH,
       # so the MD5 (ggml's pin) is checked here.
       - name: Cache KleidiAI source
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/kleidiai
           key: kleidiai-v1.32.0-05f1953428ffe8e8c7f585dc6d508887
@@ -98,20 +101,16 @@ jobs:
         working-directory: android
         run: ./gradlew --no-daemon testReleaseUnitTest
 
-      # Decoded only now, for the one step that signs, and removed straight
-      # after it, so the key is on disk for as little of the job as possible.
-      - name: Decode keystore
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: echo "$KEYSTORE_B64" | base64 -d > android/upload.keystore
-
-      - name: Build signed AAB and APK
+      # No keystore here: this job runs fetched code. The Gradle config signs
+      # with a throwaway debug key instead (app/build.gradle.kts), and the
+      # sign job below replaces that with the upload key's signature.
+      #
+      # The commented `env` line is the same fallback as in build-android.yml:
+      # uncomment it if the configure step cannot check GitHub's certificate
+      # because the runner's CMake found no certificate store.
+      - name: Build AAB and APK
         working-directory: android
-        env:
-          MEETILY_KEYSTORE_FILE: upload.keystore
-          MEETILY_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          MEETILY_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          MEETILY_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        # env: { MEETILY_TLS_CAINFO: /etc/ssl/certs/ca-certificates.crt }
         # Two invocations: the Play bundle ships its native libraries
         # uncompressed (Play compresses downloads itself, and the device then
         # loads them in place rather than keeping an extracted second copy),
@@ -121,9 +120,12 @@ jobs:
           ./gradlew --no-daemon -PuncompressedNativeLibs bundleRelease
           ./gradlew --no-daemon assembleRelease
 
-      - name: Remove keystore
-        if: always()
-        run: rm -f android/upload.keystore
+      # CMake before 3.31 fetches without checking certificates unless told
+      # to (CMakeLists.txt tells it), and the pinned 3.22.1 can only be
+      # observed in a real build: read back the download scripts it wrote for
+      # the two engine archives.
+      - name: Check how the engine sources were fetched
+        run: bash android/scripts/check_engine_sources.sh --fetched
 
       # Same check as build-android.yml, on the Play bundle too: the JNI
       # library (one per CPU level) must export its Java_ entry points and
@@ -159,17 +161,40 @@ jobs:
           python3 android/scripts/check_baseline_profile.py --self-test
           python3 android/scripts/check_baseline_profile.py android/app/build/outputs/apk/release/*.apk
 
-      # The symbols go along too: the bundle carries them for Play, but the
-      # sideload APK does not, and with only Java_ entry points exported a
-      # native crash in an exit report from that APK is pc + BuildId per
-      # frame (see build-android.yml).
-      - name: Upload signed bundle + APK
-        uses: actions/upload-artifact@v4
+      # Input for the sign job, which uploads all of it again, signed, as
+      # meetily-android-release. This copy carries the debug key and is kept
+      # only briefly. The symbols go along too: the bundle carries them for
+      # Play, but the sideload APK does not, and with only Java_ entry points
+      # exported a native crash in an exit report from that APK is pc +
+      # BuildId per frame (see build-android.yml).
+      - name: Upload bundle + APK for signing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: meetily-android-release
+          name: meetily-android-release-debug-signed
           path: |
             android/app/build/outputs/bundle/release/*.aab
             android/app/build/outputs/apk/release/*.apk
             android/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 3
+
+  # The only job given the upload keystore: no Gradle, no fetched code, no
+  # checkout (see sign-android.yml). jarsigner for the bundle, apksigner for
+  # the APKs, each checked against the upload certificate; it fails without
+  # the keystore, and unless there is exactly one bundle. It uploads
+  # meetily-android-release, laid out as before: bundle/release/app-release.aab
+  # (the file for Play), apk/release/*.apk and the native debug symbols.
+  sign:
+    name: Sign AAB and APK
+    needs: build
+    uses: ./.github/workflows/sign-android.yml
+    with:
+      artifact: meetily-android-release-debug-signed
+      signed_artifact: meetily-android-release
+      require_keystore: true
+      expect_bundle: true
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}

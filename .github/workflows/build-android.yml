@@ -9,25 +9,34 @@ on:
     paths:
       - "android/**"
       - ".github/workflows/build-android.yml"
+      - ".github/workflows/sign-android.yml"
 
 # Read-only by default. The build job runs code fetched from outside this
 # repository (llama.cpp, whisper.cpp and KleidiAI's CMake at configure time),
-# so it gets no write token, and checkout leaves no credentials in
-# .git/config. Only the publish job below can push or create a release, and
-# it runs nothing but git and gh on the APK the build uploaded.
+# so it gets no write token and no secret, and checkout leaves no credentials
+# in .git/config. The upload keystore goes only to the sign job
+# (sign-android.yml), which builds nothing. Only the publish job below can
+# push or create a release, and it runs nothing but git and gh, on the APK
+# the sign job signed, verified and reported the SHA-256 of.
 permissions:
   contents: read
+
+# One run per branch at a time, in the order they were started. A newer push
+# waits for the run before it and replaces any run already waiting, so an
+# older build cannot publish after a newer one.
+concurrency:
+  group: build-android-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
     name: Build APK
     runs-on: ubuntu-latest
     outputs:
-      have_keystore: ${{ steps.keystore.outputs.have_keystore }}
       version: ${{ steps.version.outputs.version }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -42,13 +51,13 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
       - name: Fetch sherpa-onnx native libs
         run: bash android/scripts/fetch_sherpa_libs.sh
@@ -67,7 +76,7 @@ jobs:
       # and point FetchContent at it. FETCHCONTENT_SOURCE_DIR skips ggml's URL_HASH,
       # so the MD5 (ggml's pin) is checked here.
       - name: Cache KleidiAI source
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/kleidiai
           key: kleidiai-v1.32.0-05f1953428ffe8e8c7f585dc6d508887
@@ -79,43 +88,39 @@ jobs:
           rm -rf "$d/kleidiai-v1.32.0" && tar -xzf "$f" -C "$d"
           echo "ORG_GRADLE_PROJECT_kleidiaiSourceDir=$d/kleidiai-v1.32.0" >> "$GITHUB_ENV"
 
+      # llama.cpp and whisper.cpp are fetched by CMake at configure time, by
+      # commit id (app/src/main/cpp/CMakeLists.txt). This prints the SHA-256
+      # of both archives, and fails when one recorded there no longer matches.
+      - name: Check engine source archives
+        run: bash android/scripts/check_engine_sources.sh
+
       - name: Run unit tests
         working-directory: android
         run: ./gradlew --no-daemon testReleaseUnitTest
 
-      # Without a keystore, AGP signs with a debug key that it GENERATES FRESH
-      # on every ephemeral runner — so each build carries a different
-      # certificate and Android refuses to install it over the previous one
-      # ("App not installed"). Decoding the stored keystore makes every build
-      # share one identity, so sideloaded updates install in place.
-      - name: Decode signing keystore
-        id: keystore
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > android/upload.keystore
-            echo "have_keystore=true" >> "$GITHUB_OUTPUT"
-            echo "Signed with the stored keystore: updates install in place."
-          else
-            echo "have_keystore=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set, so this APK is signed with a throwaway debug key generated on this runner. It CANNOT be installed over an existing build (generic install error); the app must be uninstalled first, which erases its data. Add the ANDROID_KEYSTORE_* secrets to fix this permanently."
-          fi
-
+      # No keystore here: this job runs fetched code. Without one the Gradle
+      # config signs the release APKs with a debug key (app/build.gradle.kts)
+      # that AGP generates fresh on this runner. The sign job replaces that
+      # signature with the upload key's, so every published build shares one
+      # identity and sideloaded updates install in place.
+      #
+      # The commented `env` line is a fallback, off by default. CMake now
+      # checks GitHub's certificate when it fetches the engines. If this step
+      # fails there ("SSL certificate problem", "error setting certificate
+      # verify locations"), the runner's CMake found no certificate store:
+      # uncomment the line to name the image's CA bundle (CMakeLists.txt
+      # reads the variable; checking stays on).
       - name: Build release APK
         working-directory: android
-        env:
-          # Ignored by the gradle config when the file is absent, in which case
-          # it falls back to the debug key (see app/build.gradle.kts).
-          MEETILY_KEYSTORE_FILE: upload.keystore
-          MEETILY_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          MEETILY_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          MEETILY_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        # env: { MEETILY_TLS_CAINFO: /etc/ssl/certs/ca-certificates.crt }
         run: ./gradlew --no-daemon assembleRelease
 
-      - name: Remove keystore
-        if: always()
-        run: rm -f android/upload.keystore
+      # CMake before 3.31 fetches without checking certificates unless told
+      # to (CMakeLists.txt tells it), and the pinned 3.22.1 can only be
+      # observed in a real build: read back the download scripts it wrote for
+      # the two engine archives.
+      - name: Check how the engine sources were fetched
+        run: bash android/scripts/check_engine_sources.sh --fetched
 
       # The JNI library (libmeetily_native, one per CPU level) exports only
       # its Java_ entry points (android/app/src/main/cpp/jni_exports.map). A
@@ -150,13 +155,15 @@ jobs:
           python3 android/scripts/check_baseline_profile.py --self-test
           python3 android/scripts/check_baseline_profile.py android/app/build/outputs/apk/release/*.apk
 
+      # Input for the sign job, which uploads the APKs again as
+      # meetily-android-apk. Kept only briefly: nothing else needs it.
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: meetily-android-apk
+          name: meetily-android-apk-debug-signed
           path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 3
 
       # The symbol tables of this build's native libraries (ndk.debugSymbolLevel
       # in app/build.gradle.kts), libmeetily_native.so and
@@ -167,31 +174,93 @@ jobs:
       # which only these symbols resolve. The APK carries none of them, so
       # keep them here.
       - name: Upload native debug symbols
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: meetily-android-native-symbols
           path: android/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
           if-no-files-found: warn
           retention-days: 90
 
+  # Signing, in its own job and its own file: the only job that is given the
+  # upload keystore. It runs no Gradle, no fetched code and no checkout, only
+  # apksigner and its checks on the artifact above (see sign-android.yml).
+  # Without the keystore secret the APKs pass through unchanged and stay a
+  # run artifact (installable on a phone that does not have the app yet): the
+  # publish job refuses them.
+  sign:
+    name: Sign APK
+    needs: build
+    uses: ./.github/workflows/sign-android.yml
+    with:
+      artifact: meetily-android-apk-debug-signed
+      signed_artifact: meetily-android-apk
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
   # Publishing, in its own job: the only one with a write token. It builds
-  # nothing and runs no fetched code, only git and gh on the APK artifact.
+  # nothing and runs no fetched code and no file of this repository, only git
+  # and gh on the APK the sign job uploaded.
   publish:
     name: Publish APK
-    needs: build
+    needs: [build, sign]
     if: github.ref == 'refs/heads/claude/meeting-summarizer-android-apk-41ewdo'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Download APK artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: meetily-android-apk
           path: built-apk
+
+      # Before anything is pushed or uploaded. Only an APK the sign job
+      # signed with the upload key is published: the job must say it signed,
+      # and the downloaded file must be, byte for byte, one it then verified
+      # with apksigner against the upload certificate (it reports the SHA-256
+      # of each). A build without the keystore secrets stays a run artifact:
+      # a debug-signed APK cannot be installed over an earlier build, so it
+      # must not replace the published one.
+      #
+      # The steps below take the APK from the copy this step makes outside
+      # the checkout, where no git command of this job can replace it.
+      - name: Check the APK against the sign job
+        env:
+          SIGNED: ${{ needs.sign.outputs.signed }}
+          SIGNED_APK_SHA256: ${{ needs.sign.outputs.signed_apk_sha256 }}
+          CERTIFICATE: ${{ needs.sign.outputs.certificate }}
+        run: |
+          set -euo pipefail
+          name=app-arm64-v8a-release.apk
+          built="built-apk/$name"
+          if [ ! -f "$built" ]; then
+            echo "::error::$built is not in the sign job's artifact"
+            exit 1
+          fi
+          if [ "$SIGNED" != "true" ]; then
+            echo "::error::Not publishing: the sign job did not sign this build with the upload key. Check the four signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD), in the repository or in the android-signing environment."
+            exit 1
+          fi
+          want=$(awk -v name="$name" '$2 == name {print $1}' <<< "$SIGNED_APK_SHA256")
+          got=$(sha256sum "$built" | cut -d' ' -f1)
+          echo "SHA-256 of the downloaded APK:  $got"
+          echo "SHA-256 the sign job verified: ${want:-none reported}"
+          if [[ ! "$want" =~ ^[0-9a-f]{64}$ ]] || [ "$got" != "$want" ]; then
+            echo "::error::Not publishing: $built is not the APK the sign job signed and verified."
+            exit 1
+          fi
+          if [[ ! "$CERTIFICATE" =~ ^([0-9A-F]{2}:){31}[0-9A-F]{2}$ ]]; then
+            echo "::error::Not publishing: the sign job reported no signing certificate."
+            exit 1
+          fi
+          cp "$built" "$RUNNER_TEMP/meetily-android.apk"
+          echo "Signed with the upload key (certificate SHA-256 $CERTIFICATE)."
 
       # Also commit the APK to android/dist/ on the development branch so it
       # can be fetched over git (some environments cannot reach the artifact
@@ -200,8 +269,11 @@ jobs:
         run: |
           # ABI splits: publish the arm64 (real phone) APK to the branch;
           # the x86_64 emulator APK stays available as a workflow artifact.
-          built=built-apk/app-arm64-v8a-release.apk
-          [ -f "$built" ] || { echo "::error::$built is not in the build's artifact"; exit 1; }
+          # Taken from the checked copy: the reset below rewrites the
+          # checkout, the downloaded artifact included if the branch ever
+          # tracked a file of that name.
+          built="$RUNNER_TEMP/meetily-android.apk"
+          [ -f "$built" ] || { echo "::error::$built is missing: no APK was checked against the sign job"; exit 1; }
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
@@ -251,40 +323,101 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # The built commit's version (the build job), not the branch tip's.
           VERSION: ${{ needs.build.outputs.version }}
-          HAVE_KEYSTORE: ${{ needs.build.outputs.have_keystore }}
+          CERTIFICATE: ${{ needs.sign.outputs.certificate }}
         run: |
+          set -euo pipefail
           version="$VERSION"
-          if [ -z "$version" ]; then
-            echo "::error::the build job reported no versionName"
-            exit 1
-          fi
-          size=$(stat -c%s android/dist/meetily-android.apk)
+          # It names the tag and goes into an API path: plain characters only.
+          case "$version" in
+            "" | *[!0-9A-Za-z.+_-]*)
+              printf '::error::the build job reported no usable versionName: %q\n' "$version"
+              exit 1
+              ;;
+          esac
+          # The copy that was checked against the sign job. Its file name is
+          # the name the release asset gets.
+          apk="$RUNNER_TEMP/meetily-android.apk"
+          size=$(stat -c%s "$apk")
+          sha256=$(sha256sum "$apk" | cut -d' ' -f1)
           tag="v${version}"
-          echo "tag=$tag  size=$size bytes"
-          if [ "$HAVE_KEYSTORE" = "true" ]; then
-            signing="signed with the upload key"
-          else
-            signing="signed with a throwaway debug key (no keystore secret), so it cannot be installed over an earlier build"
-          fi
-          notes="arm64-v8a APK, $((size / 1048576)) MB, ${signing}.
-          Built from ${GITHUB_SHA}."
+          echo "tag=$tag  size=$size bytes  sha256=$sha256"
+          notes="arm64-v8a APK, $((size / 1048576)) MB, signed with the upload key.
+          Built from ${GITHUB_SHA}.
+          SHA-256: ${sha256}
+          Signing certificate SHA-256: ${CERTIFICATE}"
 
-          # Re-running a build for the same version replaces the asset rather
-          # than failing, so a rebuild after a fix does not need a new tag.
-          # gh also finds a draft release by its tag. A create that GitHub
-          # failed half-way (asset upload refused, then the draft's clean-up
-          # refused) leaves a draft with no APK behind, and an upload alone
-          # would leave it unpublished, so publish it once the APK is on it.
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" \
-              android/dist/meetily-android.apk --clobber
-            if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = "true" ]; then
-              gh release edit "$tag" --draft=false --notes "$notes"
-            fi
-          else
+          create() {
             gh release create "$tag" \
-              android/dist/meetily-android.apk \
+              "$apk" \
               --title "Recap $version" \
               --notes "$notes" \
-              --prerelease
+              --prerelease \
+              --target "$1"
+          }
+
+          # What this tag has now: a published release, a draft, or nothing.
+          # gh finds a draft by its tag too, but it exits the same way for
+          # "no such release" and for a lookup that failed (a rate limit, a
+          # server error), so a failure is settled by the HTTP status of the
+          # release API: only a 404 there means there is none. Anything else
+          # stops the job with the release page untouched, because a failed
+          # lookup must never be read as "no release yet".
+          lookup="$RUNNER_TEMP/release-lookup.txt"
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2> "$lookup"); then
+            case "$draft" in
+              false) state=published ;;
+              true) state=draft ;;
+              *) state=unknown ;;
+            esac
+          else
+            status=$(gh api --include "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" 2>> "$lookup" |
+              awk 'NR == 1 {print $2}') || true
+            if [ "$status" = "404" ]; then state=none; else state=unknown; fi
           fi
+          if [ "$state" = "unknown" ]; then
+            echo "::error::Could not find out whether release $tag exists. The release page was not changed; run this job again."
+            sed 's/^/  | /' "$lookup" || true
+            exit 1
+          fi
+          echo "release $tag: $state"
+
+          case "$state" in
+            # Re-running a build for the same version replaces the asset
+            # rather than failing, so a rebuild after a fix does not need a
+            # new tag. The notes are rewritten with every upload, so they
+            # always describe the APK that is on the release now: its commit,
+            # SHA-256 and signing certificate.
+            published)
+              gh release upload "$tag" "$apk" --clobber
+              gh release edit "$tag" --notes "$notes"
+              ;;
+            # A create that GitHub failed half-way (asset upload refused, then
+            # the draft's clean-up refused) leaves a draft with no APK behind.
+            # Put the APK on it and publish it.
+            draft)
+              gh release upload "$tag" "$apk" --clobber
+              gh release edit "$tag" --draft=false --notes "$notes"
+              ;;
+            # The first build of a version creates the release, with its tag
+            # on the commit the APK was built from. (Left to itself gh puts
+            # the tag on the tip of the default branch, which is the desktop
+            # app.)
+            none)
+              if ! create "$GITHUB_SHA"; then
+                # GitHub refuses a tag on a commit that changes a workflow
+                # file unless a branch or tag already points at that commit:
+                # this job's token cannot have the workflows permission. A
+                # branch is a target that rule does not cover, so try once
+                # more there.
+                echo "::warning::Could not create release $tag on the built commit ${GITHUB_SHA}. Creating it on the tip of ${GITHUB_REF_NAME} instead: the tag is on the branch tip, and the release notes name the built commit."
+                # The failed attempt may have left its draft. Remove it only
+                # when gh reads it back as a draft: a published release is
+                # never deleted here, whatever went wrong above.
+                if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null || true)" = "true" ]; then
+                  gh release delete "$tag" --yes
+                fi
+                # If this fails too, the job fails.
+                create "$GITHUB_REF_NAME"
+              fi
+              ;;
+          esac

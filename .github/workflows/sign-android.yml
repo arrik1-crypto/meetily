@@ -1,0 +1,338 @@
+name: Sign Android outputs
+
+# Called by build-android.yml and release-android.yml; it has no trigger of
+# its own. Its one job is the only job in the Android workflows that is given
+# the upload keystore and its passwords.
+#
+# The job checks out nothing and builds nothing. It downloads what the calling
+# workflow's build job produced (release outputs carrying the throwaway debug
+# key that a build without a keystore gets), signs them with apksigner (APKs)
+# and jarsigner (App Bundles) from the tools already on the runner, checks the
+# result against the public upload certificate, and uploads it. So no Gradle,
+# no plugin, no fetched source and no file of this repository other than this
+# one runs beside the key. The two artifact actions, pinned by commit, are the
+# only outside code in the job, and the keystore file is on disk only between
+# `run` steps: neither action runs while it exists.
+#
+# What it reports to the caller is what a publishing job may rely on:
+# `signed`, the SHA-256 of every APK it signed and then verified with
+# apksigner, and the certificate they were verified against. The expected
+# certificate is written here and nowhere else in the workflows.
+#
+# `environment: android-signing`: GitHub creates the environment the first
+# time the job runs, with no rules. The four secrets can live in it instead of
+# at repository level (the callers pass them by name, which works for both),
+# and it can then carry a required reviewer or a branch and tag rule. See
+# android/PLAY_RELEASE.md section 1.
+
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        description: Artifact with the build job's outputs (debug-signed)
+        required: true
+        type: string
+      signed_artifact:
+        description: Name of the artifact this job uploads
+        required: true
+        type: string
+      require_keystore:
+        description: Fail when the keystore secret is absent, instead of passing the outputs through unchanged
+        required: false
+        type: boolean
+        default: false
+      expect_bundle:
+        description: Fail unless the artifact holds exactly one App Bundle and this job signed it
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEY_PASSWORD:
+        required: false
+    outputs:
+      signed:
+        description: "'true': signed with the upload key. 'false': no keystore secret, outputs passed through unchanged (still debug-signed)."
+        value: ${{ jobs.sign.outputs.signed }}
+      signed_apk_sha256:
+        description: "One line per APK this job signed and verified against the upload certificate: its SHA-256, two spaces, its path in the uploaded artifact. Empty unless signed is 'true'."
+        value: ${{ jobs.sign.outputs.signed_apk_sha256 }}
+      certificate:
+        description: "SHA-256 of the certificate those APKs were verified against. Empty unless signed is 'true'."
+        value: ${{ jobs.sign.outputs.certificate }}
+
+permissions: {}
+
+env:
+  # Recap's upload certificate (SHA-256), the public half: the value recorded
+  # in android/PLAY_RELEASE.md section 1. If the key is ever replaced, change
+  # both.
+  UPLOAD_CERT_SHA256: "83:97:D1:AF:6A:14:CE:D8:6D:2B:19:2D:C4:14:65:92:21:D4:69:AE:30:B1:F8:DC:23:6C:B2:9D:0C:9B:F0:34"
+  # Android SDK Build-Tools from the runner image (the version AGP 8.10
+  # builds with). Nothing is downloaded: a runner without it fails the job.
+  BUILD_TOOLS: "35.0.0"
+
+jobs:
+  sign:
+    name: Sign
+    runs-on: ubuntu-latest
+    environment: android-signing
+    permissions: {}
+    outputs:
+      signed: ${{ steps.keystore.outputs.signed }}
+      signed_apk_sha256: ${{ steps.apks.outputs.sha256 }}
+      certificate: ${{ steps.apks.outputs.certificate }}
+    steps:
+      - name: Download the build's outputs
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ inputs.artifact }}
+          path: work
+
+      - name: List what was built
+        run: |
+          set -euo pipefail
+          find work -type f -print0 | sort -z | xargs -0 -r sha256sum
+
+      # Under $RUNNER_TEMP, outside the workspace, readable by this user only.
+      - name: Decode keystore
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          REQUIRE_KEYSTORE: ${{ inputs.require_keystore }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [ -z "$KEYSTORE_B64" ]; then
+            if [ "$REQUIRE_KEYSTORE" = "true" ]; then
+              echo "::error::ANDROID_KEYSTORE_BASE64 secret is not set. Add your upload keystore and passwords as secrets first (android/PLAY_RELEASE.md section 1)."
+              exit 1
+            fi
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set, so these APKs keep the throwaway debug key generated on the build runner. They stay a run artifact and are not published: such an APK CANNOT be installed over an existing build (generic install error); the app must be uninstalled first, which erases its data. Add the ANDROID_KEYSTORE_* secrets to fix this permanently."
+            exit 0
+          fi
+          for name in KS_PASS KEY_ALIAS KEY_PASS; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The keystore secret is set but another signing secret is empty (${name}). All four are needed: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD."
+              exit 1
+            fi
+          done
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.keystore"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "Keystore present: signing with the upload key, so updates install in place."
+
+      # APK Signature Scheme v2 and nothing else, which is what the Android
+      # Gradle plugin produced for these APKs when it held the key (minSdk 26
+      # needs no v1 JAR signature; v3 and v4 were never on). apksigner
+      # replaces the debug key's signature; the certificate, and so the
+      # identity Android checks on update, is the upload key's as before.
+      #
+      # `zipalign -c 4` is the whole alignment check only because these APKs
+      # keep their native libraries compressed (useLegacyPackaging in
+      # app/build.gradle.kts; only the bundle is built uncompressed). If the
+      # APKs are ever built with uncompressed libraries, check with
+      # `zipalign -c -P 16 4` instead.
+      #
+      # What the tools print is shown behind a "|", so that no text taken from
+      # a file the build job made can start a line of this job's log.
+      - name: Sign APKs
+        id: apks
+        if: steps.keystore.outputs.signed == 'true'
+        env:
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+          for tool in apksigner zipalign; do
+            if [ ! -x "$bt/$tool" ]; then
+              echo "::error::$tool is not in Android Build-Tools $BUILD_TOOLS on this runner. Installed versions:"
+              ls "$ANDROID_HOME/build-tools" || true
+              exit 1
+            fi
+          done
+          export JAVA_HOME="${JAVA_HOME_17_X64:-${JAVA_HOME:-}}"
+          want=$(printf '%s' "$UPLOAD_CERT_SHA256" | tr -d ':' | tr 'A-F' 'a-f')
+          mapfile -d '' -t apks < <(find work -type f -name '*.apk' -print0 | sort -z)
+          if [ "${#apks[@]}" -eq 0 ]; then
+            echo "::error::no APK in the build's artifact"
+            exit 1
+          fi
+          sums=()
+          for apk in "${apks[@]}"; do
+            # The path goes into this job's output: plain characters only.
+            case "$apk" in
+              *[!A-Za-z0-9._/-]*)
+                printf '::error::unexpected APK file name in the build artifact: %q\n' "$apk"
+                exit 1
+                ;;
+            esac
+            echo "== $apk"
+            "$bt/apksigner" sign \
+              --ks "$RUNNER_TEMP/upload.keystore" --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass env:KS_PASS --key-pass env:KEY_PASS \
+              --v1-signing-enabled false --v2-signing-enabled true \
+              --v3-signing-enabled false --v4-signing-enabled false \
+              --out "$apk.signed" "$apk" 2>&1 | sed 's/^/  | /' || {
+              echo "::error::apksigner could not sign $apk"
+              exit 1
+            }
+            mv "$apk.signed" "$apk"
+            if ! "$bt/zipalign" -c 4 "$apk"; then
+              echo "::error::$apk is not 4-byte aligned after signing"
+              exit 1
+            fi
+            verified=true
+            out=$("$bt/apksigner" verify --verbose --print-certs "$apk" 2>&1) || verified=false
+            printf '%s\n' "$out" | sed 's/^/  | /'
+            got=$(printf '%s\n' "$out" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+            if [ "$verified" != "true" ] ||
+              ! grep -qx 'Verified using v2 scheme (APK Signature Scheme v2): true' <<< "$out" ||
+              grep -Eq '^Verified using v(1|3|3\.1|4) scheme .*: true$' <<< "$out" ||
+              ! grep -qx 'Number of signers: 1' <<< "$out" ||
+              [ "$got" != "$want" ]; then
+              echo "::error::$apk: expected a v2-only signature by one signer with the upload certificate ($UPLOAD_CERT_SHA256)"
+              exit 1
+            fi
+            echo "$apk: v2 signature, one signer, upload certificate, aligned"
+            sums+=("$(sha256sum "$apk" | cut -d' ' -f1)  ${apk#work/}")
+          done
+          # Reported only now, after every APK was signed and verified.
+          {
+            echo "sha256<<SHA256_LIST_END"
+            printf '%s\n' "${sums[@]}"
+            echo "SHA256_LIST_END"
+            echo "certificate=$UPLOAD_CERT_SHA256"
+          } >> "$GITHUB_OUTPUT"
+
+      # App Bundles (the release workflow only). Play wants the bundle signed
+      # by the upload key alone, as a JAR signature. The bundle arrives with
+      # the debug key's JAR signature, so that is removed first.
+      #
+      # The self-test runs on every run, with a throwaway key and a made-up
+      # bundle that already carries another key's signature. Only the release
+      # workflow builds a real bundle, and it runs only for a release tag;
+      # without the self-test these commands would first run on release day.
+      - name: Sign App Bundles
+        env:
+          SIGNED: ${{ steps.keystore.outputs.signed }}
+          EXPECT_BUNDLE: ${{ inputs.expect_bundle }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          jdk="${JAVA_HOME_17_X64:-${JAVA_HOME:-}}"
+          for tool in jarsigner keytool; do
+            if [ ! -x "$jdk/bin/$tool" ]; then
+              echo "::error::$tool is not in the runner's JDK ($jdk)"
+              exit 1
+            fi
+          done
+
+          # sign_aab FILE KEYSTORE ALIAS CERTIFICATE, passwords in KS_PASS and
+          # KEY_PASS. Leaves FILE signed by that key alone, or fails.
+          sign_aab() {
+            local f="$1" ks="$2" alias="$3" want="$4" old out n got
+            old=$(unzip -Z1 "$f" | grep -E '^META-INF/([^/]+\.(SF|RSA|DSA|EC)|MANIFEST\.MF)$' || true)
+            if [ -n "$old" ]; then
+              printf '%s\n' "$old" | xargs -d '\n' zip -q -d "$f" || return 1
+            fi
+            # jarsigner reports its errors (a wrong password, an unknown
+            # alias) on standard output: show it. The passwords are read from
+            # the environment and are not part of it.
+            "$jdk/bin/jarsigner" -keystore "$ks" -storepass:env KS_PASS -keypass:env KEY_PASS \
+              -sigalg SHA256withRSA -digestalg SHA-256 "$f" "$alias" 2>&1 | sed 's/^/  | /' || {
+              echo "::error::jarsigner could not sign $f"
+              return 1
+            }
+            # jarsigner -verify exits 0 for an unsigned file too: read its verdict.
+            out=$("$jdk/bin/jarsigner" -verify "$f" 2>&1) || true
+            if ! grep -q '^jar verified\.' <<< "$out"; then
+              echo "::error::jarsigner could not verify $f"
+              printf '%s\n' "$out" | sed 's/^/  | /'
+              return 1
+            fi
+            out=$("$jdk/bin/keytool" -printcert -jarfile "$f" 2>&1) || true
+            n=$(printf '%s\n' "$out" | grep -c '^Signer #' || true)
+            got=$(printf '%s\n' "$out" | awk '/SHA256:/ {print $2}' | tr '\n' ' ' | sed 's/ $//')
+            if [ "$n" != 1 ] || [ "$got" != "$want" ]; then
+              echo "::error::$f: expected one signer with certificate $want, found $n: $got"
+              return 1
+            fi
+            echo "$f: one signer, certificate SHA-256 $got"
+          }
+
+          st="$RUNNER_TEMP/sign-selftest"
+          rm -rf "$st"
+          mkdir -p "$st/content/base"
+          (
+            umask 077
+            export KS_PASS=selftest-password KEY_PASS=selftest-password
+            echo data > "$st/content/base/file.txt"
+            echo more > "$st/content/BundleConfig.pb"
+            (cd "$st/content" && zip -q -r ../selftest.aab .)
+            for a in other upload; do
+              "$jdk/bin/keytool" -genkeypair -keystore "$st/$a.p12" -storetype PKCS12 \
+                -alias "$a" -keyalg RSA -keysize 2048 -validity 2 -dname "CN=self-test $a" \
+                -storepass:env KS_PASS -keypass:env KEY_PASS > /dev/null 2>&1
+            done
+            "$jdk/bin/jarsigner" -keystore "$st/other.p12" -storepass:env KS_PASS \
+              -sigalg SHA256withRSA -digestalg SHA-256 "$st/selftest.aab" other > /dev/null
+            cert=$("$jdk/bin/keytool" -list -v -keystore "$st/upload.p12" -storepass:env KS_PASS \
+              -alias upload | awk '/SHA256:/ {print $2; exit}')
+            sign_aab "$st/selftest.aab" "$st/upload.p12" upload "$cert"
+            if sign_aab "$st/selftest.aab" "$st/upload.p12" upload "00:00" > /dev/null 2>&1; then
+              echo "::error::self-test: a bundle with the wrong certificate was accepted"
+              exit 1
+            fi
+          )
+          rm -rf "$st"
+          echo "self-test passed"
+
+          mapfile -d '' -t aabs < <(find work -type f -name '*.aab' -print0 | sort -z)
+          # A release must end with one bundle, signed here: not none, and
+          # not several to choose from.
+          if [ "$EXPECT_BUNDLE" = "true" ] && { [ "$SIGNED" != "true" ] || [ "${#aabs[@]}" -ne 1 ]; }; then
+            echo "::error::expected exactly one App Bundle to sign in the build's artifact, found ${#aabs[@]} (signing with the upload key: ${SIGNED:-false})"
+            exit 1
+          fi
+          if [ "$SIGNED" = "true" ]; then
+            for aab in "${aabs[@]}"; do
+              case "$aab" in
+                *[!A-Za-z0-9._/-]*)
+                  printf '::error::unexpected App Bundle file name in the build artifact: %q\n' "$aab"
+                  exit 1
+                  ;;
+              esac
+              sign_aab "$aab" "$RUNNER_TEMP/upload.keystore" "$KEY_ALIAS" "$UPLOAD_CERT_SHA256"
+            done
+            echo "${#aabs[@]} App Bundle(s) signed"
+          fi
+
+      - name: Remove keystore
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/upload.keystore" "$RUNNER_TEMP/sign-selftest"
+
+      - name: List what is uploaded
+        run: |
+          set -euo pipefail
+          find work -type f -print0 | sort -z | xargs -0 -r sha256sum
+
+      - name: Upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ inputs.signed_artifact }}
+          path: work
+          if-no-files-found: error
+          retention-days: 30
