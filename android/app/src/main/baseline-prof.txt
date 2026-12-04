@@ -294,7 +294,7 @@ HSPLcom/meetily/mobile/reminders/Reminders;->cancelRefresh(Landroid/content/Cont
 HSPLcom/meetily/mobile/reminders/Reminders;->nudgeIntent(Landroid/content/Context;IJJ)Landroid/app/PendingIntent;
 HSPLcom/meetily/mobile/reminders/Reminders;->refreshIntent(Landroid/content/Context;)Landroid/app/PendingIntent;
 HSPLcom/meetily/mobile/reminders/Reminders;->rescheduleAllIfCleared(Landroid/content/Context;)V
-HSPLcom/meetily/mobile/reminders/Reminders;->scheduleAt(Landroid/content/Context;JLandroid/app/PendingIntent;)V
+HSPLcom/meetily/mobile/reminders/Reminders;->scheduleAt(Landroid/content/Context;JLkotlin/jvm/functions/Function0;)Z
 HSPLcom/meetily/mobile/reminders/Reminders;->scheduleNextCalendarNudge(Landroid/content/Context;)V
 HSPLcom/meetily/mobile/reminders/Reminders;->scheduleRefresh(Landroid/content/Context;)V
 HSPLcom/meetily/mobile/reminders/Reminders;->sentinelIntent(Landroid/content/Context;)Landroid/content/Intent;

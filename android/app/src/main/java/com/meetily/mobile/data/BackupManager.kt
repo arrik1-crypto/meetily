@@ -225,64 +225,82 @@ object BackupManager {
         val trash = MeetingTrash(context).restoreGuard()
         // Meetings on this phone too, kept as they are; see [import].
         val kept = PhoneCopies()
-        ZipInputStream(input).use { zip ->
-            var entry: ZipEntry? = zip.nextEntry
-            while (entry != null) {
-                if (!entry.isDirectory) {
-                    val name = entry.name
-                    // File(name).name strips any path components, so a crafted
-                    // entry like "../../x" cannot escape the target directory.
-                    val plain = File(name).name
-                    val onPhone = if (isMeetingEntry(name) && !replaceExisting) {
-                        phoneCopy(meetingsDir, plain)
-                    } else {
-                        null
-                    }
-                    val target = when {
-                        isMeetingEntry(name) && trash.isTrashed(plain) -> {
-                            trash.skipped(readMeeting(zip))
-                            null
-                        }
-                        onPhone != null -> {
-                            kept.kept(readNames(onPhone), readMeeting(zip))
-                            null
-                        }
-                        name.startsWith(PHOTOS) && (trash.keepsPhoto(plain) || kept.keepsPhoto(plain)) -> null
-                        name.startsWith(AUDIO) && (trash.keepsAudio(plain) || kept.keepsAudio(plain)) -> null
-                        name.startsWith(ATTACHMENTS) &&
-                            (trash.keepsAttachment(plain) || kept.keepsAttachment(plain)) -> null
-                        name.startsWith(MEETINGS) && name.endsWith(".json") ->
-                            File(meetingsDir, File(name).name)
-                        name.startsWith(PHOTOS) ->
-                            File(photosDir, File(name).name)
-                        name.startsWith(AUDIO) ->
-                            File(audioDir, File(name).name)
-                        name.startsWith(ATTACHMENTS) ->
-                            File(attachmentsDir, File(name).name)
-                        name.startsWith(VOICE_AUDIO) ->
-                            File(voiceAudioDir, File(name).name)
-                        // Staged, not written over the live file: see
-                        // VoiceProfileStore.mergeRestored.
-                        name == VOICES ->
-                            File(context.filesDir, "$VOICES.restore")
-                        else -> null
-                    }
-                    if (target != null && isUnder(target.parentFile, target)) {
-                        val isMeeting = name.startsWith(MEETINGS)
-                        if (extractSafely(zip, target, validateJson = isMeeting)) {
-                            if (isMeeting) {
-                                restored++
-                                // Deleted earlier in this session and now
-                                // restored on purpose: it may be saved again.
-                                MeetingStore.forgetDeleted(target.name.removeSuffix(".json"))
-                            }
+        // A restored meeting's reminders that are already due are not posted
+        // (Reminders.markRestored). Marked before the meeting's file lands,
+        // so a re-arm pass running beside the restore finds the mark with
+        // the meeting, and once more when the restore ends, however it
+        // ends, for the reminders that fell due while it ran.
+        val reminding = ArrayList<String>()
+        val markReminders = { meeting: Meeting ->
+            if (meeting.actionItems.any { it.remindAtMs != null }) {
+                com.meetily.mobile.reminders.Reminders.markRestored(context, listOf(meeting.id))
+                reminding.add(meeting.id)
+            }
+        }
+        try {
+            ZipInputStream(input).use { zip ->
+                var entry: ZipEntry? = zip.nextEntry
+                while (entry != null) {
+                    if (!entry.isDirectory) {
+                        val name = entry.name
+                        // File(name).name strips any path components, so a crafted
+                        // entry like "../../x" cannot escape the target directory.
+                        val plain = File(name).name
+                        val onPhone = if (isMeetingEntry(name) && !replaceExisting) {
+                            phoneCopy(meetingsDir, plain)
                         } else {
-                            skipped++
+                            null
+                        }
+                        val target = when {
+                            isMeetingEntry(name) && trash.isTrashed(plain) -> {
+                                trash.skipped(readMeeting(zip))
+                                null
+                            }
+                            onPhone != null -> {
+                                kept.kept(readNames(onPhone), readMeeting(zip))
+                                null
+                            }
+                            name.startsWith(PHOTOS) && (trash.keepsPhoto(plain) || kept.keepsPhoto(plain)) -> null
+                            name.startsWith(AUDIO) && (trash.keepsAudio(plain) || kept.keepsAudio(plain)) -> null
+                            name.startsWith(ATTACHMENTS) &&
+                                (trash.keepsAttachment(plain) || kept.keepsAttachment(plain)) -> null
+                            name.startsWith(MEETINGS) && name.endsWith(".json") ->
+                                File(meetingsDir, File(name).name)
+                            name.startsWith(PHOTOS) ->
+                                File(photosDir, File(name).name)
+                            name.startsWith(AUDIO) ->
+                                File(audioDir, File(name).name)
+                            name.startsWith(ATTACHMENTS) ->
+                                File(attachmentsDir, File(name).name)
+                            name.startsWith(VOICE_AUDIO) ->
+                                File(voiceAudioDir, File(name).name)
+                            // Staged, not written over the live file: see
+                            // VoiceProfileStore.mergeRestored.
+                            name == VOICES ->
+                                File(context.filesDir, "$VOICES.restore")
+                            else -> null
+                        }
+                        if (target != null && isUnder(target.parentFile, target)) {
+                            val isMeeting = name.startsWith(MEETINGS)
+                            if (extractSafely(zip, target, isMeeting, beforeMove = markReminders)) {
+                                if (isMeeting) {
+                                    restored++
+                                    // Deleted earlier in this session and now
+                                    // restored on purpose: it may be saved again.
+                                    MeetingStore.forgetDeleted(target.name.removeSuffix(".json"))
+                                }
+                            } else {
+                                skipped++
+                            }
                         }
                     }
+                    zip.closeEntry()
+                    entry = zip.nextEntry
                 }
-                zip.closeEntry()
-                entry = zip.nextEntry
+            }
+        } finally {
+            runCatching {
+                com.meetily.mobile.reminders.Reminders.markRestored(context, reminding)
             }
         }
         // Restore used to rename the archive's list straight over the live
@@ -366,9 +384,15 @@ object BackupManager {
      *
      * [validateJson] additionally parses the staged file before the rename,
      * so a corrupt entry inside an otherwise-readable archive cannot replace
-     * a working meeting either. Returns false when nothing was moved.
+     * a working meeting either, and hands the meeting to [beforeMove] once
+     * it is known to be restorable. Returns false when nothing was moved.
      */
-    private fun extractSafely(input: InputStream, target: File, validateJson: Boolean): Boolean {
+    private fun extractSafely(
+        input: InputStream,
+        target: File,
+        validateJson: Boolean,
+        beforeMove: (Meeting) -> Unit = {}
+    ): Boolean {
         val part = File(target.parentFile, target.name + ".part")
         try {
             part.outputStream().use { input.copyTo(it) }
@@ -377,6 +401,8 @@ object BackupManager {
                 // perfectly plausible as bytes and useless as a meeting.
                 val meeting = Meeting.fromJson(org.json.JSONObject(part.readText()))
                 if (!isRestorable(meeting, target.name)) return false
+                // If this throws, the meeting is not restored.
+                beforeMove(meeting)
             }
             // Delete-then-rename: renameTo does not replace on every Android
             // filesystem, and a failed rename must not leave the old file gone.

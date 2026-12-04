@@ -537,8 +537,9 @@ class SettingsActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.saveButton).setOnClickListener {
             persistAll()
-            // Nudge/reminder alarms depend on the just-saved settings.
-            Thread { Reminders.rescheduleAll(applicationContext) }.start()
+            // Nudge/reminder alarms depend on the just-saved settings. Best
+            // effort: nothing else catches on this thread.
+            Thread { runCatching { Reminders.rescheduleAll(applicationContext) } }.start()
             Toast.makeText(this, R.string.settings_saved, Toast.LENGTH_SHORT).show()
             if (!askLocalNetworkAfterSave()) finish()
         }
@@ -1426,9 +1427,11 @@ class SettingsActivity : AppCompatActivity() {
                 result = contentResolver.openInputStream(uri)?.use {
                     BackupManager.import(this, it, passphrase, replaceExisting)
                 } ?: throw RuntimeException(getString(R.string.platform_error_read_failed))
-                // Restored reminders have no alarm armed yet, and any already
-                // due would otherwise wait for the next cold start and then be
-                // dropped as past. Best effort: the restore itself succeeded.
+                // Restored reminders have no alarm armed yet. Those already
+                // due are not posted: the restore marked them delivered
+                // (BackupManager), so a backup cannot put up notifications
+                // of its own the moment it lands. Best effort: the restore
+                // itself succeeded.
                 try {
                     Reminders.rescheduleAll(applicationContext)
                 } catch (_: Exception) {

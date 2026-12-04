@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import com.meetily.mobile.data.ActionItem
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.CalendarHelper
 import com.meetily.mobile.data.MeetingStore
@@ -19,6 +20,11 @@ import org.json.JSONObject
  *
  * Alarms don't survive reboots, so [rescheduleAll] re-arms everything from
  * persisted state — called from app start and the boot receiver.
+ *
+ * Nothing an alarm call throws gets out of here: Android refuses an alarm
+ * with an exception, and these functions run on the main thread of the
+ * screens and on bare threads at every start. Only the nearest
+ * [MAX_ARMED] reminders hold an alarm at a time ([Cap]).
  */
 object Reminders {
 
@@ -38,6 +44,9 @@ object Reminders {
 
     /** How many upcoming events get their own armed alarm. */
     const val NUDGE_SLOTS = 8
+
+    /** How many action-item reminders hold an alarm at a time; see [Cap]. */
+    const val MAX_ARMED = 50
 
     private const val NUDGE_REQUEST_BASE = 9100
     private const val REFRESH_REQUEST = 9099
@@ -157,22 +166,469 @@ object Reminders {
     }
 
     /**
+     * Which action-item reminders hold an alarm.
+     *
+     * Android gives an app 500 alarms and answers the next one with an
+     * exception. One alarm per reminder therefore ended the process at
+     * every start once a library, or a restored backup, held that many. So
+     * only the [MAX_ARMED] nearest are armed and the rest wait: when one
+     * fires or is cancelled, and on every re-arm pass, the next nearest
+     * take the free places ([topUp]). A waiting reminder is never earlier
+     * than an armed one, so an armed one always comes due first, and one
+     * that does fall due unarmed is posted late by the next pass
+     * ([reArmDecision]). Pure — unit-tested.
+     */
+    object Cap {
+        /** The most alarms one pass looks for beyond the ones it arms; see [plan]. */
+        const val SWEEP_MAX = 1000
+
+        /** One action item's reminder as its meeting's file holds it. */
+        data class Due(
+            val meetingId: String,
+            val task: String,
+            val atMs: Long,
+            val done: Boolean = false
+        ) {
+            /** Its alarm's request code. */
+            val code: Int get() = itemCode(meetingId, task)
+        }
+
+        /**
+         * What a re-arm pass does: cancels the alarms in [cancel], then arms
+         * [arm]. [keep] is left as it is, [waiting] says a reminder still
+         * to come is left without an alarm, and [unsettled] that the pass
+         * has to be run again shortly.
+         */
+        class Plan(
+            val arm: List<Due>,
+            val cancel: Set<Int>,
+            val keep: Map<Int, Long>,
+            val waiting: Boolean,
+            val unsettled: Boolean
+        )
+
+        /** What [carryOut] left armed, and whether an alarm of the plan was not set. */
+        class Outcome(val armed: Map<Int, Long>, val failed: Boolean)
+
+        /**
+         * The [max] nearest reminders of [items] still to come at [nowMs],
+         * nearest first. Done items and past times are never among them.
+         * Reminders for the same time are taken in the order of their
+         * meeting and task, so every pass picks the same ones, and of two
+         * that share a request code only the nearer is taken: they share
+         * one alarm.
+         */
+        fun nearest(items: List<Due>, nowMs: Long, max: Int): List<Due> =
+            items.asSequence()
+                .filter { !it.done && it.atMs > nowMs }
+                .sortedWith(compareBy<Due>({ it.atMs }, { it.meetingId }, { it.task }))
+                .distinctBy { it.code }
+                .take(max.coerceAtLeast(0))
+                .toList()
+
+        /**
+         * One pass over [items], every reminder in the library: the nearest
+         * [max] are armed, and what [armed] (request code to reminder time,
+         * the alarms believed set) holds beyond them is cancelled, so the
+         * number of alarms comes back to [max] whatever it was.
+         *
+         * [settling] are the codes a screen armed moments ago. The meeting's
+         * file may not hold that change yet, so they are kept as the screen
+         * left them and count towards [max]; the pass is [Plan.unsettled]
+         * when that could have kept a nearer reminder out.
+         *
+         * With [sweep], alarms nobody recorded go too: a build before this
+         * armed one for every reminder still to come, in the order of
+         * [items], and Android holds at most 500 for an app, so the first
+         * [SWEEP_MAX] of those cover them without a huge library costing a
+         * call per item.
+         */
+        fun plan(
+            items: List<Due>,
+            armed: Map<Int, Long>,
+            settling: Set<Int>,
+            nowMs: Long,
+            max: Int,
+            sweep: Boolean
+        ): Plan {
+            val keep = armed.filterKeys { it in settling }
+            val arm = nearest(items.filter { it.code !in settling }, nowMs, max - keep.size)
+            val armCodes = arm.mapTo(HashSet()) { it.code }
+            val cancel = HashSet<Int>()
+            armed.keys.filterTo(cancel) { it !in armCodes && it !in settling }
+            if (sweep) {
+                items.asSequence().filter { !it.done && it.atMs > nowMs }
+                    .map { it.code }.distinct()
+                    .filter { it !in armCodes && it !in settling }
+                    .take(SWEEP_MAX)
+                    .toCollection(cancel)
+            }
+            val taken = arm.toSet()
+            val waiting = items.any {
+                !it.done && it.atMs > nowMs && it !in taken && it.code !in keep
+            }
+            return Plan(
+                arm = arm,
+                cancel = cancel,
+                keep = keep,
+                waiting = waiting,
+                unsettled = settling.any { it !in armed } || (waiting && keep.isNotEmpty())
+            )
+        }
+
+        /**
+         * Carries [plan] out through [cancel] and [arm]: the cancels first,
+         * so a phone already at Android's limit has room for the alarms
+         * that follow. Whatever the two throw stays here, since one refused
+         * alarm must not stop the rest, and an alarm that was not set is
+         * not recorded as armed (any older alarm under its code goes, so
+         * none fires for another time).
+         */
+        fun carryOut(plan: Plan, cancel: (Int) -> Unit, arm: (Due) -> Boolean): Outcome {
+            val quietCancel = { code: Int ->
+                try {
+                    cancel(code)
+                } catch (_: Exception) {
+                }
+            }
+            plan.cancel.forEach(quietCancel)
+            val armed = HashMap(plan.keep)
+            var failed = false
+            for (item in plan.arm) {
+                val set = try {
+                    arm(item)
+                } catch (_: Exception) {
+                    false
+                }
+                if (set) {
+                    armed[item.code] = item.atMs
+                } else {
+                    quietCancel(item.code)
+                    failed = true
+                }
+            }
+            return Outcome(armed, failed)
+        }
+
+        /**
+         * Whether a reminder set from a screen is armed there and then:
+         * fewer than [max] other reminders still to come hold an alarm.
+         * Otherwise it waits for the next pass, which knows whether it is
+         * among the nearest.
+         */
+        fun fits(armed: Map<Int, Long>, code: Int, nowMs: Long, max: Int): Boolean =
+            armed.count { it.key != code && it.value > nowMs } < max
+    }
+
+    /**
+     * The request code of an action item's alarm, and the id of its
+     * notification. Stable per (meeting, task) so re-scheduling replaces,
+     * not stacks.
+     */
+    fun itemCode(meetingId: String, task: String): Int = (meetingId + "|" + task).hashCode()
+
+    /**
      * Arms the reminder, or a step towards it when exact alarms are not
      * allowed (see [Approach]); the step's firing comes back here with the
      * same time until the time itself is armed.
+     *
+     * True when an alarm now stands for it. False when it waits for a
+     * place among the [MAX_ARMED] ([Cap]) or Android refused the alarm:
+     * [topUp] arms it later.
      */
-    fun scheduleActionItem(context: Context, meetingId: String, task: String, atMs: Long) {
+    fun scheduleActionItem(context: Context, meetingId: String, task: String, atMs: Long): Boolean {
         val now = System.currentTimeMillis()
-        if (atMs <= now) return
-        scheduleAt(
-            context,
-            Approach.nextArm(atMs, now, canExact(alarmManager(context))),
-            actionItemIntent(context, meetingId, task, atMs)
-        )
+        if (atMs <= now) return false
+        var set = false
+        var again = false
+        quietly {
+            synchronized(RECORD_LOCK) {
+                val code = itemCode(meetingId, task)
+                val record = record(context)
+                set = Cap.fits(record.armed, code, now, MAX_ARMED) &&
+                    armItem(context, meetingId, task, atMs, now)
+                // An Approach step arming the same time again changes
+                // nothing that is recorded.
+                if (set && record.armed[code] == atMs) return@quietly
+                // No alarm for this time: one armed for an earlier choice
+                // must not fire in its place.
+                if (!set) cancelCode(context, code)
+                settling[code] = now
+                // Others waiting, or this one: which are the nearest is
+                // for a pass to say.
+                again = record.waiting || !set
+                store(
+                    context,
+                    if (set) record.armed + (code to atMs) else record.armed - code,
+                    waiting = again,
+                    stale = record.stale || again
+                )
+            }
+        }
+        if (again) topUpSoon(context)
+        return set
     }
 
     fun cancelActionItem(context: Context, meetingId: String, task: String) {
-        alarmManager(context).cancel(actionItemIntent(context, meetingId, task))
+        forgetItems(context, meetingId, listOf(task))
+    }
+
+    /**
+     * Takes a meeting's reminders off the phone, for one that goes to
+     * Recently deleted or is erased: the alarm of every action item in
+     * [items], and the reminder notifications already showing for the
+     * meeting, which carry a task's text and the meeting's title. Restoring
+     * the meeting arms what is still to come again ([rescheduleAll]).
+     */
+    fun forgetMeeting(context: Context, meetingId: String, items: List<ActionItem>) {
+        forgetItems(context, meetingId, items.filter { it.remindAtMs != null }.map { it.task })
+        ReminderReceiver.dismissFor(context, meetingId, items.map { it.task })
+    }
+
+    /** Cancels the alarms of [tasks] in one go; the place each held is free for [topUp]. */
+    private fun forgetItems(context: Context, meetingId: String, tasks: List<String>) {
+        if (tasks.isEmpty()) return
+        var again = false
+        quietly {
+            synchronized(RECORD_LOCK) {
+                val record = record(context)
+                val armed = HashMap(record.armed)
+                for (task in tasks) {
+                    val code = itemCode(meetingId, task)
+                    cancelCode(context, code)
+                    settling.remove(code)
+                    armed.remove(code)
+                }
+                again = record.waiting
+                if (again || armed.size != record.armed.size) {
+                    store(context, armed, record.waiting, stale = record.stale || again)
+                }
+            }
+        }
+        if (again) topUpSoon(context)
+    }
+
+    /**
+     * After an action item's alarm fired for good (not an [Approach] step
+     * that armed itself again): its place is free, and the nearest waiting
+     * reminder takes it. Reads every meeting's action items when one
+     * waits, so never on the main thread.
+     */
+    fun spent(context: Context, meetingId: String, task: String) {
+        quietly {
+            synchronized(RECORD_LOCK) {
+                val record = record(context)
+                val code = itemCode(meetingId, task)
+                settling.remove(code)
+                if (code in record.armed || record.waiting) {
+                    store(
+                        context, record.armed - code, record.waiting,
+                        stale = record.stale || record.waiting
+                    )
+                }
+            }
+        }
+        topUp(context)
+    }
+
+    /**
+     * Arms the nearest waiting reminders when the armed set is out of date:
+     * a place came free while others waited, or an alarm could not be set.
+     * One preference read when it is not, so it runs at every start and
+     * with the hourly sweep. Otherwise a pass over every meeting's action
+     * items, so never on the main thread.
+     */
+    fun topUp(context: Context) {
+        quietly {
+            if (record(context).stale) rearmItems(context, sweep = false)
+        }
+    }
+
+    /** Whether [topUp] has a pass to run; one preference read. */
+    fun needsTopUp(context: Context): Boolean = try {
+        record(context).stale
+    } catch (_: Exception) {
+        false
+    }
+
+    /**
+     * [topUp] shortly and off the calling thread: the screens set and
+     * cancel reminders on the main thread. It waits out [SETTLE_MS], so the
+     * meeting's file holds the change that asked for it, and calls made
+     * meanwhile share the one pass. Should the process end first, the next
+     * start runs it.
+     */
+    private fun topUpSoon(context: Context) {
+        if (!topUpQueued.compareAndSet(false, true)) return
+        try {
+            val app = context.applicationContext ?: context
+            Thread({
+                try {
+                    Thread.sleep(SETTLE_MS + 2_000L)
+                } catch (_: InterruptedException) {
+                }
+                topUpQueued.set(false)
+                topUp(app)
+            }, "reminder-top-up").apply { isDaemon = true }.start()
+        } catch (_: Throwable) {
+            topUpQueued.set(false)
+        }
+    }
+
+    private val topUpQueued = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * One re-arm pass over the action items of the whole library: posts
+     * any reminder that fell due while it had no alarm ([reArmDecision]),
+     * then makes the armed alarms the nearest [MAX_ARMED] ([Cap.plan]).
+     * With [sweep] it also clears alarms that are not in the record.
+     */
+    private fun rearmItems(context: Context, sweep: Boolean) {
+        synchronized(PASS_LOCK) {
+            val now = System.currentTimeMillis()
+            val items = ArrayList<Cap.Due>()
+            // Read once for the pass, not once per past reminder. One
+            // delivered meanwhile is still posted once only: posting claims
+            // it first (claimDelivery).
+            val deliveries = deliveredMap(context)
+            // Action items only: a full list() parsed every transcript and
+            // every word timing in the library just to read a few remindAt
+            // stamps.
+            for (meeting in MeetingStore(context).listPartial(MeetingStore.ACTION_FIELDS)) {
+                for (item in meeting.actionItems) {
+                    val at = item.remindAtMs ?: continue
+                    items.add(Cap.Due(meeting.id, item.task, at, item.done))
+                    val delivered = at <= now && deliveredIn(deliveries, meeting.id, item.task, at)
+                    if (reArmDecision(at, item.done, delivered, now) == ReArm.DELIVER_NOW) {
+                        try {
+                            ReminderReceiver.postActionItem(context, meeting, item)
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+            }
+            val unsettled = synchronized(RECORD_LOCK) {
+                val record = record(context)
+                val plan = Cap.plan(items, record.armed, settlingCodes(now), now, MAX_ARMED, sweep)
+                val done = Cap.carryOut(
+                    plan,
+                    cancel = { cancelCode(context, it) },
+                    arm = { armItem(context, it.meetingId, it.task, it.atMs, now) }
+                )
+                store(
+                    context, done.armed,
+                    waiting = plan.waiting || done.failed,
+                    stale = plan.unsettled || done.failed
+                )
+                plan.unsettled
+            }
+            // Once what the screens just set is in the files.
+            if (unsettled) topUpSoon(context)
+        }
+    }
+
+    /*
+     * What is believed armed for action items: request code to reminder
+     * time, whether a reminder still to come is waiting for a place, and
+     * whether the armed set is stale, so that topUp has a pass to run. No
+     * task text: a code is a hash that includes the meeting's random id.
+     * A reboot or force-stop clears the alarms and not this; the full pass
+     * that follows them (rescheduleAllIfCleared, BootReceiver) rewrites it.
+     */
+    private class Record(val armed: Map<Int, Long>, val waiting: Boolean, val stale: Boolean)
+
+    private const val KEY_ARMED_ITEMS = "armed_items"
+    private const val KEY_WAITING = "items_waiting"
+    private const val KEY_STALE = "items_stale"
+
+    /** One re-arm pass at a time. Taken before [RECORD_LOCK], never inside it. */
+    private val PASS_LOCK = Any()
+
+    /**
+     * Guards the record, [settling] and the alarm calls that change with
+     * them. Held briefly: the screens set and cancel on the main thread.
+     */
+    private val RECORD_LOCK = Any()
+
+    /**
+     * How long a pass leaves alone what a screen armed: the screen writes
+     * the meeting's file on a worker afterwards, and a pass that read the
+     * older file would cancel the new alarm or arm the old time over it.
+     */
+    private const val SETTLE_MS = 30_000L
+
+    /** Request code to when a screen armed it; only as long as [SETTLE_MS]. */
+    private val settling = HashMap<Int, Long>()
+
+    /** The codes still settling at [nowMs]. Caller holds [RECORD_LOCK]. */
+    private fun settlingCodes(nowMs: Long): Set<Int> {
+        settling.values.removeAll { it > nowMs || nowMs - it > SETTLE_MS }
+        return HashSet(settling.keys)
+    }
+
+    private fun record(context: Context): Record {
+        val prefs = prefs(context, ALARM_PREFS)
+        val armed = HashMap<Int, Long>()
+        try {
+            val json = JSONObject(prefs.getString(KEY_ARMED_ITEMS, "{}") ?: "{}")
+            for (key in json.keys()) {
+                armed[key.toIntOrNull() ?: continue] = json.optLong(key)
+            }
+        } catch (_: Exception) {
+            // Unreadable: nothing is known to be armed, and a pass is due.
+            return Record(emptyMap(), waiting = true, stale = true)
+        }
+        return Record(armed, prefs.getBoolean(KEY_WAITING, false), prefs.getBoolean(KEY_STALE, false))
+    }
+
+    private fun store(context: Context, armed: Map<Int, Long>, waiting: Boolean, stale: Boolean) {
+        val json = JSONObject()
+        for ((code, at) in armed) json.put(code.toString(), at)
+        prefs(context, ALARM_PREFS).edit()
+            .putString(KEY_ARMED_ITEMS, json.toString())
+            .putBoolean(KEY_WAITING, waiting)
+            .putBoolean(KEY_STALE, stale)
+            .apply()
+    }
+
+    /** Runs [block]; false when it threw. Nothing an alarm call throws gets out. */
+    private inline fun quietly(block: () -> Unit): Boolean =
+        try {
+            block()
+            true
+        } catch (_: Exception) {
+            false
+        }
+
+    /** Arms one action item's alarm, or its [Approach] step; false when it was not set. */
+    private fun armItem(
+        context: Context,
+        meetingId: String,
+        task: String,
+        atMs: Long,
+        nowMs: Long
+    ): Boolean =
+        try {
+            scheduleAt(context, Approach.nextArm(atMs, nowMs, canExact(alarmManager(context)))) {
+                actionItemIntent(context, meetingId, task, atMs)
+            }
+        } catch (_: Exception) {
+            false
+        }
+
+    /** Cancels the action-item alarm with request code [code], when there is one. */
+    private fun cancelCode(context: Context, code: Int) {
+        quietly {
+            // Extras do not count when Android matches it, so the code is enough.
+            val pending: PendingIntent = PendingIntent.getBroadcast(
+                context,
+                code,
+                Intent(context, ReminderReceiver::class.java).setAction(ACTION_ITEM_REMINDER),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE
+            ) ?: return@quietly
+            alarmManager(context).cancel(pending)
+            pending.cancel()
+        }
     }
 
     /**
@@ -188,7 +644,7 @@ object Reminders {
         // Always clear every slot first: re-arming is the only thing that
         // keeps the armed set in step with a calendar that changes all day.
         for (slot in 0 until NUDGE_SLOTS) {
-            manager.cancel(nudgeIntent(context, slot, 0L, 0L))
+            quietly { manager.cancel(nudgeIntent(context, slot, 0L, 0L)) }
         }
         if (!AppSettings(context).meetingNudges) {
             NudgeState.clear(context)
@@ -217,11 +673,9 @@ object Reminders {
                 )
         }
         events.forEachIndexed { slot, event ->
-            scheduleAt(
-                context,
-                NudgeTiming.triggerFor(event.beginMs),
+            scheduleAt(context, NudgeTiming.triggerFor(event.beginMs)) {
                 nudgeIntent(context, slot, event.eventId, event.beginMs)
-            )
+            }
         }
         NudgeState.save(context, events)
         // Without exact alarms, a nudge armed far ahead would land late; the
@@ -293,59 +747,80 @@ object Reminders {
      * inexact, stayed, so they were never re-armed. Whether the last full
      * re-arm had exact alarms is therefore kept too, and any change of it
      * re-arms everything (which also turns inexact reminders exact once the
-     * user allows exact alarms). Otherwise the action-item re-arm — a pass
-     * over every meeting file — can be skipped.
+     * user allows exact alarms). So does a start that finds no record of
+     * what is armed: the first one after an update from a build that armed
+     * one alarm per reminder, whose alarms beyond the nearest [MAX_ARMED]
+     * are cancelled by that pass. Otherwise the action-item re-arm — a
+     * pass over every meeting file — is skipped unless a reminder waits
+     * for a free place ([topUp]).
      */
     fun rescheduleAllIfCleared(context: Context) {
         pruneDeliveries(context)
-        val armed = PendingIntent.getBroadcast(
-            context,
-            SENTINEL_REQUEST,
-            sentinelIntent(context),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE
-        )
-        if (needsFullReArm(armed != null, armedExact(context), canExact(alarmManager(context)))) {
+        val sentinel = try {
+            PendingIntent.getBroadcast(
+                context,
+                SENTINEL_REQUEST,
+                sentinelIntent(context),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE
+            ) != null
+        } catch (_: Exception) {
+            false
+        }
+        val recorded = prefs(context, ALARM_PREFS).contains(KEY_ARMED_ITEMS)
+        if (!recorded ||
+            needsFullReArm(sentinel, armedExact(context), canExact(alarmManager(context)))
+        ) {
             rescheduleAll(context)
         } else {
+            topUp(context)
             // Still re-read the calendar as every start did: one provider
             // query, and it keeps the nudge set current.
-            scheduleNextCalendarNudge(context)
+            quietly { scheduleNextCalendarNudge(context) }
         }
     }
 
     /**
-     * Re-arms every future, not-done action-item reminder + the nudge chain,
-     * and delivers any reminder that fell due while its alarm was gone.
+     * Re-arms the nearest [MAX_ARMED] future, not-done action-item
+     * reminders ([Cap]) + the nudge chain, and delivers any reminder that
+     * fell due while its alarm was gone.
      *
      * Alarms vanish on reboot and force-stop, and a restored backup carries
      * reminder times no alarm was ever armed for. Skipping every past time
      * here meant a reminder due while the phone was off never appeared at
      * all, while the meeting still showed it as set — so an overdue one is
-     * posted now, late but not lost.
+     * posted now, late but not lost. Not one a backup brought with it,
+     * though: those count as delivered ([markRestored]).
+     *
+     * The sentinel and the recorded exactness, which are what tells the
+     * next start that the alarms are armed, are set whatever became of the
+     * pass. Left for after it, one refused alarm meant no sentinel, and
+     * every start from then on ran the whole pass again and died at the
+     * same alarm.
      */
     fun rescheduleAll(context: Context) {
-        val now = System.currentTimeMillis()
-        val exact = canExact(alarmManager(context))
-        val store = MeetingStore(context)
-        // Action items only: a full list() parsed every transcript and every
-        // word timing in the library just to read a few remindAt stamps.
-        for (meeting in store.listPartial(MeetingStore.ACTION_FIELDS)) {
-            for (item in meeting.actionItems) {
-                val at = item.remindAtMs ?: continue
-                val delivered = at <= now && wasDelivered(context, meeting.id, item.task, at)
-                when (reArmDecision(at, item.done, delivered, now)) {
-                    ReArm.ARM -> scheduleActionItem(context, meeting.id, item.task, at)
-                    ReArm.DELIVER_NOW -> try {
-                        ReminderReceiver.postActionItem(context, meeting, item)
-                    } catch (_: Exception) {
-                    }
-                    ReArm.SKIP -> Unit
-                }
+        val exact = try {
+            canExact(alarmManager(context))
+        } catch (_: Exception) {
+            false
+        }
+        try {
+            rearmItems(context, sweep = true)
+        } catch (_: Exception) {
+            // Not armed this time; the next start tries again (topUp, or
+            // this pass when it has never completed).
+            quietly {
+                prefs(context, ALARM_PREFS).edit()
+                    .putBoolean(KEY_WAITING, true)
+                    .putBoolean(KEY_STALE, true)
+                    .apply()
+            }
+        } finally {
+            quietly { scheduleNextCalendarNudge(context) }
+            armSentinel(context)
+            quietly {
+                prefs(context, ALARM_PREFS).edit().putBoolean(KEY_ARMED_EXACT, exact).apply()
             }
         }
-        scheduleNextCalendarNudge(context)
-        armSentinel(context)
-        prefs(context, ALARM_PREFS).edit().putBoolean(KEY_ARMED_EXACT, exact).apply()
     }
 
     /**
@@ -422,10 +897,16 @@ object Reminders {
      * the last reminded tasks stayed on the phone after Delete permanently.
      * Keys written before carried the text; they are rewritten as digests,
      * and everything past the grace window dropped, on every start.
+     *
+     * A meeting a backup restore wrote has one more entry, "r|meeting" to
+     * the time of the restore: every reminder of it due by then counts as
+     * delivered (markRestored). It goes with the rest once the grace window
+     * has made those reminders stale news anyway.
      */
     private const val DELIVERY_PREFS = "reminder_delivery"
     private const val KEY_DELIVERED = "delivered"
     private const val DIGEST_KEY_PREFIX = "d|"
+    private const val RESTORED_KEY_PREFIX = "r|"
 
     /** The record's key for one reminder; the task only as a digest. Pure — unit-tested. */
     fun deliveryKey(meetingId: String, task: String, atMs: Long): String =
@@ -453,7 +934,7 @@ object Reminders {
         val out = LinkedHashMap<String, Long>()
         for ((key, at) in entries) {
             if (nowMs - at > 2 * OVERDUE_GRACE_MS) continue
-            val tidy = if (key.startsWith(DIGEST_KEY_PREFIX)) {
+            val tidy = if (key.startsWith(DIGEST_KEY_PREFIX) || key.startsWith(RESTORED_KEY_PREFIX)) {
                 key
             } else {
                 // Written before: "meeting|time|task text".
@@ -503,7 +984,40 @@ object Reminders {
 
     @Synchronized
     fun wasDelivered(context: Context, meetingId: String, task: String, atMs: Long): Boolean =
-        deliveredMap(context).containsKey(deliveryKey(meetingId, task, atMs))
+        deliveredIn(deliveredMap(context), meetingId, task, atMs)
+
+    /** The record's key for a meeting a backup restore wrote; see [markRestored]. */
+    fun restoredKey(meetingId: String): String = "$RESTORED_KEY_PREFIX$meetingId"
+
+    /**
+     * Whether [entries] count the reminder as delivered: it was, or its
+     * meeting came out of a backup at or after the reminder's time
+     * ([markRestored]). Pure — unit-tested.
+     */
+    fun deliveredIn(entries: Map<String, Long>, meetingId: String, task: String, atMs: Long): Boolean {
+        if (entries.containsKey(deliveryKey(meetingId, task, atMs))) return true
+        val restoredAt = entries[restoredKey(meetingId)] ?: return false
+        return atMs <= restoredAt
+    }
+
+    /**
+     * Records that a backup restore is writing, or has written, the
+     * meetings [meetingIds] now: every reminder of theirs whose time has
+     * passed by now counts as delivered, so it is never posted late.
+     *
+     * A backup is a file from outside. Its reminders due within the last
+     * day used to be posted the moment the restore finished, on the
+     * reminders channel, with whatever text the file gave them. Reminders
+     * still to come are armed as before.
+     */
+    @Synchronized
+    fun markRestored(context: Context, meetingIds: Collection<String>) {
+        if (meetingIds.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val map = LinkedHashMap(deliveredMap(context))
+        for (id in meetingIds) map[restoredKey(id)] = now
+        storeDeliveries(context, map)
+    }
 
     /**
      * Records this reminder as delivered and returns true, or returns false
@@ -516,7 +1030,7 @@ object Reminders {
         // Tidied while rewriting: old text keys go, and so does whatever is
         // past the grace window.
         val map = deliveredMap(context)
-        if (map.containsKey(key)) return false
+        if (deliveredIn(map, meetingId, task, atMs)) return false
         storeDeliveries(context, map + (key to atMs))
         return true
     }
@@ -532,34 +1046,63 @@ object Reminders {
             true
         }
 
-    private fun scheduleAt(context: Context, atMs: Long, operation: PendingIntent) {
-        val manager = alarmManager(context)
-        val canExact = canExact(manager)
-        // setAndAllowWhileIdle is the only INEXACT alarm API exempt from Doze;
-        // the old setWindow fallback could be deferred for hours on a phone
-        // sitting idle on a desk — exactly the situation during a workday.
+    /**
+     * Arms what [operation] builds at [atMs], and says whether Android took
+     * the alarm. Never throws: building the PendingIntent (which fails for
+     * one too large to hand over) and both AlarmManager calls are inside
+     * the guard.
+     */
+    private fun scheduleAt(context: Context, atMs: Long, operation: () -> PendingIntent): Boolean =
         try {
-            if (canExact) {
-                manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, operation)
-            } else {
-                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, operation)
-            }
-        } catch (_: SecurityException) {
-            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, operation)
+            val manager = alarmManager(context)
+            val pending = operation()
+            // setAndAllowWhileIdle is the only INEXACT alarm API exempt from
+            // Doze; the old setWindow fallback could be deferred for hours on
+            // a phone sitting idle on a desk — exactly the situation during a
+            // workday.
+            armGuarded(
+                canExact(manager),
+                exact = { manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pending) },
+                inexact = { manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pending) }
+            )
+        } catch (_: Exception) {
+            false
         }
-    }
 
-    /** [atMs] is the reminder's time, 0 when only cancelling (extras do not match on cancel). */
+    /**
+     * One alarm set through [exact] or [inexact], with nothing let out;
+     * false when no alarm was set. Android refuses an alarm by throwing: an
+     * app's 501st (IllegalStateException), or an exact one when that
+     * permission went after it was checked (SecurityException, answered
+     * with the inexact call). Only the SecurityException used to be caught,
+     * and its fallback not at all, so any other refusal ended the process
+     * from whichever thread was arming. Pure — unit-tested.
+     */
+    internal fun armGuarded(canExact: Boolean, exact: () -> Unit, inexact: () -> Unit): Boolean =
+        try {
+            if (canExact) exact() else inexact()
+            true
+        } catch (_: SecurityException) {
+            try {
+                inexact()
+                true
+            } catch (_: Exception) {
+                false
+            }
+        } catch (_: Exception) {
+            false
+        }
+
+    /** [atMs] is the reminder's time, which an [Approach] step needs when it fires. */
     private fun actionItemIntent(
         context: Context,
         meetingId: String,
         task: String,
-        atMs: Long = 0L
+        atMs: Long
     ): PendingIntent =
         PendingIntent.getBroadcast(
             context,
-            // Stable per (meeting, task) so re-scheduling replaces, not stacks.
-            (meetingId + "|" + task).hashCode(),
+            itemCode(meetingId, task),
             Intent(context, ReminderReceiver::class.java)
                 .setAction(ACTION_ITEM_REMINDER)
                 .putExtra(EXTRA_MEETING_ID, meetingId)

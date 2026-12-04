@@ -51,6 +51,9 @@ class ReminderReceiver : BroadcastReceiver() {
                 Thread {
                     try {
                         fireNudge(context, intent)
+                    } catch (_: Exception) {
+                        // A calendar read or the re-arm that failed: this
+                        // thread has no one else to catch it.
                     } finally {
                         pending.finish()
                     }
@@ -59,31 +62,53 @@ class ReminderReceiver : BroadcastReceiver() {
             // Hourly sweep: re-arm, which is how a newly arrived meeting gets
             // a nudge without the app being opened. Calendar syncs arrive at
             // CalendarChangedReceiver, the only exported entry point.
-            Reminders.ACTION_REFRESH ->
+            Reminders.ACTION_REFRESH -> {
                 try {
                     Reminders.scheduleNextCalendarNudge(context)
                 } catch (_: Exception) {
                 }
+                // The same sweep arms action-item reminders that wait for a
+                // place among the armed ones (Reminders.Cap). Off the main
+                // thread: that reads every meeting's action items.
+                if (Reminders.needsTopUp(context)) {
+                    val pending = goAsync()
+                    Thread {
+                        try {
+                            Reminders.topUp(context)
+                        } catch (_: Exception) {
+                        } finally {
+                            pending.finish()
+                        }
+                    }.start()
+                }
+            }
         }
     }
 
     private fun fireActionItem(context: Context, intent: Intent) {
         val meetingId = intent.getStringExtra(Reminders.EXTRA_MEETING_ID) ?: return
         val task = intent.getStringExtra(Reminders.EXTRA_TASK) ?: return
-        // Validate against current state: the item may be done or deleted.
-        // Its title and action items are all it needs.
-        val meeting = MeetingStore(context).loadFields(meetingId, MeetingStore.ACTION_FIELDS) ?: return
-        val item = meeting.actionItems.firstOrNull { it.task == task } ?: return
-        // Without exact alarms a reminder is approached in steps (see
-        // Reminders.Approach): this is one of them, so arm the next.
-        val target = intent.getLongExtra(Reminders.EXTRA_REMIND_AT, 0L)
-        if (target > 0L && Reminders.Approach.isStep(target, System.currentTimeMillis())) {
-            if (!item.done && item.remindAtMs == target) {
-                Reminders.scheduleActionItem(context, meetingId, task, target)
+        var rearmed = false
+        try {
+            // Validate against current state: the item may be done or deleted.
+            // Its title and action items are all it needs.
+            val meeting = MeetingStore(context).loadFields(meetingId, MeetingStore.ACTION_FIELDS) ?: return
+            val item = meeting.actionItems.firstOrNull { it.task == task } ?: return
+            // Without exact alarms a reminder is approached in steps (see
+            // Reminders.Approach): this is one of them, so arm the next.
+            val target = intent.getLongExtra(Reminders.EXTRA_REMIND_AT, 0L)
+            if (target > 0L && Reminders.Approach.isStep(target, System.currentTimeMillis())) {
+                if (!item.done && item.remindAtMs == target) {
+                    rearmed = Reminders.scheduleActionItem(context, meetingId, task, target)
+                }
+                return
             }
-            return
+            postActionItem(context, meeting, item)
+        } finally {
+            // This alarm is spent, whatever it found: the nearest reminder
+            // waiting for a place among the armed ones takes it.
+            if (!rearmed) Reminders.spent(context, meetingId, task)
         }
-        postActionItem(context, meeting, item)
     }
 
     private fun fireNudge(context: Context, intent: Intent) {
@@ -262,7 +287,7 @@ class ReminderReceiver : BroadcastReceiver() {
             )
             val open = PendingIntent.getActivity(
                 context,
-                (meetingId + "|" + task).hashCode(),
+                Reminders.itemCode(meetingId, task),
                 Intent(context, MeetingDetailActivity::class.java)
                     .putExtra(MeetingDetailActivity.EXTRA_MEETING_ID, meetingId)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -277,9 +302,53 @@ class ReminderReceiver : BroadcastReceiver() {
                 .setStyle(NotificationCompat.BigTextStyle().bigText(task))
                 .setContentIntent(open)
                 .setAutoCancel(true)
+                // Whose reminder this is, for dismissFor: nothing shows it.
+                .addExtras(
+                    android.os.Bundle().apply { putString(Reminders.EXTRA_MEETING_ID, meetingId) }
+                )
                 .build()
-            notify(context, (meetingId + "|" + task).hashCode(), notification)
+            notify(context, Reminders.itemCode(meetingId, task), notification)
         }
+
+        /**
+         * Takes down the reminder notifications showing for meeting
+         * [meetingId], whose action items are [tasks] now: it has gone to
+         * Recently deleted or been erased, and each shows a task's text and
+         * the meeting's title. Only this channel's notifications are
+         * touched.
+         */
+        fun dismissFor(context: Context, meetingId: String, tasks: Collection<String>) {
+            try {
+                val manager =
+                    context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                val codes = tasks.mapTo(HashSet()) { Reminders.itemCode(meetingId, it) }
+                for (posted in manager.activeNotifications) {
+                    val about = posted.notification.extras?.getString(Reminders.EXTRA_MEETING_ID)
+                    if (isReminderOf(posted.notification.channelId, posted.id, about, meetingId, codes)) {
+                        manager.cancel(posted.tag, posted.id)
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        /**
+         * Whether a showing notification is a reminder of meeting
+         * [meetingId]: on the reminders channel, and either marked with the
+         * meeting ([taggedMeeting]; this also finds one whose task has
+         * since been reworded or removed) or, for one posted before they
+         * were marked, with the id of one of its action items ([codes]).
+         * Pure — unit-tested.
+         */
+        internal fun isReminderOf(
+            channel: String?,
+            id: Int,
+            taggedMeeting: String?,
+            meetingId: String,
+            codes: Set<Int>
+        ): Boolean =
+            channel == CHANNEL_REMINDERS &&
+                if (taggedMeeting != null) taggedMeeting == meetingId else id in codes
 
         private fun ensureChannel(
             context: Context,

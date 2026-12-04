@@ -36,6 +36,10 @@ class RetentionJobService : JobService() {
         Thread {
             try {
                 RetentionRunner.runAutomatic(app) { stop.get() }
+                // The one daily run there is: an action-item reminder waiting
+                // for a place among the armed alarms gets it here too
+                // (Reminders.topUp). One preference read when none waits.
+                com.meetily.mobile.reminders.Reminders.topUp(app)
             } catch (_: Throwable) {
                 // A failed run deletes nothing more; tomorrow's tries again.
             } finally {

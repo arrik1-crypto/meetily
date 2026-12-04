@@ -93,7 +93,11 @@ object TrashUi {
         worker.execute {
             val trash = MeetingTrash(app)
             val restored = batch.moved.count { trash.undo(it) == MeetingTrash.Restore.RESTORED }
-            if (restored > 0) settleRestored(app)
+            if (restored > 0) {
+                // The move cancelled their reminders' alarms (MeetingTrash).
+                runCatching { com.meetily.mobile.reminders.Reminders.rescheduleAll(app) }
+                settleRestored(app)
+            }
             // Put back still waiting for a charger: make sure plugging in
             // wakes it, as queueing it did (JobGate).
             if (batch.moved.any { moved -> moved.droppedJobs.any { it.chargingOnly } }) {

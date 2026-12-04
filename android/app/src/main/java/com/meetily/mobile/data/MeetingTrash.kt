@@ -91,7 +91,22 @@ class MeetingTrash(private val context: Context) {
             for (copy in older) folder.fileOf(copy).delete()
             Trash.Entry(id, stamp)
         }
+        forgetReminders(entry)
         return Moved(entry, dropJobs(id))
+    }
+
+    /**
+     * A meeting here reminds of nothing: its action items' alarms are
+     * cancelled, and the reminder notifications already showing for it are
+     * taken down, since each shows a task's text and the meeting's title
+     * (Reminders.forgetMeeting). Restoring it arms the reminders still to
+     * come again (TrashActivity, TrashUi).
+     */
+    private fun forgetReminders(entry: Trash.Entry) {
+        runCatching {
+            val items = folder.read(entry, ACTION_ITEMS)?.actionItems.orEmpty()
+            com.meetily.mobile.reminders.Reminders.forgetMeeting(context, entry.id, items)
+        }
     }
 
     /**
@@ -183,18 +198,23 @@ class MeetingTrash(private val context: Context) {
      * The one permanent delete. The meeting's files go exactly as deleting
      * it always removed them (MeetingAssets.deleteAll: photos, attachments,
      * shared clips, audio with its waveform cache and clear-voice copy, the
-     * staged accuracy check, staged speaker names), then its own file. A
-     * file that no longer parses names nothing that can be found, so only
-     * it goes. Should the same meeting be back in the library (never
-     * expected), those files are its files and stay. Caller holds [LOCK].
+     * staged accuracy check, staged speaker names, its reminders), then its
+     * own file. A file that no longer parses names nothing that can be
+     * found, so only it goes, with the reminders showing for its meeting.
+     * Should the same meeting be back in the library (never expected),
+     * those files are its files and stay. Caller holds [LOCK].
      */
     private fun erase(entry: Trash.Entry): Boolean {
         val file = folder.fileOf(entry)
         if (!file.isFile) return false
-        val meeting = folder.read(entry)
+        val meeting = folder.read(entry, Trash.ENTRY_FIELDS + ACTION_ITEMS)
         val store = MeetingStore(context)
         if (meeting != null && !store.exists(entry.id) && !store.exists(meeting.id)) {
             MeetingAssets.deleteAll(context, meeting)
+        } else if (meeting == null && !store.exists(entry.id)) {
+            runCatching {
+                com.meetily.mobile.reminders.Reminders.forgetMeeting(context, entry.id, emptyList())
+            }
         }
         return file.delete()
     }
@@ -254,6 +274,9 @@ class MeetingTrash(private val context: Context) {
     companion object {
         /** Under filesDir, beside "meetings". */
         const val DIR = "trash"
+
+        /** The member of a meeting's file that holds its reminders. */
+        private val ACTION_ITEMS = setOf("actionItems")
 
         /**
          * One move, restore or erase at a time, process-wide: a restore must

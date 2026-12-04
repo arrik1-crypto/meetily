@@ -38,8 +38,12 @@ class RecapApp : Application() {
         // Re-arm reminder alarms when a force-stop has cleared them (a reboot
         // is BootReceiver's). Not unconditionally: this runs on every cold
         // start, most of them from background broadcasts, and the full re-arm
-        // reads every meeting file to find a handful of reminders.
-        Thread { com.meetily.mobile.reminders.Reminders.rescheduleAllIfCleared(this) }.start()
+        // reads every meeting file to find a handful of reminders. Caught
+        // here as well as inside: thrown on this thread it would end the
+        // process at every start.
+        Thread {
+            runCatching { com.meetily.mobile.reminders.Reminders.rescheduleAllIfCleared(this) }
+        }.start()
         com.meetily.mobile.llm.LocalLlm.init(this)
         // A library export holds the folder it writes to while it runs; one
         // the process did not live to finish gives it back here. On this

@@ -12,8 +12,9 @@ import org.junit.Test
  * What the start-up / boot sweep does with one action-item reminder.
  *
  * The original bug: every reminder whose time had passed was skipped, so one
- * due while the phone was off (or the app force-stopped, or the backup being
- * restored) was never delivered at all.
+ * due while the phone was off (or the app force-stopped) was never delivered
+ * at all. One a restored backup brings with it is the exception: it counts
+ * as delivered, so a backup cannot post notifications as it lands.
  */
 class ReminderReArmTest {
 
@@ -90,6 +91,65 @@ class ReminderReArmTest {
         assertEquals(setOf(Reminders.deliveryKey("m1", task, now - hour)), tidy.keys)
         // ...and the text is gone.
         assertTrue(tidy.keys.none { it.contains("deck") })
+    }
+
+    @Test
+    fun aRestoredMeetingsPastRemindersCountAsDeliveredAndAreNotPosted() {
+        // A backup is a file from outside: what it says was due in the last
+        // day must not be posted, with its own text, the moment it lands.
+        val restoredAt = now - 5 * 60_000L
+        val record = mapOf(Reminders.restoredKey("m1") to restoredAt)
+        for (at in listOf(restoredAt, restoredAt - hour, restoredAt - 23 * hour)) {
+            val delivered = Reminders.deliveredIn(record, "m1", "Call the bank", at)
+            assertTrue(delivered)
+            assertEquals(ReArm.SKIP, Reminders.reArmDecision(at, false, delivered, now))
+        }
+        // Without the mark the same reminder was posted at once.
+        assertEquals(
+            ReArm.DELIVER_NOW,
+            Reminders.reArmDecision(restoredAt - hour, false, false, now)
+        )
+    }
+
+    @Test
+    fun aRestoredMeetingsRemindersStillToComeAreArmedAndFire() {
+        val restoredAt = now - 5 * 60_000L
+        val record = mapOf(Reminders.restoredKey("m1") to restoredAt)
+        // Still to come: armed as any other.
+        assertFalse(Reminders.deliveredIn(record, "m1", "Call the bank", now + hour))
+        assertEquals(ReArm.ARM, Reminders.reArmDecision(now + hour, false, false, now))
+        // Due after the restore, while the phone was off: late, not lost.
+        val after = restoredAt + 60_000L
+        val delivered = Reminders.deliveredIn(record, "m1", "Call the bank", after)
+        assertFalse(delivered)
+        assertEquals(ReArm.DELIVER_NOW, Reminders.reArmDecision(after, false, delivered, now))
+    }
+
+    @Test
+    fun theRestoreMarkCoversOnlyTheRestoredMeeting() {
+        val record = mapOf(Reminders.restoredKey("m1") to now)
+        assertFalse(Reminders.deliveredIn(record, "m2", "Call the bank", now - hour))
+        assertFalse(Reminders.deliveredIn(record, "m10", "Call the bank", now - hour))
+        assertFalse(Reminders.deliveredIn(emptyMap(), "m1", "Call the bank", now - hour))
+        // A reminder that really was delivered still counts, restored or not.
+        val own = mapOf(Reminders.deliveryKey("m2", "Call the bank", now - hour) to now - hour)
+        assertTrue(Reminders.deliveredIn(own, "m2", "Call the bank", now - hour))
+        assertFalse(Reminders.deliveredIn(own, "m2", "Call the bank", now - 2 * hour))
+    }
+
+    @Test
+    fun theRestoreMarkIsKeptWhileItMattersAndThenDropped() {
+        val key = Reminders.restoredKey("m1")
+        // Kept as it is, not taken for a record from before the digests.
+        assertEquals(mapOf(key to now - hour), Reminders.tidyDeliveries(mapOf(key to now - hour), now))
+        val day = Reminders.OVERDUE_GRACE_MS
+        assertEquals(setOf(key), Reminders.tidyDeliveries(mapOf(key to now - 2 * day), now).keys)
+        // By then every reminder it covers is stale news and is skipped anyway.
+        assertTrue(Reminders.tidyDeliveries(mapOf(key to now - 2 * day - 1), now).isEmpty())
+        assertEquals(
+            ReArm.SKIP,
+            Reminders.reArmDecision(now - 2 * day - 1, false, false, now)
+        )
     }
 
     @Test

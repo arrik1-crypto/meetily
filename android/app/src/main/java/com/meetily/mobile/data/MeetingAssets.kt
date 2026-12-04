@@ -4,7 +4,8 @@ import android.content.Context
 import java.io.File
 
 /**
- * Everything a meeting leaves on disk outside its own JSON file.
+ * Everything a meeting leaves on disk outside its own JSON file, and its
+ * reminders.
  *
  * Delete is the one affordance a user has for "make this go away", and it has
  * to mean it: a deleted meeting's photos, audio, waveform cache, attachments
@@ -38,6 +39,11 @@ object MeetingAssets {
         deletePassageLeftovers(context, meeting.id)
         // A long meeting shared as a file left the whole of it in the cache.
         com.meetily.mobile.export.MeetingShareFile.deleteFor(context, meeting.id)
+        // Its reminders' alarms carry a task's text, and one already posted
+        // shows it with the meeting's title until it is swiped away. Both
+        // went when it was moved to Recently deleted; a meeting deleted by
+        // a build before that still has them.
+        com.meetily.mobile.reminders.Reminders.forgetMeeting(context, meeting.id, meeting.actionItems)
     }
 
     /**
