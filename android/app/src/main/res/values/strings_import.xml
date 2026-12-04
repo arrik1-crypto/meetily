@@ -14,6 +14,27 @@
          "Transcribing… 12%" while there is none yet). -->
     <string name="import_batch_position_detail">File %1$d of %2$d \u00b7 %3$s</string>
 
+    <!-- A share or "Open with" from another app (the ShareImportActivity
+         alias): nothing is read or added until the user agrees
+         (ImportActivity.askToAdd). The question names how many files, not
+         which: their names would be whatever the sending app says. -->
+    <plurals name="import_confirm_title">
+        <item quantity="one">Add %d file to Recap?</item>
+        <item quantity="other">Add %d files to Recap?</item>
+    </plurals>
+    <plurals name="import_confirm_body">
+        <item quantity="one">Another app is sending this file to Recap. Tap Cancel if you did not share it yourself.</item>
+        <item quantity="other">Another app is sending these files to Recap. Tap Cancel if you did not share them yourself.</item>
+    </plurals>
+    <string name="import_confirm_add">Add</string>
+    <string name="import_confirm_status">Nothing is added until you tap Add.</string>
+    <!-- A share that is refused whole: it could not be read or holds no
+         file; it holds something that is not a file of another app; or it
+         holds too many files. -->
+    <string name="import_share_unreadable">Recap could not read what was shared. Nothing was added.</string>
+    <string name="import_share_not_files">Nothing was added. Recap could not open what was shared this way.</string>
+    <string name="import_share_too_many">Nothing was added. Recap adds at most %1$d files at a time.</string>
+
     <!-- Several files shared or picked together. -->
     <plurals name="import_batch_files">
         <item quantity="one">%d file</item>

@@ -515,6 +515,16 @@ class MainActivity : AppCompatActivity() {
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // This screen is exported, so the intent it is started with can be
+        // another app's, with extras this app cannot unpack. Nothing here
+        // reads them, but up to Android 12L the platform does, when a screen
+        // finishes, stops or starts another one, and unpacking them then
+        // throws outside any handler and ends the process, with a recording
+        // running in it. Unpacked here first, inside the guard, a failure
+        // costs nothing, and they are not unpacked again.
+        com.meetily.mobile.data.ImportIntake.guarded(false) {
+            intent?.hasExtra(Intent.EXTRA_STREAM) == true
+        }
         super.onCreate(savedInstanceState)
         appliedAccent = ThemeManager.apply(this)
         if (FirstRunSetup.opensWelcome(
