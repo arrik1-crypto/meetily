@@ -27,6 +27,9 @@ object CrashLog {
 
     private const val DIR = "crashlogs"
     private const val KEEP = 3
+
+    /** A report, and the files beside it, are deleted this long after they were written. */
+    const val MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
     private const val PREFS = "crashlog"
     private const val PREF_CONSUMED = "consumed"
 
@@ -126,6 +129,53 @@ object CrashLog {
         }
     }
 
+    /**
+     * When a report or a file beside it was written, from the time in its
+     * name (`crash-<ms>.txt`, `crash-<ms>-exit.tombstone1.pb`): a report
+     * and its tombstones share it, so they expire together. Null for any
+     * other name. Internal for tests.
+     */
+    internal fun timeOf(name: String): Long? {
+        if (!name.startsWith("crash-")) return null
+        val digits = name.substring("crash-".length).takeWhile { it in '0'..'9' }
+        return if (digits.isEmpty()) null else digits.toLongOrNull()
+    }
+
+    /** Written [MAX_AGE_MS] or longer before [nowMs]; a time in the future or unknown is not. */
+    private fun expired(timeMs: Long, nowMs: Long): Boolean =
+        timeMs > 0 && nowMs - timeMs >= MAX_AGE_MS
+
+    /**
+     * Deletes every file in [dir] written [MAX_AGE_MS] or longer before
+     * [nowMs], going by the time in its name, else its file time; how many
+     * went. Internal for tests.
+     */
+    internal fun expire(dir: File, nowMs: Long): Int {
+        var removed = 0
+        dir.listFiles()?.forEach { file ->
+            if (!file.isFile) return@forEach
+            val time = timeOf(file.name) ?: file.lastModified()
+            if (expired(time, nowMs) && file.delete()) removed++
+        }
+        return removed
+    }
+
+    /**
+     * [expire] on the reports folder, under the lock that writes take. From
+     * RecapApp's start-up worker: the policy keeps a report 30 days at most.
+     */
+    fun expireOld(context: Context, nowMs: Long = System.currentTimeMillis()) {
+        synchronized(lock) { expire(File(context.filesDir, DIR), nowMs) }
+    }
+
+    /** The newest stored report not yet due to expire, or null. */
+    fun latestReport(context: Context): File? =
+        reports(File(context.filesDir, DIR)).lastOrNull()
+            ?.takeUnless { expired(reportTimeMs(it), System.currentTimeMillis()) }
+
+    /** When [file] was written: the time in its name, else its file time. */
+    fun reportTimeMs(file: File): Long = timeOf(file.name) ?: file.lastModified()
+
     /** Pure formatting; unit-tested. */
     fun render(deviceInfo: String, threadLine: String, trace: String): String =
         buildString {
@@ -169,7 +219,7 @@ object CrashLog {
 
     /** The newest crash the user hasn't been asked about yet. */
     fun pendingCrash(context: Context): File? {
-        val newest = reports(File(context.filesDir, DIR)).lastOrNull() ?: return null
+        val newest = latestReport(context) ?: return null
         val consumed = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(PREF_CONSUMED, "")
         return if (newest.name == consumed) null else newest
@@ -188,16 +238,23 @@ object CrashLog {
         ""
     }
 
-    /** Body for a manual "report a bug" share: env info + latest trace. */
-    fun bugReportText(context: Context): String = buildString {
-        append("Describe the problem here:\n\n\n")
-        append("--- Environment ---\n")
-        append(deviceInfo(context))
-        append('\n')
-        val latest = reports(File(context.filesDir, DIR)).lastOrNull()
-        if (latest != null) {
-            append("\n--- Most recent crash (${latest.name}) ---\n")
-            append(shareText(latest))
-        }
-    }.take(SHARE_CAP)
+    /**
+     * Body for a manual "report a bug" share: environment, and [crash] only
+     * when the user chose to attach it (SettingsActivity asks first).
+     */
+    fun bugReportText(context: Context, crash: File?): String =
+        bugReportBody(deviceInfo(context), crash?.name, crash?.let { shareText(it) })
+
+    /** [bugReportText] without the reads; the crash section only when given. Pure. */
+    internal fun bugReportBody(deviceInfo: String, crashName: String?, crashText: String?): String =
+        buildString {
+            append("Describe the problem here:\n\n\n")
+            append("--- Environment ---\n")
+            append(deviceInfo)
+            append('\n')
+            if (crashName != null && crashText != null) {
+                append("\n--- Most recent crash ($crashName) ---\n")
+                append(crashText)
+            }
+        }.take(SHARE_CAP)
 }

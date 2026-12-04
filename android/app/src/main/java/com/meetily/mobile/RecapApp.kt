@@ -26,6 +26,9 @@ class RecapApp : Application() {
         }
         // The old example AI endpoint address, saved but never in use, goes.
         AppSettings(this).migrateEndpointExample()
+        // Summary styles remembered per series lose the title words they
+        // were stored under (digests from now on).
+        AppSettings(this).migrateSeriesTemplates()
 
         // Night-mode preference is process-wide state; reapply on every start.
         ThemeManager.applyNightMode(AppSettings(this).themeMode)
@@ -51,6 +54,8 @@ class RecapApp : Application() {
         // records its own folder, which a late release would take from it.
         runCatching { LibraryExportRunner.releaseLeftover(this) }
         Thread {
+            // Crash reports are kept 30 days at most, with the files beside them.
+            runCatching { com.meetily.mobile.diag.CrashLog.expireOld(this) }
             dropRemovedLiteRtModels()
             reselectWithdrawnLlmModel()
             runCatching { com.meetily.mobile.whisper.DiarizationModels.retireLegacySelection(this) }

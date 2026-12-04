@@ -65,6 +65,49 @@ class CrashLogFilesTest {
     }
 
     @Test
+    fun aReportAndTheFilesBesideItShareTheTimeInTheirNames() {
+        assertEquals(1732000000300L, CrashLog.timeOf("crash-1732000000300.txt"))
+        assertEquals(1732000000300L, CrashLog.timeOf("crash-1732000000300-exit.txt"))
+        assertEquals(1732000000300L, CrashLog.timeOf("crash-1732000000300-exit.tombstone1.pb"))
+        assertEquals(null, CrashLog.timeOf("stray.bin"))
+        assertEquals(null, CrashLog.timeOf("crash-.txt"))
+        assertEquals(null, CrashLog.timeOf("crash-99999999999999999999999.txt"))
+    }
+
+    @Test
+    fun expireTakesAReportAndItsTombstoneTogetherAtThirtyDays() {
+        val day = 24L * 60 * 60 * 1000
+        val now = 1_800_000_000_000L
+        val old = now - 30 * day
+        val young = now - 30 * day + 1
+        touch("crash-$old-exit.txt")
+        touch("crash-$old-exit.tombstone1.pb")
+        touch("crash-$young.txt")
+        touch("crash-${now + day}.txt")
+        touch("stray.bin").setLastModified(now - day)
+        assertEquals(2, CrashLog.expire(dir, now))
+        assertEquals(
+            setOf("crash-$young.txt", "crash-${now + day}.txt", "stray.bin"),
+            dir.list()!!.toSet()
+        )
+    }
+
+    @Test
+    fun expireGoesByFileTimeForAnyOtherName() {
+        val day = 24L * 60 * 60 * 1000
+        val now = 1_800_000_000_000L
+        touch("stray.bin").setLastModified(now - 31 * day)
+        touch("recent.bin").setLastModified(now - day)
+        assertEquals(1, CrashLog.expire(dir, now))
+        assertEquals(setOf("recent.bin"), dir.list()!!.toSet())
+    }
+
+    @Test
+    fun expireLeavesAFolderThatIsNotThere() {
+        assertEquals(0, CrashLog.expire(File(dir, "missing"), System.currentTimeMillis()))
+    }
+
+    @Test
     fun exitReportsAreToldApartByName() {
         assertTrue(CrashLog.isExitReport(File("crash-1732000000300-exit.txt")))
         assertFalse(CrashLog.isExitReport(File("crash-1732000000300.txt")))

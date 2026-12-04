@@ -104,26 +104,41 @@ class AppSettings(context: Context) {
      * Per-series template memory (normalized title → template key), so a
      * standup series defaults to the standup template while a sales series
      * defaults to the sales report — independent of the global last-used.
+     * Stored against a digest of the title, never its words
+     * ([SeriesTemplates]).
      */
     fun seriesTemplate(seriesKey: String): String? {
         if (seriesKey.isBlank()) return null
-        return try {
-            org.json.JSONObject(prefs.getString("series_templates", "{}") ?: "{}")
-                .optString(seriesKey).takeIf { it.isNotBlank() }
-        } catch (_: Exception) {
-            null
-        }
+        return SeriesTemplates.lookup(prefs.getString(SeriesTemplates.KEY, null), seriesKey)
     }
 
     fun setSeriesTemplate(seriesKey: String, templateKey: String) {
         if (seriesKey.isBlank()) return
         try {
-            val map = org.json.JSONObject(
-                prefs.getString("series_templates", "{}") ?: "{}"
+            val map = SeriesTemplates.with(
+                prefs.getString(SeriesTemplates.KEY, null), seriesKey, templateKey
             )
-            map.put(seriesKey, templateKey)
-            prefs.edit().putString("series_templates", map.toString()).apply()
+            prefs.edit().putString(SeriesTemplates.KEY, map).apply()
         } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * One-shot upgrade step: rewrites series keys stored as title words into
+     * digests ([SeriesTemplates.migrate]). Runs from RecapApp.onCreate,
+     * before anything reads the map; one preference read on every later
+     * start. Nothing here may stop the app from starting.
+     */
+    fun migrateSeriesTemplates() {
+        try {
+            if (prefs.getBoolean(SeriesTemplates.KEY_MIGRATED, false)) return
+            val edit = prefs.edit().putBoolean(SeriesTemplates.KEY_MIGRATED, true)
+            prefs.getString(SeriesTemplates.KEY, null)?.let {
+                edit.putString(SeriesTemplates.KEY, SeriesTemplates.migrate(it))
+            }
+            edit.apply()
+        } catch (_: Throwable) {
+            // Tried again at the next start; the map is read as before.
         }
     }
 
