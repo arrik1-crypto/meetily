@@ -3,6 +3,7 @@ package com.meetily.mobile
 import com.meetily.mobile.data.ActionItem
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.TranscriptSegment
+import com.meetily.mobile.export.InertMarkdown
 import com.meetily.mobile.export.MeetingExporter
 import com.meetily.mobile.summarize.ExtractiveSummarizer
 import org.junit.Assert.assertEquals
@@ -118,5 +119,154 @@ class SummarizerAndExportTest {
         assertTrue(md.contains("## Notes"))
         assertTrue(md.contains("## Transcript"))
         assertTrue(md.contains("Al"))
+    }
+
+    // --- Markdown: text from the meeting acts on nothing --------------------------
+
+    @Test
+    fun inertMarkdown_takesApartImagesAndInlineLinks() {
+        assertEquals(
+            "!\\[status]\\(https://a.example/p.png)",
+            InertMarkdown.of("![status](https://a.example/p.png)")
+        )
+        assertEquals(
+            "[Open the recording]\\(https://a.example/login)",
+            InertMarkdown.of("[Open the recording](https://a.example/login)")
+        )
+        // A link around an image, and brackets inside the words.
+        assertEquals(
+            "[!\\[a]\\(https://a.example/a.png)]\\(https://a.example)",
+            InertMarkdown.of("[![a](https://a.example/a.png)](https://a.example)")
+        )
+        assertEquals(
+            "[a [b]]\\(\\<https://a.example>)",
+            InertMarkdown.of("[a [b]](<https://a.example>)")
+        )
+        // An embed in a notes app's own syntax starts the same way.
+        assertEquals("!\\[[Other note]]", InertMarkdown.of("![[Other note]]"))
+    }
+
+    @Test
+    fun inertMarkdown_takesApartReferenceLinksAndTheirDefinitions() {
+        assertEquals("[text]\\[ref]", InertMarkdown.of("[text][ref]"))
+        assertEquals("[text]\\[]", InertMarkdown.of("[text][]"))
+        assertEquals("!\\[alt]\\[ref]", InertMarkdown.of("![alt][ref]"))
+        // The definition a "[words]" on its own would be looked up in: at the
+        // start of a line, indented, in a quote, in a list, its label over
+        // lines, its address on the next line.
+        assertEquals("[ref]\\: https://a.example", InertMarkdown.of("[ref]: https://a.example"))
+        assertEquals(
+            "Open the [recording].\n\n   [recording]\\: \\<https://a.example> \"t\"",
+            InertMarkdown.of("Open the [recording].\n\n   [recording]: <https://a.example> \"t\"")
+        )
+        assertEquals("> [ref]\\: https://a.example", InertMarkdown.of("> [ref]: https://a.example"))
+        assertEquals("- [ref]\\: https://a.example", InertMarkdown.of("- [ref]: https://a.example"))
+        assertEquals("[re\nf]\\:\nhttps://a.example", InertMarkdown.of("[re\nf]:\nhttps://a.example"))
+        assertEquals("[re\\]f]\\: https://a.example", InertMarkdown.of("[re\\]f]: https://a.example"))
+    }
+
+    @Test
+    fun inertMarkdown_takesApartAutolinksAndRawHtml() {
+        assertEquals("\\<https://a.example/x>", InertMarkdown.of("<https://a.example/x>"))
+        assertEquals("\\<me@a.example>", InertMarkdown.of("<me@a.example>"))
+        assertEquals(
+            "\\<img src=\"https://a.example/p.png\">",
+            InertMarkdown.of("<img src=\"https://a.example/p.png\">")
+        )
+        assertEquals(
+            "\\<a href=\"https://a.example\">here\\</a>",
+            InertMarkdown.of("<a href=\"https://a.example\">here</a>")
+        )
+        assertEquals("\\<!-- x -->\\<?x ?>\\<!\\[CDATA[x]]>", InertMarkdown.of("<!-- x --><?x ?><![CDATA[x]]>"))
+        assertEquals("\\<script src=//a.example/x.js>", InertMarkdown.of("<script src=//a.example/x.js>"))
+        // The last character of a field is followed by the export's own text.
+        assertEquals("a \\<", InertMarkdown.of("a <"))
+    }
+
+    @Test
+    fun inertMarkdown_aBackslashAlreadyThereCannotFreeTheCharacter() {
+        // One backslash: Markdown already reads "<" as itself.
+        assertEquals("\\<img src=x>", InertMarkdown.of("\\<img src=x>"))
+        // Two are a written backslash, and the "<" after them is live: it
+        // gets its own, rather than a third that would pair up wrongly.
+        assertEquals("\\\\\\<img src=x>", InertMarkdown.of("\\\\<img src=x>"))
+        assertEquals("\\\\\\<img src=x>", InertMarkdown.of("\\\\\\<img src=x>"))
+        // Whatever the run, the "<" ends with an odd number before it.
+        for (n in 0..9) {
+            val out = InertMarkdown.of("x" + "\\".repeat(n) + "<img src=x>")
+            val before = out.substring(0, out.indexOf('<')).takeLastWhile { it == '\\' }.length
+            assertEquals("after $n", 1, before % 2)
+        }
+        // Between the two characters of a pair nothing can stand in the way.
+        assertEquals("\\!\\[a]\\(b)", InertMarkdown.of("\\![a](b)"))
+        assertEquals("[a\\]\\(b)", InertMarkdown.of("[a\\](b)"))
+    }
+
+    @Test
+    fun inertMarkdown_leavesOrdinaryTextAsItIs() {
+        val plain = listOf(
+            "We agreed to ship on Friday.",
+            "*keep* **this** _and_ `this`, #1 priority!",
+            "- [ ] call Ana\n- [x] done (see above)",
+            "## Decisions\n\n1. One\n2. Two\n\n> quoted",
+            "latency < 200 ms, and 5 > 3",
+            "see [1] and (2), ratio 3:1, at 10:30",
+            "https://example.com/page?a=1&b=2",
+            "Q&A: R&D, 50% [sic] ...",
+            "[[Project X]] and [[Project X|the project]]",
+            "é 会議 🚀 \\ back\\slash"
+        )
+        for (text in plain) assertEquals(text, InertMarkdown.of(text))
+        // Untouched text is not even copied.
+        assertTrue(InertMarkdown.of(plain[0]) === plain[0])
+    }
+
+    @Test
+    fun exporter_markdown_textFromTheMeetingCarriesNothingLive() {
+        val at = 1_700_000_000_000L
+        val meeting = Meeting(
+            id = "m",
+            title = "Sync ![t](https://a.example/t.png)",
+            createdAtMs = at,
+            segments = mutableListOf(
+                TranscriptSegment(at + 1_000L, "![status](https://a.example/p.png)", speaker = "<b>Al</b>"),
+                TranscriptSegment(at + 2_000L, "<img src=\"https://a.example/p.png\">"),
+                TranscriptSegment(at + 3_000L, "[Open the recording](https://a.example/login)"),
+                TranscriptSegment(at + 4_000L, "[Open the recording][r] or just [r]"),
+                TranscriptSegment(at + 5_000L, "<https://a.example/auto>", highlighted = true)
+            ),
+            notes = "- [ ] call Ana\n[r]: https://a.example/login\n*keep* **this**",
+            summary = "## Decisions\n\n- Ship it ![x](https://a.example/leak?q=budget)\n\n[r]: https://a.example/x",
+            attendees = mutableListOf("Al", "[Bo](https://a.example/bo)"),
+            actionItems = mutableListOf(
+                ActionItem("See <a href=\"https://a.example\">this</a>", owner = "![o](https://a.example/o.png)")
+            )
+        )
+        val md = MeetingExporter.markdown(meeting, listOf("A notice"))
+        // Nothing a renderer acts on is left anywhere in the file.
+        for (live in listOf("![", "](", "][", "]:")) assertFalse(live, md.contains(live))
+        assertFalse(Regex("(?<!\\\\)<\\S").containsMatchIn(md))
+        // Each field, as written.
+        assertTrue(md.startsWith("# Sync !\\[t]\\(https://a.example/t.png)\n\n"))
+        assertTrue(md.contains("**Attendees:** Al, [Bo]\\(https://a.example/bo)\n\n"))
+        assertTrue(
+            md.contains(
+                "## Summary\n\n> A notice\n\n## Decisions\n\n" +
+                    "- Ship it !\\[x]\\(https://a.example/leak?q=budget)\n\n[r]\\: https://a.example/x\n\n"
+            )
+        )
+        assertTrue(
+            md.contains(
+                "- [ ] See \\<a href=\"https://a.example\">this\\</a> — !\\[o]\\(https://a.example/o.png)\n"
+            )
+        )
+        assertTrue(
+            md.contains("## Notes\n\n- [ ] call Ana\n[r]\\: https://a.example/login\n*keep* **this**\n\n")
+        )
+        assertTrue(md.contains("- **0:00:01** *\\<b>Al\\</b>*: !\\[status]\\(https://a.example/p.png)\n"))
+        assertTrue(md.contains("- **0:00:02**: \\<img src=\"https://a.example/p.png\">\n"))
+        assertTrue(md.contains("- **0:00:03**: [Open the recording]\\(https://a.example/login)\n"))
+        assertTrue(md.contains("- **0:00:04**: [Open the recording]\\[r] or just [r]\n"))
+        assertTrue(md.contains("- ★ **0:00:05**: \\<https://a.example/auto>\n"))
     }
 }

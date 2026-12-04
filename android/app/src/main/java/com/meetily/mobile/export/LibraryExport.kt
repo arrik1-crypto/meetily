@@ -130,11 +130,12 @@ object LibraryExport {
     /**
      * [title] as part of a file name. Gone: characters Windows, FAT and
      * exFAT refuse (\ / : * ? " < > |), control characters, and the ones
-     * notes apps read as link syntax (# ^ [ ]); whitespace runs collapse to
-     * one space; leading and trailing dots and spaces go (Windows drops
-     * them, and a leading dot hides the file); at most [MAX_TITLE_CHARS]
-     * characters, never cutting a character in two. Empty when nothing
-     * usable is left.
+     * notes apps read as link syntax (# ^ [ ]); characters that are not
+     * seen ([unseen]: a direction override would show the name with another
+     * ending than the ".md" it has); whitespace runs collapse to one space;
+     * leading and trailing dots and spaces go (Windows drops them, and a
+     * leading dot hides the file); at most [MAX_TITLE_CHARS] characters,
+     * never cutting a character in two. Empty when nothing usable is left.
      */
     fun sanitize(title: String): String {
         val out = StringBuilder(title.length)
@@ -144,7 +145,9 @@ object LibraryExport {
             if (Character.isHighSurrogate(ch) && i + 1 < title.length &&
                 Character.isLowSurrogate(title[i + 1])
             ) {
-                out.append(ch).append(title[i + 1])
+                if (!unseen(Character.toCodePoint(ch, title[i + 1]))) {
+                    out.append(ch).append(title[i + 1])
+                }
                 i += 2
                 continue
             }
@@ -152,6 +155,7 @@ object LibraryExport {
                 Character.isSurrogate(ch) -> Unit
                 ch.isWhitespace() || ch.code < 0x20 || ch.code in 0x7F..0x9F -> out.append(' ')
                 ch in FORBIDDEN -> out.append(' ')
+                unseen(ch.code) -> Unit
                 else -> out.append(ch)
             }
             i++
@@ -176,6 +180,20 @@ object LibraryExport {
             cut += size
         }
         return if (cut == name.length) name else name.substring(0, cut).trim(' ', '.')
+    }
+
+    /**
+     * Format characters (direction overrides, isolates and marks, zero-width
+     * characters, the byte order mark), private-use characters and code
+     * points that are no character. The single-meeting file names
+     * (MeetingExporter.suggestedFileName, MeetingShareFile.fileName) keep
+     * only letters, marks and digits, so they never had them.
+     */
+    private fun unseen(codePoint: Int): Boolean = when (Character.getType(codePoint)) {
+        Character.FORMAT.toInt(),
+        Character.PRIVATE_USE.toInt(),
+        Character.UNASSIGNED.toInt() -> true
+        else -> false
     }
 
     /** The title part's limit in UTF-8 bytes, leaving room for the date, a counter and ".md". */

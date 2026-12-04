@@ -43,6 +43,12 @@ object MeetingExporter {
      * the summary already carries word for word is not repeated. [text] is
      * the headings and labels (ExportText: English unless the caller loads
      * them from resources).
+     *
+     * Everything that came from the meeting (title, attendees, summary,
+     * action items, notes, speakers, transcript lines) is written through
+     * [InertMarkdown], so a notes app that opens the file loads no image and
+     * shows no link the text carried. The headings, bullets and notices are
+     * this function's own and stay Markdown.
      */
     fun markdown(
         meeting: Meeting,
@@ -52,33 +58,34 @@ object MeetingExporter {
         val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
             .format(Date(meeting.createdAtMs))
         return buildString {
-            append("# ").append(meeting.title).append("\n\n")
+            append("# ").append(InertMarkdown.of(meeting.title)).append("\n\n")
             append("**").append(text.date).append("** ").append(date).append("\n\n")
             if (meeting.attendees.isNotEmpty()) {
                 append("**").append(text.attendees).append("** ")
-                    .append(meeting.attendeesText()).append("\n\n")
+                    .append(InertMarkdown.of(meeting.attendeesText())).append("\n\n")
             }
             if (meeting.summary.isNotBlank()) {
                 append("## ").append(text.summary).append("\n\n")
                 for (notice in newNotices(meeting.summary, notices)) {
                     append("> ").append(notice).append("\n\n")
                 }
-                append(meeting.summary).append("\n\n")
+                append(InertMarkdown.of(meeting.summary)).append("\n\n")
             }
             if (meeting.actionItems.isNotEmpty()) {
                 append("## ").append(text.actionItems).append("\n\n")
                 for (item in meeting.actionItems) {
                     append(if (item.done) "- [x] " else "- [ ] ")
-                    append(item.task)
+                    append(InertMarkdown.of(item.task))
                     if (!item.owner.isNullOrBlank()) {
-                        append(" — ").append(item.owner)
+                        append(" — ").append(InertMarkdown.of(item.owner))
                     }
                     append('\n')
                 }
                 append('\n')
             }
             if (meeting.notes.isNotBlank()) {
-                append("## ").append(text.notes).append("\n\n").append(meeting.notes).append("\n\n")
+                append("## ").append(text.notes).append("\n\n")
+                    .append(InertMarkdown.of(meeting.notes)).append("\n\n")
             }
             if (meeting.segments.isNotEmpty()) {
                 append("## ").append(text.transcript).append("\n\n")
@@ -87,9 +94,9 @@ object MeetingExporter {
                     if (seg.highlighted) append("★ ")
                     append("**").append(ElapsedTime.label(seg, meeting.createdAtMs)).append("**")
                     if (!seg.speaker.isNullOrBlank()) {
-                        append(" *").append(seg.speaker).append("*")
+                        append(" *").append(InertMarkdown.of(seg.speaker)).append("*")
                     }
-                    append(": ").append(seg.text).append('\n')
+                    append(": ").append(InertMarkdown.of(seg.text)).append('\n')
                 }
             }
             if (meeting.photos.isNotEmpty()) {
