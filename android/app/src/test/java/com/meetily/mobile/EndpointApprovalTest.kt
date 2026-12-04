@@ -7,6 +7,7 @@ import com.meetily.mobile.security.EndpointApproval.Kind
 import com.meetily.mobile.security.EndpointApproval.ProbeKind
 import com.meetily.mobile.security.EndpointApproval.Record
 import com.meetily.mobile.security.EndpointApproval.Verdict
+import com.meetily.mobile.security.EndpointOrigin
 import com.meetily.mobile.security.NetworkIdentity
 import java.net.InetAddress
 import org.junit.Assert.assertEquals
@@ -337,5 +338,96 @@ class EndpointApprovalTest {
         val noAddress = EndpointApproval.upgradeBindings("", "sk-1", true)
         assertEquals("", noAddress.keyOrigin)
         assertTrue(noAddress.withdrawConsent)
+    }
+
+    // --- An approved https certificate ---------------------------------------
+
+    private fun origin(url: String): EndpointOrigin = EndpointOrigin.parse(url)!!
+
+    private val ownServer = origin("https://192.168.1.50:8443/v1")
+
+    @Test
+    fun anApprovalAppliesOnlyToHttpsAndItsOwnOrigin() {
+        val record = Record(origin = ownServer.key, certificate = "CERT")
+        assertEquals("CERT", EndpointApproval.approvedFor(record, ownServer))
+        // The path is not part of the origin.
+        assertEquals("CERT", EndpointApproval.approvedFor(record, origin("https://192.168.1.50:8443/api")))
+        assertEquals("", EndpointApproval.approvedFor(record, origin("https://192.168.1.50:9443/v1")))
+        assertEquals("", EndpointApproval.approvedFor(record, origin("https://192.168.1.51:8443/v1")))
+        assertEquals("", EndpointApproval.approvedFor(Record(origin = "", certificate = "CERT"), ownServer))
+        val http = origin("http://192.168.1.50:8443/v1")
+        assertEquals("", EndpointApproval.approvedFor(Record(origin = http.key, certificate = "CERT"), http))
+        val phone = origin("https://localhost:8443/v1")
+        assertEquals(
+            "CERT",
+            EndpointApproval.approvedFor(Record(origin = phone.key, certificate = "CERT"), phone)
+        )
+    }
+
+    @Test
+    fun aHostThatIsNotApprovableNeverConsultsAStoredApproval() {
+        // A record holding a certificate for exactly that origin is still not
+        // used: only Android's own check applies there.
+        for (url in listOf(
+            "https://nas.lan:8443/v1", "https://ollama.local/v1", "https://8.8.8.8/v1",
+            "https://api.example.com/v1", "https://host.example.ts.net/v1"
+        )) {
+            val o = origin(url)
+            val record = Record(origin = o.key, certificate = "CERT")
+            assertEquals(url, "", EndpointApproval.approvedFor(record, o))
+            var read = false
+            assertFalse(url, EndpointApproval.shouldCheckCertificate(true, o, record) { read = true; true })
+            assertFalse(url, read)
+        }
+    }
+
+    @Test
+    fun saveChecksTheCertificateOnlyWhenThereIsNoUsableApproval() {
+        val none = Record(origin = ownServer.key)
+        val approved = Record(origin = ownServer.key, certificate = "CERT")
+        val readable: (String) -> Boolean = { it == "CERT" }
+        assertTrue(EndpointApproval.shouldCheckCertificate(true, ownServer, none, readable))
+        // An approval for the unchanged origin: no check, no handshake.
+        assertFalse(EndpointApproval.shouldCheckCertificate(true, ownServer, approved, readable))
+        // One that cannot be read is checked again.
+        assertTrue(
+            EndpointApproval.shouldCheckCertificate(
+                true, ownServer, approved.copy(certificate = "BROKEN"), readable
+            )
+        )
+        // The origin changed: the approval was for another server.
+        assertTrue(
+            EndpointApproval.shouldCheckCertificate(
+                true, origin("https://192.168.1.60:8443/v1"), approved, readable
+            )
+        )
+        // Not in use, no address, plain http: nothing to check.
+        assertFalse(EndpointApproval.shouldCheckCertificate(false, ownServer, none, readable))
+        assertFalse(EndpointApproval.shouldCheckCertificate(true, null, none, readable))
+        assertFalse(
+            EndpointApproval.shouldCheckCertificate(true, origin("http://192.168.1.50/v1"), none, readable)
+        )
+        assertTrue(
+            EndpointApproval.shouldCheckCertificate(true, origin("https://localhost:8443/v1"), none, readable)
+        )
+    }
+
+    @Test
+    fun theCertificateStepOfASave() {
+        val readable: (String) -> Boolean = { it == "OLD" || it == "NEW" }
+        val stored = Record(origin = ownServer.key, certificate = "OLD")
+        assertEquals("NEW", EndpointApproval.withCertificate(stored, "NEW", readable).certificate)
+        assertEquals(stored, EndpointApproval.withCertificate(stored, null, readable))
+        assertEquals(
+            "",
+            EndpointApproval.withCertificate(stored.copy(certificate = "BROKEN"), null, readable).certificate
+        )
+        assertEquals(Record(), EndpointApproval.withCertificate(Record(), null) { false })
+        // A new origin starts without the old one's approval.
+        val moved = EndpointApproval.afterSave(stored, "https://192.168.1.60:8443", null, null, false)
+        assertEquals("", EndpointApproval.withCertificate(moved, null, readable).certificate)
+        // The same origin keeps it, also when Use AI is off and nothing is asked.
+        val kept = EndpointApproval.afterSave(stored, ownServer.key, null, null, false)
+        assertEquals("OLD", EndpointApproval.withCertificate(kept, null, readable).certificate)
     }
 }

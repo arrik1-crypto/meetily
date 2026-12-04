@@ -32,7 +32,10 @@ object EndpointApproval {
     /** Networks remembered for one address; the one confirmed longest ago goes first. */
     const val MAX_NETWORKS = 8
 
-    /** What is stored about the plain http address in use. */
+    /**
+     * What is stored about the address in use: for plain http its
+     * confirmation, for https a certificate the user approved.
+     */
     data class Record(
         /** The EndpointOrigin key the rest belongs to. */
         val origin: String = "",
@@ -44,7 +47,13 @@ object EndpointApproval {
          * The fingerprint of a network a request to [origin] was refused on
          * since the last answer at Save; "" for none.
          */
-        val refused: String = ""
+        val refused: String = "",
+        /**
+         * The server certificate approved for [origin] (EndpointCertificate
+         * .encode), "" for none. Only an https [origin] whose host is
+         * EndpointCertificate.approvable ever has one.
+         */
+        val certificate: String = ""
     )
 
     enum class Verdict { ALLOW, UNCONFIRMED, OTHER_NETWORK }
@@ -147,7 +156,8 @@ object EndpointApproval {
 
     /**
      * The record after a Save of [originKey]. A new origin starts afresh:
-     * the confirmation and networks of another address are not this one's.
+     * the confirmation, networks and approved certificate of another
+     * address are not this one's.
      * [ack], when it differs from the one stored, replaces it and empties the
      * networks; [network] is added, or moved to the end, keeping the last
      * [MAX_NETWORKS]; [clearRefused] forgets the noted refusal.
@@ -167,6 +177,53 @@ object EndpointApproval {
         if (clearRefused) out = out.copy(refused = "")
         return out
     }
+
+    // --- An approved https certificate ------------------------------------
+
+    /**
+     * The certificate stored for [origin], "" when none applies. Only an
+     * https address whose host is EndpointCertificate.approvable can have
+     * one, and only the origin it was approved for. Any other host gets
+     * Android's own check whatever is stored: for it the record is not read.
+     */
+    fun approvedFor(record: Record, origin: EndpointOrigin): String {
+        if (origin.scheme != "https" || !EndpointCertificate.approvable(origin.host)) return ""
+        return if (record.origin == origin.key) record.certificate else ""
+    }
+
+    /**
+     * Whether Save checks the certificate of [origin]'s server: while it is
+     * the endpoint in use ([inUse]), for an https address whose host is
+     * approvable, when no certificate approved for it can be read
+     * ([readable]). Nothing is checked while one can: replacing an approval
+     * is Forget certificate, then Save. Any other host returns before the
+     * record is read, with no lookup.
+     */
+    fun shouldCheckCertificate(
+        inUse: Boolean,
+        origin: EndpointOrigin?,
+        record: Record,
+        readable: (String) -> Boolean
+    ): Boolean {
+        if (!inUse || origin == null) return false
+        if (origin.scheme != "https" || !EndpointCertificate.approvable(origin.host)) return false
+        val stored = approvedFor(record, origin)
+        return stored.isEmpty() || !readable(stored)
+    }
+
+    /**
+     * [record] after the certificate step of a Save: the certificate
+     * approved in this Save ([approved]), else the stored one while it can
+     * be read ([readable]), else none. A stored value that cannot be read
+     * is cleared, so the next Save checks the server again.
+     */
+    fun withCertificate(record: Record, approved: String?, readable: (String) -> Boolean): Record =
+        when {
+            approved != null -> record.copy(certificate = approved)
+            record.certificate.isNotEmpty() && !readable(record.certificate) ->
+                record.copy(certificate = "")
+            else -> record
+        }
 
     // --- The API key's origin ---------------------------------------------
 
