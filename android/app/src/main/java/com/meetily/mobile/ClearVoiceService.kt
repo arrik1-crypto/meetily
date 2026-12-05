@@ -19,6 +19,7 @@ import androidx.core.app.NotificationCompat
 import com.meetily.mobile.data.AudioStore
 import com.meetily.mobile.data.ClearVoice
 import com.meetily.mobile.data.MeetingStore
+import com.meetily.mobile.security.NotificationUnlock
 import com.meetily.mobile.whisper.ImportEta
 import com.meetily.mobile.whisper.SpeechEnhancer
 import java.util.concurrent.CopyOnWriteArraySet
@@ -87,6 +88,13 @@ class ClearVoiceService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
+        // A Stop tapped in the notification of a locked phone is left alone
+        // (NotificationUnlock): as any start that changes nothing, it keeps
+        // the service only for a run under way.
+        if (NotificationUnlock.refuses(this, intent)) {
+            if (!isRunning) stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_CANCEL -> {
                 if (isRunning) cancelRequested = true else stopSelfResult(startId)
@@ -342,7 +350,7 @@ class ClearVoiceService : Service() {
     private fun buildNotification(meetingId: String?): Notification {
         val cancelIntent = PendingIntent.getService(
             this, REQUEST_CANCEL,
-            Intent(this, ClearVoiceService::class.java).setAction(ACTION_CANCEL),
+            NotificationUnlock.intent(this, ClearVoiceService::class.java, ACTION_CANCEL),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val left = minutesLeft
@@ -358,7 +366,10 @@ class ClearVoiceService : Service() {
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(openMeeting(meetingId, REQUEST_OPEN))
-            .addAction(0, getString(R.string.clearvoice_stop), cancelIntent)
+            // Needs the phone unlocked (NotificationUnlock).
+            .addAction(
+                NotificationUnlock.button(0, getString(R.string.clearvoice_stop), cancelIntent)
+            )
         // Always the user's own tap on the player: a Live Update on Android
         // 16 (LiveUpdates), but not for a start that is only being refused.
         val live = isRunning && !timedOut && LiveUpdates.requestsPromotion(

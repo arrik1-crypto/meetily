@@ -243,6 +243,7 @@ object AlignerModels {
                 target = archive,
                 label = model.fileName,
                 expectedSha256 = model.sha256,
+                maxBytes = ResumeLogic.maxBytes(model.approxSizeMb),
                 cancelled = cancelled,
                 onBytes = ResumableDownload.percentReporter { p -> onProgress(p * DOWNLOAD_SHARE / 100) }
             )

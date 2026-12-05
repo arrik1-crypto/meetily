@@ -92,7 +92,8 @@ object TrashUi {
         val app = activity.applicationContext
         worker.execute {
             val trash = MeetingTrash(app)
-            val restored = batch.moved.count { trash.undo(it) == MeetingTrash.Restore.RESTORED }
+            val back = batch.moved.filter { trash.undo(it) == MeetingTrash.Restore.RESTORED }
+            val restored = back.size
             if (restored > 0) settleRestored(app)
             // Put back still waiting for a charger: make sure plugging in
             // wakes it, as queueing it did (JobGate).
@@ -105,6 +106,13 @@ object TrashUi {
                     Toast.LENGTH_SHORT
                 ).show()
                 if (!activity.isFinishing && !activity.isDestroyed) onChanged()
+            }
+            // The move cancelled their reminders' alarms (MeetingTrash). Armed
+            // again once the meetings are back on screen, since that reads
+            // every meeting's action items, and only when one had a reminder.
+            // Still on this worker, so a delete made meanwhile comes after.
+            if (back.any { it.hadReminders }) {
+                runCatching { com.meetily.mobile.reminders.Reminders.rescheduleAll(app) }
             }
         }
     }

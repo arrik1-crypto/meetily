@@ -338,8 +338,8 @@ class MeetingReplace(
 
     /**
      * Moves a reminder to an action item's new wording. Its alarm is keyed
-     * on the task text, and the receiver looks the item up by it, so the
-     * alarm armed for the old wording would fire and find nothing. One
+     * on the task text, and the receiver looks the item up by its digest,
+     * so the alarm armed for the old wording would fire and find nothing. One
      * already delivered stays delivered, or the next re-arm after a restart
      * would post it again under the new wording.
      */

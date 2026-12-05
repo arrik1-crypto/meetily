@@ -67,6 +67,25 @@ class EndpointGuardTest {
         expectBlocked("http://", localOnly = false)
     }
 
+    @Test
+    fun aRefusalNeverRepeatsTheAddress() {
+        // Its message is saved into a meeting's summary and shown in a
+        // notification; the address can carry a password or a key.
+        for (url in listOf(
+            "http://user:secret@my_nas:11434/v1",
+            "ht tp://secret-host/v1?key=secret"
+        )) {
+            try {
+                EndpointGuard.check(url, localOnly = true)
+                fail("expected $url to be blocked")
+            } catch (e: EndpointGuard.BlockedEndpointException) {
+                assertFalse(e.message.orEmpty().contains("secret"))
+                assertFalse(e.savedText.contains("secret"))
+                assertFalse(e.message.orEmpty().contains(url))
+            }
+        }
+    }
+
     // --- Address pinning policy ------------------------------------------
     //
     // The socket wiring cannot be exercised off-device, but the decision it

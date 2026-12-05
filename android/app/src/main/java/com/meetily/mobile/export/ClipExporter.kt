@@ -21,8 +21,11 @@ object ClipExporter {
     private const val MAX_CLIP_MS = 5 * 60_000L
     private const val KEEP_CLIPS = 4
 
+    /** The folder clips are written to, inside the audio folder; no recording may take its name. */
+    const val CLIPS_DIR = "clips"
+
     fun clipsDir(context: Context): File =
-        File(AudioStore.dir(context), "clips").apply { mkdirs() }
+        File(AudioStore.dir(context), CLIPS_DIR).apply { mkdirs() }
 
     /**
      * Blocking (decode runs far above realtime, but call off the main

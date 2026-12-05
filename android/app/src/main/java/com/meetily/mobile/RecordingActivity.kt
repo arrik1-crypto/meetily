@@ -1110,7 +1110,9 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
      * the user had asserted "this recording is that meeting".
      */
     private fun readNudgeExtras(from: Intent?) {
-        val title = from?.getStringExtra(EXTRA_NUDGE_TITLE).orEmpty()
+        // A calendar event's title: cleaned where the calendar is read, and
+        // here again for a nudge that an earlier version posted.
+        val title = CalendarHelper.cleanTitle(from?.getStringExtra(EXTRA_NUDGE_TITLE))
         val id = from?.getLongExtra(EXTRA_NUDGE_EVENT_ID, 0L) ?: 0L
         if (title.isNotBlank() && id != 0L) {
             nudgeTitle = title

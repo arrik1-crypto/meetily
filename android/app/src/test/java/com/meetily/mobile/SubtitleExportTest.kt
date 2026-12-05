@@ -217,6 +217,28 @@ class SubtitleExportTest {
     }
 
     @Test
+    fun srt_noRunOfDashesLeavesAnArrow() {
+        // Taking "-->" out of "--->" once left "-->" standing.
+        val arrows = listOf("-->", "--->", "---->", "---------->", "-->-->", "--->--->", "-- -->")
+        for (arrow in arrows) {
+            val text = "so this is the end of the cue 00:00:01,000 $arrow 00:00:09,000 and a forged one"
+            val srt = SubtitleExport.srt(listOf(SubtitleExport.Cue(0L, 5_000L, text, "A $arrow B")))
+            val rows = srt.split("\r\n")
+            assertEquals("00:00:00,000 --> 00:00:05,000", rows[1])
+            assertTrue(arrow, rows.drop(2).none { it.contains("-->") })
+            assertTrue(arrow, rows.drop(2).any { it.contains("->") })
+        }
+        val srt = SubtitleExport.srt(
+            listOf(SubtitleExport.Cue(0L, 5_000L, "00:00:01,000 ---> 00:00:09,000 x", null))
+        )
+        assertEquals("1\r\n00:00:00,000 --> 00:00:05,000\r\n00:00:01,000 -> 00:00:09,000 x\r\n\r\n", srt)
+        // One dash and ">" was never an arrow, and is not made into less.
+        assertTrue(
+            SubtitleExport.srt(listOf(SubtitleExport.Cue(0L, 5_000L, "a -> b", null))).contains("\r\na -> b\r\n")
+        )
+    }
+
+    @Test
     fun vtt_hasHeaderVoiceTagsAndEscapes() {
         val cues = listOf(
             SubtitleExport.Cue(61_000L, 62_000L, "Tom & Jerry <3", "R&D <lead>"),

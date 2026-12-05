@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.biometric.BiometricPrompt
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
@@ -32,6 +33,10 @@ import com.meetily.mobile.security.AppLock
 import com.meetily.mobile.summarize.SummaryTemplates
 import com.meetily.mobile.reminders.Reminders
 import com.meetily.mobile.security.BackupCrypto
+import com.meetily.mobile.security.EndpointApproval
+import com.meetily.mobile.security.EndpointCertificate
+import com.meetily.mobile.security.EndpointOrigin
+import com.meetily.mobile.security.EndpointTrust
 import com.meetily.mobile.whisper.CaptureTuning
 import com.meetily.mobile.whisper.DiarizationModel
 import com.meetily.mobile.whisper.DiarizationModels
@@ -44,6 +49,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var useLlmSwitch: MaterialSwitch
     private lateinit var offlineSwitch: MaterialSwitch
+    private lateinit var offlineDesc: TextView
     private lateinit var muteSoundsSwitch: MaterialSwitch
     private lateinit var whisperSwitch: MaterialSwitch
     private lateinit var calendarSwitch: MaterialSwitch
@@ -72,6 +78,41 @@ class SettingsActivity : AppCompatActivity() {
      * choice the user has already made.
      */
     private var systemEngineConfirmed = false
+
+    /**
+     * This phone has an offline recognizer the speech service can use
+     * (RecognizerChoice.onDeviceOnPhone). It cannot change while the screen
+     * is up, so it is asked once.
+     */
+    private var onDeviceOnPhone = false
+
+    /**
+     * The warning for turning "Prefer on-device transcription" off is up and
+     * unanswered. Kept across recreation, which takes the dialog away while
+     * the switch stays off: the new screen asks again.
+     */
+    private var offlineOffAsking = false
+
+    /**
+     * The saved state is being put back, which runs the switches' listeners.
+     * That is not the user turning "Prefer on-device transcription" off, and
+     * the engine switch below it is restored later, so what it says at that
+     * moment is the stored engine rather than the one on screen.
+     */
+    private var restoringSwitches = false
+
+    /**
+     * The voiceprint capture this screen started and still owns. Ended, with
+     * nothing saved, when the screen stops or is destroyed (EnrollmentCapture).
+     */
+    private var enrollment: EnrollmentCapture? = null
+
+    /**
+     * Turning the app lock off was confirmed with the unlock on this screen;
+     * Save may store it. Kept across recreation for the same reason as
+     * [systemEngineConfirmed]: the restored switch runs its listener again.
+     */
+    private var appLockOffConfirmed = false
 
     /**
      * The file the picker made for an encrypted backup while its passphrase
@@ -140,6 +181,10 @@ class SettingsActivity : AppCompatActivity() {
     private val whisperCancel: View by lazy { findViewById(R.id.modelDownloadCancel) }
     private val diarizeCancel: View by lazy { findViewById(R.id.diarizeDownloadCancel) }
     private val llmCancel: View by lazy { findViewById(R.id.localLlmDownloadCancel) }
+
+    // The approved server certificate's line under the address field.
+    private val certStatus: TextView by lazy { findViewById(R.id.llmCertStatus) }
+    private val certForget: View by lazy { findViewById(R.id.llmCertForget) }
 
     /** The word re-timing model's row (AlignModelRow). */
     private val alignRow: AlignModelRow by lazy {
@@ -342,6 +387,9 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        // A voiceprint capture is on screen or it is not running: the
+        // microphone closes and nothing is saved.
+        enrollment?.orphan()
         if (LibraryExportRunner.listener === libraryExportListener) LibraryExportRunner.listener = null
         downloadService?.let { if (it.observer === downloadObserver) it.observer = null }
         if (downloadBound) {
@@ -353,6 +401,13 @@ class SettingsActivity : AppCompatActivity() {
         }
         downloadService = null
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        // onStop has normally done this; a screen destroyed without it must
+        // not leave a capture running either.
+        enrollment?.orphan()
+        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -383,6 +438,7 @@ class SettingsActivity : AppCompatActivity() {
 
         useLlmSwitch = findViewById(R.id.useLlmSwitch)
         offlineSwitch = findViewById(R.id.offlineSwitch)
+        offlineDesc = findViewById(R.id.offlineDesc)
         muteSoundsSwitch = findViewById(R.id.muteSoundsSwitch)
         whisperSwitch = findViewById(R.id.whisperSwitch)
         calendarSwitch = findViewById(R.id.calendarSwitch)
@@ -402,10 +458,14 @@ class SettingsActivity : AppCompatActivity() {
 
         useLlmSwitch.isChecked = settings.useLlm
         offlineSwitch.isChecked = settings.preferOfflineRecognition
+        onDeviceOnPhone = RecognizerChoice.onDeviceOnPhone(this)
+        updateOfflineDesc()
         muteSoundsSwitch.isChecked = settings.muteRecognizerSounds
         whisperSwitch.isChecked = settings.transcriptionEngine == "whisper"
         systemEngineConfirmed =
             savedInstanceState?.getBoolean(KEY_SYSTEM_ENGINE_OK, false) ?: false
+        offlineOffAsking =
+            savedInstanceState?.getBoolean(KEY_OFFLINE_OFF_ASKING, false) ?: false
         diarizeSwitch.isChecked = settings.diarizationEnabled
         findViewById<MaterialSwitch>(R.id.translateSwitch).isChecked = settings.whisperTranslate
         findViewById<MaterialSwitch>(R.id.vadSwitch).isChecked = settings.vadSpeechGate
@@ -451,6 +511,8 @@ class SettingsActivity : AppCompatActivity() {
         urlInput.setText(settings.llmBaseUrl)
         keyInput.setText(settings.llmApiKey)
         modelInput.setText(settings.llmModel)
+        renderCertificateStatus()
+        certForget.setOnClickListener { confirmForgetCertificate() }
 
         updateLlmSectionVisibility()
         setUpLlmEngine()
@@ -475,6 +537,16 @@ class SettingsActivity : AppCompatActivity() {
                 }.start()
             } else if (!systemEngineConfirmed) {
                 confirmSystemEngine()
+            }
+        }
+        offlineSwitch.setOnCheckedChangeListener { _, checked ->
+            updateOfflineDesc()
+            if (!restoringSwitches &&
+                RecognizerChoice.offNeedsWarning(
+                    checked, speechServiceSelected = !whisperSwitch.isChecked
+                )
+            ) {
+                confirmOfflineOff()
             }
         }
         manageModelsButton.setOnClickListener { showModelDialog() }
@@ -512,6 +584,7 @@ class SettingsActivity : AppCompatActivity() {
 
         setUpStorageSection()
 
+        appLockOffConfirmed = savedInstanceState?.getBoolean(KEY_LOCK_OFF_OK, false) ?: false
         setUpSecuritySection()
         findViewById<View>(R.id.privacyLink).setOnClickListener {
             startActivity(Intent(this, PrivacyActivity::class.java))
@@ -522,30 +595,523 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.termsLink).setOnClickListener {
             startActivity(Intent(this, TermsActivity::class.java))
         }
-        findViewById<View>(R.id.reportBugLink).setOnClickListener {
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, getString(R.string.bug_report_subject))
-                putExtra(
-                    Intent.EXTRA_TEXT,
-                    com.meetily.mobile.diag.CrashLog.bugReportText(this@SettingsActivity)
-                )
-            }
-            com.meetily.mobile.export.MeetingShareFile.clearAll(this)
-            startActivity(Intent.createChooser(send, getString(R.string.report_bug)))
-        }
+        findViewById<View>(R.id.reportBugLink).setOnClickListener { askToAttachCrash() }
 
-        findViewById<View>(R.id.saveButton).setOnClickListener {
-            persistAll()
-            // Nudge/reminder alarms depend on the just-saved settings.
-            Thread { Reminders.rescheduleAll(applicationContext) }.start()
-            Toast.makeText(this, R.string.settings_saved, Toast.LENGTH_SHORT).show()
-            if (!askLocalNetworkAfterSave()) finish()
-        }
+        findViewById<View>(R.id.saveButton).setOnClickListener { beginSave() }
 
         // An encrypted backup's passphrase was being asked for when this
         // screen was re-created: ask again for the file the picker made.
         savedInstanceState?.getString(KEY_PENDING_BACKUP)?.let { promptExportPassphrase(Uri.parse(it)) }
+    }
+
+    // --- Save -------------------------------------------------------------
+
+    /**
+     * One Save's answers about the AI endpoint, gathered by its questions
+     * before anything is written ([commitSave]). Back on any question, or a
+     * screen re-created on the way, drops it and nothing is saved.
+     */
+    private class SavePlan(val url: String, var key: String, val origin: EndpointOrigin?) {
+        /** The origin the saved key belongs to (llm_api_key_origin). */
+        var keyOrigin = ""
+
+        /** "Send automatically" accepted (true) or declined in this Save; null if not asked. */
+        var autoSend: Boolean? = null
+
+        /** The plain http notice accepted in this Save (EndpointApproval.Kind.ack), if any. */
+        var ack: String? = null
+
+        /** The network to record for the address, if any. */
+        var network: String? = null
+
+        /** Forget the network a request was refused on: the question about it was answered. */
+        var clearRefused = false
+
+        /** Saved, but this host could not be looked up: said after saving. */
+        var unresolvedHost: String? = null
+
+        /** A server certificate approved in this Save (EndpointCertificate.encode). */
+        var approveCertificate: String? = null
+
+        /** Said after saving: why the certificate cannot be used, or was not checked. */
+        var certificateNotice: String? = null
+    }
+
+    /** A Save is asking its questions; another tap waits for it. */
+    private var saveInProgress = false
+
+    /**
+     * Save, step 1: a key that cannot go in a header is sent back to be
+     * typed again, before anything is saved. Checked while the key field
+     * can be seen; a key kept from before in a hidden field is refused at
+     * use instead (LlmClient), so a Save of unrelated settings is never
+     * blocked by a field the user cannot reach.
+     */
+    private fun beginSave() {
+        if (saveInProgress) return
+        val url = urlInput.text.toString().trim()
+        val key = keyInput.text.toString().trim()
+        val keyVisible = useLlmSwitch.isChecked && settings.llmEngine != "local"
+        if (keyVisible && !EndpointApproval.isValidKey(key)) {
+            AlertDialog.Builder(this)
+                .setMessage(R.string.endpoint_key_invalid)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+            keyInput.requestFocus()
+            return
+        }
+        saveInProgress = true
+        askKeyMove(SavePlan(url, key, EndpointOrigin.parse(url)))
+    }
+
+    /**
+     * Step 2: the stored key goes to a new address only when asked. A key
+     * typed on this visit is meant for the address beside it.
+     */
+    private fun askKeyMove(plan: SavePlan) {
+        val origin = plan.origin
+        val storedKey = settings.llmApiKey
+        val storedOrigin = settings.llmApiKeyOrigin
+        if (origin == null ||
+            !EndpointApproval.needsKeyQuestion(plan.key, storedKey, storedOrigin, origin.key)
+        ) {
+            plan.keyOrigin =
+                EndpointApproval.keyOriginAfterSave(plan.key, storedKey, storedOrigin, origin?.key)
+            checkPlainHttp(plan)
+            return
+        }
+        val from = EndpointOrigin.parse(storedOrigin)
+        val (fromLabel, toLabel) =
+            if (from != null) EndpointOrigin.labels(from, origin) else storedOrigin to origin.host
+        AlertDialog.Builder(this)
+            .setTitle(R.string.endpoint_key_move_title)
+            .setMessage(
+                getString(
+                    if (origin.scheme == "http") {
+                        R.string.endpoint_key_move_body_http
+                    } else {
+                        R.string.endpoint_key_move_body
+                    },
+                    fromLabel, toLabel
+                )
+            )
+            .setPositiveButton(R.string.endpoint_key_move_send) { _, _ ->
+                plan.keyOrigin = origin.key
+                checkPlainHttp(plan)
+            }
+            .setNegativeButton(R.string.endpoint_key_move_remove) { _, _ ->
+                plan.key = ""
+                plan.keyOrigin = ""
+                checkPlainHttp(plan)
+            }
+            .setOnCancelListener { abandonSave() }
+            .show()
+    }
+
+    /**
+     * Step 3: a plain http address is used only once confirmed here, with
+     * the notice for where it leads (EndpointApproval.httpStep). Asked only
+     * while it is the endpoint in use; an address saved otherwise stays
+     * unconfirmed and is refused until a Save with it in use. A name is
+     * looked up off the main thread, for at most [PROBE_TIMEOUT_MS], with
+     * the endpoint's fields held meanwhile ([holdEndpointFields]);
+     * "localhost" and an IP literal need no lookup.
+     * Any other address goes on to the certificate step ([checkCertificate]).
+     */
+    private fun checkPlainHttp(plan: SavePlan) {
+        if (isFinishing || isDestroyed) return
+        val origin = plan.origin
+        if (!useLlmSwitch.isChecked || settings.llmEngine == "local" ||
+            origin == null || origin.scheme != "http"
+        ) {
+            checkCertificate(plan)
+            return
+        }
+        EndpointTrust.probeKnown(this, origin)?.let {
+            onProbe(plan, origin, it)
+            return
+        }
+        holdEndpointFields(true)
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var answered = false
+        fun deliver(probe: EndpointTrust.Probe) {
+            if (answered) return
+            answered = true
+            holdEndpointFields(false)
+            if (isFinishing || isDestroyed) return
+            onProbe(plan, origin, probe)
+        }
+        val timeout = Runnable {
+            deliver(EndpointTrust.Probe(EndpointApproval.ProbeKind.UNRESOLVED, ""))
+        }
+        handler.postDelayed(timeout, PROBE_TIMEOUT_MS)
+        val app = applicationContext
+        Thread {
+            val probe = EndpointTrust.probe(app, origin)
+            runOnUiThread {
+                handler.removeCallbacks(timeout)
+                deliver(probe)
+            }
+        }.start()
+    }
+
+    private fun onProbe(plan: SavePlan, origin: EndpointOrigin, probe: EndpointTrust.Probe) {
+        val step = EndpointApproval.httpStep(
+            settings.endpointTrust(), origin.key, probe.kind, probe.network
+        )
+        when (step) {
+            EndpointApproval.HttpStep.NOTHING -> askAutoSend(plan)
+            EndpointApproval.HttpStep.REFRESH_NETWORK -> {
+                plan.network = probe.network
+                askAutoSend(plan)
+            }
+            EndpointApproval.HttpStep.TELL_UNRESOLVED -> {
+                plan.unresolvedHost = origin.host
+                askAutoSend(plan)
+            }
+            EndpointApproval.HttpStep.ASK_LOOPBACK -> confirmPlainHttp(
+                plan,
+                R.string.endpoint_http_loopback_title,
+                getString(R.string.endpoint_http_loopback_body, origin.key),
+                R.string.endpoint_http_confirm
+            ) { plan.ack = EndpointApproval.Kind.HTTP_LOOPBACK.ack }
+            EndpointApproval.HttpStep.ASK_LAN,
+            EndpointApproval.HttpStep.ASK_LAN_UNKNOWN_NETWORK -> {
+                var body = getString(R.string.endpoint_http_lan_body, origin.key)
+                if (step == EndpointApproval.HttpStep.ASK_LAN_UNKNOWN_NETWORK) {
+                    body += "\n\n" + getString(R.string.endpoint_http_lan_unknown)
+                }
+                // Either answer settles a refusal noted on this network.
+                plan.clearRefused = true
+                confirmPlainHttp(
+                    plan, R.string.endpoint_http_lan_title, body, R.string.endpoint_http_lan_confirm
+                ) {
+                    plan.ack = EndpointApproval.Kind.HTTP_LAN.ack
+                    plan.network = probe.network
+                }
+            }
+        }
+    }
+
+    /** [onConfirm] on the first button; "Not now" saves the rest and records nothing. */
+    private fun confirmPlainHttp(
+        plan: SavePlan,
+        title: Int,
+        body: String,
+        confirm: Int,
+        onConfirm: () -> Unit
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(body)
+            .setPositiveButton(confirm) { _, _ ->
+                onConfirm()
+                askAutoSend(plan)
+            }
+            .setNegativeButton(R.string.endpoint_http_not_now) { _, _ -> askAutoSend(plan) }
+            .setOnCancelListener { abandonSave() }
+            .show()
+    }
+
+    /**
+     * Step 3 for https: the certificate of the user's own server on this
+     * phone or at a private IP address (EndpointCertificate). Checked while
+     * it is the endpoint in use and no approval for it can be read
+     * (EndpointApproval.shouldCheckCertificate); any other address, a name
+     * included, goes straight on, with no lookup and no connection. The
+     * check is up to three handshakes and no request, off the main thread,
+     * for at most [CERT_CHECK_TIMEOUT_MS], with the endpoint's fields held
+     * meanwhile ([holdEndpointFields]).
+     */
+    private fun checkCertificate(plan: SavePlan) {
+        if (isFinishing || isDestroyed) return
+        val origin = plan.origin
+        val inUse = useLlmSwitch.isChecked && settings.llmEngine != "local"
+        if (origin == null || !EndpointApproval.shouldCheckCertificate(
+                inUse, origin, settings.endpointTrust(), ::certificateReadable
+            )
+        ) {
+            askAutoSend(plan)
+            return
+        }
+        // "Could not check" is said only for an address changed in this Save.
+        val changed = origin.key != settings.llmOriginKey
+        holdEndpointFields(true)
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var answered = false
+        val slow = Runnable {
+            if (!answered && !isFinishing && !isDestroyed) {
+                Toast.makeText(this, R.string.endpoint_cert_checking, Toast.LENGTH_SHORT).show()
+            }
+        }
+        lateinit var timeout: Runnable
+        fun deliver(found: EndpointCertificate.Found) {
+            if (answered) return
+            answered = true
+            handler.removeCallbacks(slow)
+            handler.removeCallbacks(timeout)
+            holdEndpointFields(false)
+            if (isFinishing || isDestroyed) return
+            onCertificate(plan, origin, found, changed)
+        }
+        timeout = Runnable { deliver(EndpointCertificate.Found.NoAnswer) }
+        handler.postDelayed(slow, CERT_CHECK_TOAST_MS)
+        handler.postDelayed(timeout, CERT_CHECK_TIMEOUT_MS)
+        Thread {
+            val found = EndpointCertificate.checkAt(origin.host, origin.port)
+            runOnUiThread { deliver(found) }
+        }.start()
+    }
+
+    /**
+     * Save and the fields its plan was read from, held while a check of the
+     * address runs off the main thread. The plan already holds the address
+     * and key; an edit made meanwhile would be overwritten when the check
+     * answers, or not saved, with nothing said.
+     */
+    private fun holdEndpointFields(hold: Boolean) {
+        findViewById<View>(R.id.saveButton).isEnabled = !hold
+        urlInput.isEnabled = !hold
+        keyInput.isEnabled = !hold
+        modelInput.isEnabled = !hold
+    }
+
+    private fun onCertificate(
+        plan: SavePlan,
+        origin: EndpointOrigin,
+        found: EndpointCertificate.Found,
+        changed: Boolean
+    ) {
+        val question = EndpointCertificate.question(found, changed)
+        if (question == EndpointCertificate.Question.APPROVE && found is EndpointCertificate.Found.Offered) {
+            val fingerprint = EndpointCertificate.fingerprint(found.certificate)
+            AlertDialog.Builder(this)
+                .setTitle(R.string.endpoint_cert_approve_title)
+                .setMessage(
+                    monospaced(
+                        getString(R.string.endpoint_cert_approve_body, origin.key, fingerprint),
+                        fingerprint
+                    )
+                )
+                .setPositiveButton(R.string.endpoint_cert_approve_yes) { _, _ ->
+                    plan.approveCertificate = EndpointCertificate.encode(found.certificate)
+                    askAutoSend(plan)
+                }
+                // Saves everything else; nothing is approved.
+                .setNegativeButton(R.string.platform_lan_not_now) { _, _ -> askAutoSend(plan) }
+                .setOnCancelListener { abandonSave() }
+                .show()
+            return
+        }
+        plan.certificateNotice = when (question) {
+            EndpointCertificate.Question.UNUSABLE ->
+                getString(R.string.endpoint_cert_unusable, origin.key, origin.host)
+            EndpointCertificate.Question.NO_ANSWER ->
+                getString(R.string.endpoint_cert_unchecked, origin.key)
+            else -> null
+        }
+        askAutoSend(plan)
+    }
+
+    /** Whether a stored approval still reads as a certificate. */
+    private fun certificateReadable(stored: String): Boolean =
+        EndpointCertificate.decode(stored) != null
+
+    /** [text] with each occurrence of [part] (a fingerprint) set in a monospace typeface. */
+    private fun monospaced(text: String, part: String): CharSequence {
+        val out = android.text.SpannableString(text)
+        var at = if (part.isEmpty()) -1 else text.indexOf(part)
+        while (at >= 0) {
+            out.setSpan(
+                android.text.style.TypefaceSpan("monospace"), at, at + part.length,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            at = text.indexOf(part, at + part.length)
+        }
+        return out
+    }
+
+    /**
+     * The certificate approved for the saved address, under the address
+     * field, with Forget certificate. It names the origin it is for, so it
+     * stays true while the field is edited. Shown whenever one is stored,
+     * also when it cannot be read, so it can always be forgotten; nothing
+     * stored can keep this screen from opening.
+     */
+    private fun renderCertificateStatus() {
+        try {
+            val record = settings.endpointTrust()
+            if (record.certificate.isEmpty() || record.origin.isEmpty()) {
+                certStatus.visibility = View.GONE
+                certForget.visibility = View.GONE
+                return
+            }
+            val certificate = EndpointCertificate.decode(record.certificate)
+            certStatus.text = if (certificate == null) {
+                getString(R.string.endpoint_cert_status_unreadable, record.origin)
+            } else {
+                val fingerprint = EndpointCertificate.fingerprint(certificate)
+                monospaced(getString(R.string.endpoint_cert_status, record.origin, fingerprint), fingerprint)
+            }
+            certStatus.visibility = View.VISIBLE
+            certForget.visibility = View.VISIBLE
+        } catch (_: Exception) {
+            certStatus.visibility = View.GONE
+            certForget.visibility = View.GONE
+        }
+    }
+
+    /**
+     * Forget certificate: written at once, without Save. It can only make
+     * Recap refuse more; a user who forgets and leaves with Back would
+     * otherwise still trust the certificate.
+     */
+    private fun confirmForgetCertificate() {
+        val origin = settings.endpointTrust().origin
+        AlertDialog.Builder(this)
+            .setTitle(R.string.endpoint_cert_forget_title)
+            .setMessage(getString(R.string.endpoint_cert_forget_body, origin))
+            .setPositiveButton(R.string.endpoint_cert_forget) { _, _ ->
+                settings.forgetEndpointCertificate()
+                renderCertificateStatus()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /**
+     * Step 4: "send automatically" is valid for one address. When a switch
+     * is on and there is no consent for the address being saved, ask, naming
+     * it (EndpointApproval.autoSendQuestion). Declining withdraws any
+     * consent in the same write.
+     */
+    private fun askAutoSend(plan: SavePlan) {
+        if (isFinishing || isDestroyed) return
+        val origin = plan.origin
+        val summaries = findViewById<MaterialSwitch>(R.id.autoSummarySwitch)
+        val titles = findViewById<MaterialSwitch>(R.id.autoTitleSwitch)
+        val question = EndpointApproval.autoSendQuestion(
+            summaries.isChecked, titles.isChecked, useLlmSwitch.isChecked, settings.llmEngine,
+            settings.autoSendGranted, settings.autoSendOrigin, origin?.key
+        )
+        if (question == EndpointApproval.AutoSendQuestion.NONE || origin == null) {
+            commitSave(plan)
+            return
+        }
+        val forSummaries = question == EndpointApproval.AutoSendQuestion.SUMMARIES
+        AlertDialog.Builder(this)
+            .setTitle(
+                getString(
+                    if (forSummaries) {
+                        R.string.auto_summary_endpoint_title
+                    } else {
+                        R.string.auto_title_endpoint_title
+                    },
+                    origin.host
+                )
+            )
+            .setMessage(
+                getString(
+                    if (forSummaries) {
+                        R.string.auto_summary_endpoint_body
+                    } else {
+                        R.string.auto_title_endpoint_body
+                    },
+                    origin.host
+                )
+            )
+            .setPositiveButton(R.string.auto_summary_endpoint_yes) { _, _ ->
+                plan.autoSend = true
+                commitSave(plan)
+            }
+            .setNegativeButton(
+                if (forSummaries) R.string.auto_summary_endpoint_no else R.string.auto_title_endpoint_no
+            ) { _, _ ->
+                plan.autoSend = false
+                // Its listener stores the switch at once, as for a tap.
+                if (forSummaries) summaries.isChecked = false
+                commitSave(plan)
+            }
+            .setOnCancelListener { abandonSave() }
+            .show()
+    }
+
+    /**
+     * Step 5: everything is written, the endpoint's part in one edit. The
+     * confirmation record is updated at every Save, with AI on or off, so a
+     * changed address always loses the old one's confirmation.
+     */
+    private fun commitSave(plan: SavePlan) {
+        saveInProgress = false
+        if (isFinishing || isDestroyed) return
+        if (keyInput.text.toString().trim() != plan.key) keyInput.setText(plan.key)
+        persistAll(plan)
+        // Nudge/reminder alarms depend on the just-saved settings: re-armed
+        // now, not when a notice below is closed, which a screen re-created
+        // meanwhile never does. Best effort: nothing else catches on this
+        // thread.
+        Thread { runCatching { Reminders.rescheduleAll(applicationContext) } }.start()
+        renderCertificateStatus()
+        // Each begins by saying the settings were saved, so no toast follows.
+        val notice = plan.unresolvedHost?.let { getString(R.string.endpoint_saved_unconfirmed, it) }
+            ?: plan.certificateNotice
+        if (notice == null) {
+            finishSave()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setMessage(notice)
+            .setPositiveButton(android.R.string.ok, null)
+            .setOnDismissListener { if (!isFinishing && !isDestroyed) finishSave(toast = false) }
+            .show()
+    }
+
+    /** Back on one of Save's questions: nothing is saved. */
+    private fun abandonSave() {
+        saveInProgress = false
+    }
+
+    private fun finishSave(toast: Boolean = true) {
+        if (toast) Toast.makeText(this, R.string.settings_saved, Toast.LENGTH_SHORT).show()
+        if (!askLocalNetworkAfterSave()) finish()
+    }
+
+    /** The address in the field as an origin; null while it has no usable host. */
+    private fun fieldOrigin(): EndpointOrigin? = EndpointOrigin.parse(urlInput.text.toString())
+
+    /**
+     * Report a bug: a stored crash report is added only when the user says
+     * so, after seeing its date. With none stored, the share opens at once.
+     */
+    private fun askToAttachCrash() {
+        val crash = com.meetily.mobile.diag.CrashLog.latestReport(this)
+        if (crash == null) {
+            shareBugReport(null)
+            return
+        }
+        val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+            .format(java.util.Date(com.meetily.mobile.diag.CrashLog.reportTimeMs(crash)))
+        AlertDialog.Builder(this)
+            .setTitle(R.string.bug_report_attach_title)
+            .setMessage(getString(R.string.bug_report_attach_message, date))
+            .setPositiveButton(R.string.bug_report_attach_yes) { _, _ -> shareBugReport(crash) }
+            .setNegativeButton(R.string.bug_report_attach_no) { _, _ -> shareBugReport(null) }
+            .setNeutralButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** The bug-report draft in the share sheet, with [crash] at its end when given. */
+    private fun shareBugReport(crash: java.io.File?) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, getString(R.string.bug_report_subject))
+            putExtra(
+                Intent.EXTRA_TEXT,
+                com.meetily.mobile.diag.CrashLog.bugReportText(this@SettingsActivity, crash)
+            )
+        }
+        com.meetily.mobile.export.MeetingShareFile.clearAll(this)
+        startActivity(Intent.createChooser(send, getString(R.string.report_bug)))
     }
 
     /** A local network question is under way; Save waits for it. */
@@ -852,18 +1418,28 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     /**
-     * An automatic summary against a remote endpoint would send the full text
-     * of every meeting off-device with the user never pressing anything. That
-     * needs saying out loud once, and re-saying if the engine changes.
+     * An automatic summary against an endpoint would send the full text of
+     * every meeting to it with the user never pressing anything. That needs
+     * saying out loud once for each address, naming it, and re-saying if
+     * the engine or the address changes. Asked here only for the saved
+     * address (EndpointApproval.switchAsks): with no usable address in the
+     * field, or one not saved yet, nothing is asked or granted, and the Save
+     * that stores the address asks (askAutoSend).
      */
     private fun confirmEndpointSummaries(): Boolean {
         if (settings.llmEngine == "local") return true
-        if (settings.autoSummaryEndpointOk) return true
+        val origin = fieldOrigin() ?: return true
+        if (!EndpointApproval.switchAsks(
+                origin.key, settings.llmOriginKey, settings.autoSendConsentFor(origin.key)
+            )
+        ) {
+            return true
+        }
         AlertDialog.Builder(this)
-            .setTitle(R.string.auto_summary_endpoint_title)
-            .setMessage(R.string.auto_summary_endpoint_body)
+            .setTitle(getString(R.string.auto_summary_endpoint_title, origin.host))
+            .setMessage(getString(R.string.auto_summary_endpoint_body, origin.host))
             .setPositiveButton(R.string.auto_summary_endpoint_yes) { _, _ ->
-                settings.autoSummaryEndpointOk = true
+                settings.grantAutoSend(origin.key)
                 settings.autoSummarize = true
                 findViewById<MaterialSwitch>(R.id.autoSummarySwitch).isChecked = true
             }
@@ -874,20 +1450,29 @@ class SettingsActivity : AppCompatActivity() {
 
     /**
      * The endpoint half of "name meetings from the transcript": it sends the
-     * transcript off-device unprompted, so it asks like the auto-summary
-     * does. Declining keeps the switch on — titles are then taken on the
-     * device only.
+     * transcript to the endpoint unprompted, so it asks like the
+     * auto-summary does, and only for the saved address. Declining keeps
+     * the switch on — titles are then taken on the device only — and is
+     * remembered for that address, so Save does not ask again.
      */
     private fun confirmEndpointTitles() {
         if (settings.llmEngine == "local") return
-        if (settings.autoSummaryEndpointOk) return
+        val origin = fieldOrigin() ?: return
+        if (!EndpointApproval.switchAsks(
+                origin.key, settings.llmOriginKey, settings.autoSendConsentFor(origin.key)
+            )
+        ) {
+            return
+        }
         AlertDialog.Builder(this)
-            .setTitle(R.string.auto_title_endpoint_title)
-            .setMessage(R.string.auto_title_endpoint_body)
+            .setTitle(getString(R.string.auto_title_endpoint_title, origin.host))
+            .setMessage(getString(R.string.auto_title_endpoint_body, origin.host))
             .setPositiveButton(R.string.auto_summary_endpoint_yes) { _, _ ->
-                settings.autoSummaryEndpointOk = true
+                settings.grantAutoSend(origin.key)
             }
-            .setNegativeButton(R.string.auto_title_endpoint_no, null)
+            .setNegativeButton(R.string.auto_title_endpoint_no) { _, _ ->
+                settings.declineAutoSend(origin.key)
+            }
             .show()
     }
 
@@ -897,19 +1482,13 @@ class SettingsActivity : AppCompatActivity() {
      * servers, and which leaves no recording to re-transcribe. Said once per
      * switch-off; Cancel or Back puts the switch back. The cloud half of the
      * warning is dropped only when the phone's offline recognizer is both
-     * preferred and available, the same test RecordingService.createRecognizer
-     * makes.
+     * preferred and available, the test RecordingService makes for the
+     * session (RecognizerChoice); a phone that has none is told so.
      */
     private fun confirmSystemEngine() {
-        val offlineRecognizer = offlineSwitch.isChecked &&
-            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
-            android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
         AlertDialog.Builder(this)
             .setTitle(R.string.privacy_system_engine_title)
-            .setMessage(
-                if (offlineRecognizer) R.string.privacy_system_engine_body_offline
-                else R.string.privacy_system_engine_body
-            )
+            .setMessage(RecognizerChoice.warningRes(offlineSwitch.isChecked, onDeviceOnPhone))
             .setPositiveButton(R.string.privacy_system_engine_confirm) { _, _ ->
                 systemEngineConfirmed = true
             }
@@ -920,13 +1499,70 @@ class SettingsActivity : AppCompatActivity() {
             .show()
     }
 
+    /** What this phone will do with "Prefer on-device transcription" as it stands. */
+    private fun updateOfflineDesc() {
+        offlineDesc.setText(
+            RecognizerChoice.descriptionRes(offlineSwitch.isChecked, onDeviceOnPhone)
+        )
+    }
+
+    /**
+     * Turning "Prefer on-device transcription" off while Android's speech
+     * service is the engine lets it send the audio to its servers. The
+     * switch had no confirmation of its own, and the engine's may have said
+     * only that the phone's offline model would be used, so the servers
+     * could go unnamed. The same warning as [confirmSystemEngine]; Cancel or
+     * Back puts the switch back on.
+     */
+    private fun confirmOfflineOff() {
+        offlineOffAsking = true
+        AlertDialog.Builder(this)
+            .setTitle(R.string.privacy_system_engine_title)
+            .setMessage(RecognizerChoice.warningRes(preferOffline = false, onDeviceOnPhone))
+            .setPositiveButton(R.string.privacy_system_engine_confirm) { _, _ ->
+                offlineOffAsking = false
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ ->
+                offlineOffAsking = false
+                offlineSwitch.isChecked = true
+            }
+            .setOnCancelListener {
+                offlineOffAsking = false
+                offlineSwitch.isChecked = true
+            }
+            .show()
+    }
+
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        restoringSwitches = true
+        try {
+            super.onRestoreInstanceState(savedInstanceState)
+        } finally {
+            restoringSwitches = false
+        }
+        updateOfflineDesc()
+        // The warning that was up when the screen was re-created, asked
+        // again now that both switches are back as they were.
+        if (offlineOffAsking) {
+            offlineOffAsking = false
+            if (RecognizerChoice.offNeedsWarning(
+                    offlineSwitch.isChecked, speechServiceSelected = !whisperSwitch.isChecked
+                )
+            ) {
+                confirmOfflineOff()
+            }
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(KEY_SYSTEM_ENGINE_OK, systemEngineConfirmed)
+        outState.putBoolean(KEY_OFFLINE_OFF_ASKING, offlineOffAsking)
+        outState.putBoolean(KEY_LOCK_OFF_OK, appLockOffConfirmed)
         pendingEncryptedBackup?.let { outState.putString(KEY_PENDING_BACKUP, it.toString()) }
     }
 
-    private fun persistAll() {
+    private fun persistAll(plan: SavePlan) {
         settings.useLlm = useLlmSwitch.isChecked
         settings.preferOfflineRecognition = offlineSwitch.isChecked
         settings.muteRecognizerSounds = muteSoundsSwitch.isChecked
@@ -951,12 +1587,36 @@ class SettingsActivity : AppCompatActivity() {
         settings.userName =
             findViewById<android.widget.EditText>(R.id.userNameInput).text.toString().trim()
         settings.saveAudio = findViewById<MaterialSwitch>(R.id.saveAudioSwitch).isChecked
-        settings.llmBaseUrl = urlInput.text.toString().trim()
-        settings.llmApiKey = keyInput.text.toString().trim()
+        // Address, key, the key's origin, the automatic-send answer, the
+        // plain http confirmation and the approved certificate in one edit
+        // (AppSettings.saveEndpoint). A stored certificate that cannot be
+        // read is dropped here (EndpointApproval.withCertificate).
+        val originKey = plan.origin?.key.orEmpty()
+        settings.saveEndpoint(
+            plan.url, plan.key, plan.keyOrigin, plan.autoSend, originKey,
+            EndpointApproval.withCertificate(
+                EndpointApproval.afterSave(
+                    settings.endpointTrust(), originKey, plan.ack, plan.network, plan.clearRefused
+                ),
+                plan.approveCertificate,
+                ::certificateReadable
+            )
+        )
         settings.llmModel = modelInput.text.toString().trim()
         settings.localOnlyLlm = findViewById<MaterialSwitch>(R.id.localOnlySwitch).isChecked
-        settings.appLock = findViewById<MaterialSwitch>(R.id.appLockSwitch).isChecked
-        settings.secureScreen = findViewById<MaterialSwitch>(R.id.secureScreenSwitch).isChecked
+        // Neither protection is saved as off while its switch still waits
+        // for the unlock (askUnlockToSwitchOff). Screenshot hiding is stored
+        // the moment that unlock is given, so one still stored as on here
+        // was not confirmed.
+        val screenLock = { AppLock.canUseLock(this) }
+        val lockOn = findViewById<MaterialSwitch>(R.id.appLockSwitch).isChecked
+        if (!AppLock.offNeedsUnlock(settings.appLock, lockOn, appLockOffConfirmed, screenLock)) {
+            settings.appLock = lockOn
+        }
+        val secureOn = findViewById<MaterialSwitch>(R.id.secureScreenSwitch).isChecked
+        if (!AppLock.offNeedsUnlock(settings.secureScreen, secureOn, false, screenLock)) {
+            settings.secureScreen = secureOn
+        }
     }
 
     private val nudgePermissions =
@@ -1008,7 +1668,12 @@ class SettingsActivity : AppCompatActivity() {
             // AppSettings.llmEngine), which left an auto-summary switch
             // showing ON while every automatic summary quietly stood down.
             // Make the switch tell the truth, then ask again.
-            if (settings.llmEngine != "local" && !settings.autoSummaryEndpointOk) {
+            // With no usable address in the field yet, the switches stay as
+            // they are: the Save that stores one asks (askAutoSend).
+            val origin = fieldOrigin()
+            if (settings.llmEngine != "local" && origin != null &&
+                !settings.autoSendConsentFor(origin.key)
+            ) {
                 val autoSummary = findViewById<MaterialSwitch>(R.id.autoSummarySwitch)
                 if (autoSummary.isChecked) {
                     autoSummary.isChecked = false
@@ -1124,10 +1789,19 @@ class SettingsActivity : AppCompatActivity() {
         appLockSwitch.isChecked = settings.appLock
         secureScreenSwitch.isChecked = settings.secureScreen
         localOnlySwitch.isChecked = settings.localOnlyLlm
+        val screenLock = { AppLock.canUseLock(this) }
         appLockSwitch.setOnCheckedChangeListener { _, checked ->
-            if (checked && !AppLock.canUseLock(this)) {
-                appLockSwitch.isChecked = false
-                Toast.makeText(this, R.string.app_lock_unavailable, Toast.LENGTH_LONG).show()
+            if (checked) {
+                // Back on: switching it off again asks again.
+                appLockOffConfirmed = false
+                if (!AppLock.canUseLock(this)) {
+                    appLockSwitch.isChecked = false
+                    Toast.makeText(this, R.string.app_lock_unavailable, Toast.LENGTH_LONG).show()
+                }
+            } else if (
+                AppLock.offNeedsUnlock(settings.appLock, checked, appLockOffConfirmed, screenLock)
+            ) {
+                askUnlockToSwitchOff(appLockSwitch)
             }
         }
         // Window flags are otherwise only decided at activity creation, so
@@ -1136,8 +1810,88 @@ class SettingsActivity : AppCompatActivity() {
         // and any open meeting underneath still capturable for the rest of
         // their lives, while the UI said the protection was on.
         secureScreenSwitch.setOnCheckedChangeListener { _, checked ->
+            if (AppLock.offNeedsUnlock(settings.secureScreen, checked, false, screenLock)) {
+                // Stays on, on every screen, until the unlock is given.
+                askUnlockToSwitchOff(secureScreenSwitch)
+                return@setOnCheckedChangeListener
+            }
             settings.secureScreen = checked
             AppLock.applySecureFlagToAll()
+        }
+    }
+
+    /**
+     * Switching the app lock or screenshot hiding off asks for the unlock
+     * the lock screen asks for (LockActivity), so a moment with Recap open,
+     * such as the half minute after its owner leaves it, is not enough to
+     * remove either for good. [switch] is the one just moved; it goes back
+     * on when the unlock is cancelled or fails.
+     *
+     * One answer settles both switches ([settleProtectionSwitches]): the
+     * prompt lives across a rotation, and its answer then reaches the
+     * screen that replaced this one.
+     */
+    private fun askUnlockToSwitchOff(switch: MaterialSwitch) {
+        // The lock screen is about to cover this screen (it was restored
+        // after its process ended) and asks itself: no second prompt
+        // under it.
+        if (AppLock.shouldLock(this)) {
+            switch.isChecked = true
+            return
+        }
+        val prompt = BiometricPrompt(
+            this,
+            ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(
+                    result: BiometricPrompt.AuthenticationResult
+                ) {
+                    settleProtectionSwitches(unlocked = true)
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    // Cancelled or failed: the switches go back on. Unless
+                    // the screen lock was removed while this was up: then
+                    // there is nothing to ask for, and the lock itself
+                    // stands open.
+                    settleProtectionSwitches(
+                        unlocked = !AppLock.canUseLock(this@SettingsActivity)
+                    )
+                }
+            }
+        )
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle(getString(R.string.lock_confirm_off_title))
+            .setAllowedAuthenticators(AppLock.authenticators())
+            .build()
+        try {
+            prompt.authenticate(info)
+        } catch (_: Exception) {
+            // The prompt could not be shown: nothing was confirmed.
+            settleProtectionSwitches(unlocked = false)
+        }
+    }
+
+    /**
+     * The answer to [askUnlockToSwitchOff], for each protection that is
+     * saved as on with its switch off: confirmed when [unlocked], otherwise
+     * the switch goes back on.
+     */
+    private fun settleProtectionSwitches(unlocked: Boolean) {
+        if (isFinishing || isDestroyed) return
+        val appLockSwitch = findViewById<MaterialSwitch>(R.id.appLockSwitch)
+        val secureScreenSwitch = findViewById<MaterialSwitch>(R.id.secureScreenSwitch)
+        if (!appLockSwitch.isChecked && settings.appLock && !appLockOffConfirmed) {
+            // Saved with the rest by Save, as the switch always was.
+            if (unlocked) appLockOffConfirmed = true else appLockSwitch.isChecked = true
+        }
+        if (!secureScreenSwitch.isChecked && settings.secureScreen) {
+            if (unlocked) {
+                settings.secureScreen = false
+                AppLock.applySecureFlagToAll()
+            } else {
+                secureScreenSwitch.isChecked = true
+            }
         }
     }
 
@@ -1215,7 +1969,7 @@ class SettingsActivity : AppCompatActivity() {
         val pass = EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            hint = getString(R.string.backup_passphrase_hint)
+            hint = getString(R.string.backup_passphrase_new_hint, BackupCrypto.MIN_PASSPHRASE_CHARS)
         }
         val repeat = EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
@@ -1248,7 +2002,10 @@ class SettingsActivity : AppCompatActivity() {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
             val p = pass.text.toString()
             when {
-                p.length < 6 -> pass.error = getString(R.string.backup_passphrase_short)
+                // New backups only: a restore takes whatever passphrase
+                // its backup was written under.
+                !BackupCrypto.isLongEnough(p) -> pass.error =
+                    getString(R.string.backup_passphrase_short, BackupCrypto.MIN_PASSPHRASE_CHARS)
                 p != repeat.text.toString() -> repeat.error = getString(R.string.backup_passphrase_mismatch)
                 else -> {
                     pendingEncryptedBackup = null
@@ -1367,6 +2124,9 @@ class SettingsActivity : AppCompatActivity() {
             .setMessage(R.string.restore_passphrase_message)
             .setView(container)
             .setPositiveButton(android.R.string.ok) { _, _ ->
+                // The whole backup is read before anything is asked, which
+                // for a large one takes a while with nothing else to show.
+                Toast.makeText(this, R.string.restore_reading, Toast.LENGTH_SHORT).show()
                 doRestore(uri, pass.text.toString().toCharArray())
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -1374,70 +2134,115 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     /**
-     * Counts the backup's meetings that are on this phone too and, when
-     * there are any, asks whether the backup's copies replace them before
-     * anything is written: a replaced meeting loses every change made here
-     * since the backup, with no undo. A wrong passphrase shows here, before
-     * the question.
+     * Reads the whole backup before anything is written (BackupManager.
+     * inspect), then asks what has to be asked. A plain zip is always
+     * confirmed first, with what it holds: it carries no proof of who made
+     * it, and a file put in an encrypted backup's place must not restore
+     * as if it were that backup. A wrong passphrase shows here, before any
+     * question.
      */
     private fun doRestore(uri: Uri, passphrase: CharArray?) {
         Thread {
-            var onPhone = 0
+            var found: BackupManager.Found? = null
             val error = try {
-                onPhone = contentResolver.openInputStream(uri)?.use {
-                    BackupManager.countOnPhone(this, it, passphrase)
+                found = contentResolver.openInputStream(uri)?.use {
+                    BackupManager.inspect(this, it, passphrase)
                 } ?: throw RuntimeException(getString(R.string.platform_error_read_failed))
                 null
-            } catch (e: BackupCrypto.WrongPassphraseException) {
-                getString(R.string.restore_wrong_passphrase)
             } catch (e: Exception) {
-                e.message ?: getString(R.string.platform_error_unknown)
+                restoreError(e)
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                val backup = found
                 when {
-                    error != null -> Toast.makeText(
-                        this, getString(R.string.restore_failed, error), Toast.LENGTH_LONG
+                    error != null || backup == null -> Toast.makeText(
+                        this,
+                        getString(
+                            R.string.restore_failed,
+                            error ?: getString(R.string.platform_error_unknown)
+                        ),
+                        Toast.LENGTH_LONG
                     ).show()
-                    onPhone == 0 -> runRestore(uri, passphrase, replaceExisting = false)
+                    backup.encrypted -> askKeepOrReplace(uri, passphrase, backup)
                     else -> AlertDialog.Builder(this)
-                        .setTitle(R.string.restore_conflict_title)
+                        .setTitle(R.string.restore_plain_title)
                         .setMessage(
-                            resources.getQuantityString(R.plurals.restore_conflict_message, onPhone, onPhone)
+                            getString(R.string.restore_plain_message, backup.meetings, backup.files)
                         )
-                        // Keeping is the answer that loses nothing.
-                        .setPositiveButton(R.string.restore_keep_phone) { _, _ ->
-                            runRestore(uri, passphrase, replaceExisting = false)
+                        .setPositiveButton(R.string.backup_import) { _, _ ->
+                            askKeepOrReplace(uri, passphrase, backup)
                         }
-                        .setNegativeButton(R.string.restore_replace) { _, _ ->
-                            runRestore(uri, passphrase, replaceExisting = true)
-                        }
-                        .setNeutralButton(android.R.string.cancel, null)
+                        .setNegativeButton(android.R.string.cancel, null)
                         .show()
                 }
             }
         }.start()
     }
 
-    private fun runRestore(uri: Uri, passphrase: CharArray?, replaceExisting: Boolean) {
+    /**
+     * When some of the backup's meetings are on this phone too, asks
+     * whether the backup's copies replace them before anything is written:
+     * a replaced meeting loses every change made here since the backup,
+     * with no undo. Replace then reaches the meetings counted in [found]
+     * and no others (BackupManager.import).
+     */
+    private fun askKeepOrReplace(uri: Uri, passphrase: CharArray?, found: BackupManager.Found) {
+        val onPhone = found.onPhone.size
+        if (onPhone == 0) {
+            runRestore(uri, passphrase, found, replaceExisting = false)
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.restore_conflict_title)
+            .setMessage(
+                resources.getQuantityString(R.plurals.restore_conflict_message, onPhone, onPhone)
+            )
+            // Keeping is the answer that loses nothing.
+            .setPositiveButton(R.string.restore_keep_phone) { _, _ ->
+                runRestore(uri, passphrase, found, replaceExisting = false)
+            }
+            .setNegativeButton(R.string.restore_replace) { _, _ ->
+                runRestore(uri, passphrase, found, replaceExisting = true)
+            }
+            .setNeutralButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** Why reading or restoring a backup failed, for "Restore failed: …". */
+    private fun restoreError(e: Exception): String = when (e) {
+        is BackupCrypto.WrongPassphraseException -> getString(R.string.restore_wrong_passphrase)
+        is BackupCrypto.UnreadableException -> getString(R.string.restore_unreadable)
+        is BackupManager.OutOfSpaceException -> getString(R.string.restore_no_space)
+        is BackupManager.TooManyEntriesException -> getString(R.string.restore_too_many)
+        is BackupManager.ChangedException -> getString(R.string.restore_changed)
+        else -> e.message ?: getString(R.string.platform_error_unknown)
+    }
+
+    private fun runRestore(
+        uri: Uri,
+        passphrase: CharArray?,
+        found: BackupManager.Found,
+        replaceExisting: Boolean
+    ) {
         Thread {
             var result = BackupManager.Restored(0, 0)
             val error = try {
                 result = contentResolver.openInputStream(uri)?.use {
-                    BackupManager.import(this, it, passphrase, replaceExisting)
+                    BackupManager.import(this, it, passphrase, found, replaceExisting)
                 } ?: throw RuntimeException(getString(R.string.platform_error_read_failed))
-                // Restored reminders have no alarm armed yet, and any already
-                // due would otherwise wait for the next cold start and then be
-                // dropped as past. Best effort: the restore itself succeeded.
+                // Restored reminders have no alarm armed yet. Those already
+                // due are not posted: the restore marked them delivered
+                // (BackupManager), so a backup cannot put up notifications
+                // of its own the moment it lands. Best effort: the restore
+                // itself succeeded.
                 try {
                     Reminders.rescheduleAll(applicationContext)
                 } catch (_: Exception) {
                 }
                 null
-            } catch (e: BackupCrypto.WrongPassphraseException) {
-                getString(R.string.restore_wrong_passphrase)
             } catch (e: Exception) {
-                e.message ?: getString(R.string.platform_error_unknown)
+                restoreError(e)
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
@@ -1455,21 +2260,32 @@ class SettingsActivity : AppCompatActivity() {
                             R.plurals.restore_kept_phone, result.keptOnPhone, result.keptOnPhone
                         )
                     }
+                    if (result.voiceProfiles > 0) {
+                        // Profiles name speakers in later meetings on their
+                        // own, so a backup never adds one unannounced.
+                        message += "\n\n" + resources.getQuantityString(
+                            R.plurals.restore_voices_added, result.voiceProfiles, result.voiceProfiles
+                        )
+                    }
                     if (result.leftInTrash > 0) {
                         // Deleted here since the backup was made, and left
-                        // in Recently deleted (BackupManager): too much for
-                        // a toast, and the place to restore them from.
-                        AlertDialog.Builder(this)
-                            .setMessage(
-                                message + "\n\n" + resources.getQuantityString(
-                                    R.plurals.trash_restore_left, result.leftInTrash, result.leftInTrash
-                                )
-                            )
+                        // in Recently deleted (BackupManager): the place to
+                        // restore them from.
+                        message += "\n\n" + resources.getQuantityString(
+                            R.plurals.trash_restore_left, result.leftInTrash, result.leftInTrash
+                        )
+                    }
+                    if (result.leftInTrash > 0 || result.voiceProfiles > 0) {
+                        // Too much for a toast, which shows two lines.
+                        val dialog = AlertDialog.Builder(this)
+                            .setMessage(message)
                             .setPositiveButton(android.R.string.ok, null)
-                            .setNeutralButton(R.string.trash_storage_open_desc) { _, _ ->
+                        if (result.leftInTrash > 0) {
+                            dialog.setNeutralButton(R.string.trash_storage_open_desc) { _, _ ->
                                 startActivity(Intent(this, TrashActivity::class.java))
                             }
-                            .show()
+                        }
+                        dialog.show()
                     } else {
                         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
                     }
@@ -1667,13 +2483,15 @@ class SettingsActivity : AppCompatActivity() {
      * read-aloud script first, the mic goes hot only when "Start voiceprint
      * recording" is tapped, and a countdown bar drains over the 15-second
      * window so it's obvious when recording is live and how long remains.
+     *
+     * The capture is this screen's ([enrollment]): leaving or re-creating
+     * the screen ends it and saves nothing.
      */
     private fun recordEnrollment(name: String) {
         val dModel = DiarizationModels.byKey(settings.diarizationModel)
         val modelPath = DiarizationModels.fileFor(this, dModel).absolutePath
-        val started = java.util.concurrent.atomic.AtomicBoolean(false)
-        val stopped = java.util.concurrent.atomic.AtomicBoolean(false)
-        val discarded = java.util.concurrent.atomic.AtomicBoolean(false)
+        val capture = EnrollmentCapture()
+        enrollment = capture
         // A fixed read-aloud script beats improvised speech for voiceprints:
         // continuous, phonetically varied audio with no dead air.
         val density = resources.displayMetrics.density
@@ -1740,23 +2558,29 @@ class SettingsActivity : AppCompatActivity() {
             .show()
         val actionButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
-            discarded.set(true)
-            stopped.set(true)
+            capture.discard()
             // Not yet recording: nothing will dismiss the dialog for us.
-            if (!started.get()) dialog.dismiss()
+            if (!capture.isStarted) {
+                if (enrollment === capture) enrollment = null
+                dialog.dismiss()
+            }
         }
         val ticker = android.os.Handler(mainLooper)
         actionButton.setOnClickListener {
-            if (!started.compareAndSet(false, true)) {
-                stopped.set(true) // second tap = "Done"
+            if (!capture.start()) {
+                capture.finish() // second tap = "Done"
                 return@setOnClickListener
             }
+            // Fifteen seconds of reading aloud with no touch: a screen
+            // timeout as short as that would stop this screen and end the
+            // capture unsaved (onStop). On until the dialog closes.
+            content.keepScreenOn = true
             actionButton.text = getString(R.string.enroll_stop)
             countdown.visibility = View.VISIBLE
             val startedAt = android.os.SystemClock.elapsedRealtime()
             ticker.post(object : Runnable {
                 override fun run() {
-                    if (stopped.get() || isFinishing || isDestroyed) return
+                    if (capture.stopped || isFinishing || isDestroyed) return
                     val elapsed =
                         android.os.SystemClock.elapsedRealtime() - startedAt
                     countdown.progress =
@@ -1764,7 +2588,7 @@ class SettingsActivity : AppCompatActivity() {
                     if (elapsed < ENROLL_MS) ticker.postDelayed(this, 150)
                 }
             })
-            startEnrollmentCapture(name, dModel.key, modelPath, stopped, discarded, dialog)
+            startEnrollmentCapture(name, dModel.key, modelPath, capture, dialog)
         }
     }
 
@@ -1772,8 +2596,7 @@ class SettingsActivity : AppCompatActivity() {
         name: String,
         modelKey: String,
         modelPath: String,
-        stopped: java.util.concurrent.atomic.AtomicBoolean,
-        discarded: java.util.concurrent.atomic.AtomicBoolean,
+        capture: EnrollmentCapture,
         dialog: AlertDialog
     ) {
         Thread {
@@ -1785,6 +2608,8 @@ class SettingsActivity : AppCompatActivity() {
                     android.media.AudioFormat.CHANNEL_IN_MONO,
                     android.media.AudioFormat.ENCODING_PCM_FLOAT
                 )
+                val audio = FloatArray((sampleRate * ENROLL_MS / 1000L).toInt())
+                var filled = 0
                 val record = android.media.AudioRecord(
                     android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION,
                     sampleRate,
@@ -1792,57 +2617,88 @@ class SettingsActivity : AppCompatActivity() {
                     android.media.AudioFormat.ENCODING_PCM_FLOAT,
                     maxOf(minBuffer, sampleRate * 4)
                 )
-                if (record.state == android.media.AudioRecord.STATE_INITIALIZED) {
-                    record.startRecording()
-                    val audio = FloatArray((sampleRate * ENROLL_MS / 1000L).toInt())
-                    val frame = FloatArray(sampleRate / 10)
-                    var filled = 0
-                    while (!stopped.get() && filled < audio.size) {
-                        val n = record.read(
-                            frame, 0, frame.size,
-                            android.media.AudioRecord.READ_BLOCKING
-                        )
-                        if (n <= 0) continue
-                        val count = minOf(n, audio.size - filled)
-                        System.arraycopy(frame, 0, audio, filled, count)
-                        filled += count
+                // Released whatever happens in between: an exception from
+                // startRecording or read used to leave the microphone to the
+                // finalizer.
+                try {
+                    if (record.state == android.media.AudioRecord.STATE_INITIALIZED) {
+                        record.startRecording()
+                        val frame = FloatArray(sampleRate / 10)
+                        val startedAt = android.os.SystemClock.elapsedRealtime()
+                        while (capture.keepsReading(
+                                filled, audio.size,
+                                android.os.SystemClock.elapsedRealtime() - startedAt, ENROLL_MS
+                            )
+                        ) {
+                            val n = record.read(
+                                frame, 0, frame.size,
+                                android.media.AudioRecord.READ_BLOCKING
+                            )
+                            if (EnrollmentCapture.readFailed(n)) break
+                            if (n == 0) continue
+                            val count = minOf(n, audio.size - filled)
+                            System.arraycopy(frame, 0, audio, filled, count)
+                            filled += count
+                        }
                     }
-                    record.stop()
-                    record.release()
-                    // Cancelled recordings are discarded, never embedded.
-                    if (!discarded.get() && filled >= sampleRate * 3) {
-                        val embedder = com.meetily.mobile.whisper.SherpaEmbedder
-                            .create(modelPath, modelKey)
-                        if (embedder != null) {
-                            try {
-                                val captured = audio.copyOf(filled)
-                                embedder.embed(captured)?.let { embedding ->
+                } finally {
+                    try {
+                        record.stop()
+                    } catch (_: Throwable) {
+                        // Never started, or already dead: release still runs.
+                    }
+                    try {
+                        record.release()
+                    } catch (_: Throwable) {
+                    }
+                }
+                // Cancelled recordings, and ones whose screen has gone, are
+                // dropped here, never embedded.
+                if (capture.mayStillSave && EnrollmentCapture.enoughAudio(filled, sampleRate)) {
+                    val embedder = com.meetily.mobile.whisper.SherpaEmbedder
+                        .create(modelPath, modelKey)
+                    if (embedder != null) {
+                        try {
+                            val captured = audio.copyOf(filled)
+                            embedder.embed(captured)?.let { embedding ->
+                                // Embedding takes a while, and Cancel or the
+                                // screen going away in that time still rules
+                                // the save out: asked again, for good, as
+                                // the last step before the write.
+                                if (capture.claimSave()) {
                                     // Banking the audio lets the profile
                                     // roll over to future speaker models.
                                     saved = VoiceProfileStore.addSample(
                                         this, name, embedding, modelKey, captured
                                     )
                                 }
-                            } finally {
-                                embedder.release()
                             }
+                        } finally {
+                            embedder.release()
                         }
                     }
                 }
             } catch (_: Throwable) {
             }
+            val outcome = capture.outcome(saved)
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                try {
-                    dialog.dismiss()
-                } catch (_: Exception) {
+                if (enrollment === capture) enrollment = null
+                if (!isFinishing && !isDestroyed) {
+                    try {
+                        dialog.dismiss()
+                    } catch (_: Exception) {
+                    }
+                    updateVoicesStatus()
                 }
-                updateVoicesStatus()
-                if (!discarded.get()) {
+                // Through the application rather than this screen, which may
+                // be gone by now: a profile that was saved is always
+                // reported, and so is a capture that ended because the
+                // screen went away.
+                outcome.messageRes?.let { res ->
                     Toast.makeText(
-                        this,
-                        if (saved) getString(R.string.voice_saved, name)
-                        else getString(R.string.enroll_failed),
+                        applicationContext,
+                        if (outcome == EnrollmentCapture.Outcome.SAVED) getString(res, name)
+                        else getString(res),
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -2238,7 +3094,22 @@ class SettingsActivity : AppCompatActivity() {
         /** Saved-state key for [systemEngineConfirmed]. */
         private const val KEY_SYSTEM_ENGINE_OK = "sys_engine_ok"
 
+        /** Saved-state key for [offlineOffAsking]. */
+        private const val KEY_OFFLINE_OFF_ASKING = "offline_off_asking"
+
+        /** Saved-state key for [appLockOffConfirmed]. */
+        private const val KEY_LOCK_OFF_OK = "app_lock_off_ok"
+
         /** Saved-state key for [pendingEncryptedBackup]. */
         private const val KEY_PENDING_BACKUP = "pending_encrypted_backup"
+
+        /** How long Save waits for a plain http host to be looked up. */
+        private const val PROBE_TIMEOUT_MS = 5_000L
+
+        /** How long Save waits for the certificate check (EndpointCertificate.check). */
+        private const val CERT_CHECK_TIMEOUT_MS = 12_000L
+
+        /** After this, Save says it is checking the certificate. */
+        private const val CERT_CHECK_TOAST_MS = 800L
     }
 }

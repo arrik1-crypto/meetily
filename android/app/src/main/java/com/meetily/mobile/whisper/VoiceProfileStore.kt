@@ -51,6 +51,13 @@ object VoiceProfileStore {
     private const val AUDIO_CAP_SAMPLES = 16_000 * 60
 
     /**
+     * The longest file [appendAudio] ever leaves (PCM16, two bytes a
+     * sample). A backup's banked audio is not restored past it
+     * (BackupManager): [loadAudio] reads the whole file into memory.
+     */
+    internal const val MAX_AUDIO_BYTES = AUDIO_CAP_SAMPLES * 2L
+
+    /**
      * Audio fed to one rollover embed: 20 s. A voiceprint is stable well
      * before that, and each embed of the full 60 s bank could run for tens
      * of seconds on the larger speaker models.
@@ -83,23 +90,27 @@ object VoiceProfileStore {
         val out = mutableListOf<VoiceProfile>()
         for (i in 0 until arr.length()) {
             // One bad entry costs that entry, not the whole library.
-            try {
-                val obj = arr.optJSONObject(i) ?: continue
-                val name = obj.optString("name", "")
-                val embArr = obj.optJSONArray("emb") ?: continue
-                if (name.isBlank() || embArr.length() == 0) continue
-                val emb = FloatArray(embArr.length()) { embArr.getDouble(it).toFloat() }
-                out.add(
-                    VoiceProfile(
-                        name, emb,
-                        obj.optInt("samples", 1).coerceAtLeast(1),
-                        obj.optString("model", "")
-                    )
-                )
-            } catch (_: Exception) {
-            }
+            profileFrom(arr.optJSONObject(i))?.let { out.add(it) }
         }
         return Read.Ok(out)
+    }
+
+    /** The profile in [obj] as the file stores one, or null when it is not one. */
+    private fun profileFrom(obj: JSONObject?): VoiceProfile? = try {
+        val name = obj?.optString("name", "").orEmpty()
+        val embArr = obj?.optJSONArray("emb")
+        if (obj == null || embArr == null || name.isBlank() || embArr.length() == 0) {
+            null
+        } else {
+            VoiceProfile(
+                name,
+                FloatArray(embArr.length()) { embArr.getDouble(it).toFloat() },
+                obj.optInt("samples", 1).coerceAtLeast(1),
+                obj.optString("model", "")
+            )
+        }
+    } catch (_: Exception) {
+        null
     }
 
     @Synchronized
@@ -180,68 +191,88 @@ object VoiceProfileStore {
 
     /**
      * Folds a backup's profile list ([staged], a voice_profiles.json) and its
-     * banked audio ([stagedAudio], a directory) into the device's.
+     * banked audio ([stagedAudio], a directory) into the device's, and
+     * returns how many profiles that added.
      *
      * Identity is the profile name, case-insensitively, as in [addSample]. On
      * a conflict the DEVICE keeps its own: it was enrolled here, against this
      * microphone. That has to hold for the banked audio too — it is what
      * [reembedForModel] rebuilds a profile from, so restoring another phone's
      * audio over it would quietly replace the device's voiceprint at the next
-     * speaker-model switch. Audio is moved in only for profiles the device
-     * does not have, and never over an existing file.
+     * speaker-model switch. Audio is moved in only for the profiles this
+     * merge added, under the name such a profile's audio has here, and never
+     * over an existing file. Any other file the backup carries there belongs
+     * to no profile, could never be removed from inside the app, and is
+     * deleted with the rest of what was staged.
      *
      * Under the same lock as every other writer, so an enrolment or rollover
      * running meanwhile cannot write its pre-restore list over the merge.
      * Both staged inputs are removed whatever happens.
      */
     @Synchronized
-    fun mergeRestored(context: Context, staged: File, stagedAudio: File) {
+    fun mergeRestored(context: Context, staged: File, stagedAudio: File): Int {
         try {
             // Unreadable: leave the device's file exactly as it was.
-            val device = readForWrite(context) ?: return
+            val device = readForWrite(context) ?: return 0
+            var added = emptyList<String>()
             if (staged.exists()) {
                 try {
                     val arr = JSONObject(staged.readText())
                         .optJSONArray("profiles") ?: JSONArray()
-                    val merged = JSONArray()
-                    val seen = mutableSetOf<String>()
-                    for (p in device) {
-                        if (seen.add(p.name.trim().lowercase())) merged.put(toJson(p))
-                    }
-                    var added = false
-                    for (i in 0 until arr.length()) {
-                        val obj = arr.optJSONObject(i) ?: continue
-                        val key = obj.optString("name", "").trim().lowercase()
-                        if (key.isEmpty() || !seen.add(key)) continue
-                        merged.put(obj)
-                        added = true
-                    }
-                    if (added) {
-                        AtomicJson.write(
-                            context.filesDir, FILE_NAME,
-                            JSONObject().put("profiles", merged).toString()
-                        )
-                    }
+                    val merge = mergedWithBackup(device, arr)
+                    if (merge.added.isNotEmpty() && save(context, merge.profiles)) added = merge.added
                 } catch (_: Exception) {
                     // A malformed archive must not take the device's
                     // profiles with it: the live file is untouched.
+                } catch (_: StackOverflowError) {
+                    // Nested deeper than the parser's stack goes: malformed
+                    // as well, and no reason to end the process just as a
+                    // restore finishes.
+                } catch (_: OutOfMemoryError) {
+                    // Likewise for a list too large to hold.
                 }
             }
-            val kept = device.map { audioFileFor(context, it.name).name }.toSet()
+            val wanted = added.mapTo(HashSet()) { audioNameFor(it) }
             val liveDir = File(context.filesDir, AUDIO_DIR).apply { mkdirs() }
             for (file in stagedAudio.listFiles().orEmpty()) {
                 val target = File(liveDir, file.name)
-                if (!file.isFile || file.name in kept || target.exists()) continue
+                if (!file.isFile || file.name !in wanted || target.exists()) continue
                 try {
                     if (!file.renameTo(target)) file.copyTo(target)
                 } catch (_: Exception) {
                     target.delete()
                 }
             }
+            return added.size
         } finally {
             staged.delete()
             stagedAudio.deleteRecursively()
         }
+    }
+
+    /** [profiles] is the list to store; [added] names the backup's profiles in it. */
+    internal class Merge(val profiles: List<VoiceProfile>, val added: List<String>)
+
+    /**
+     * The [device]'s profiles with those of a [backup] list the device does
+     * not have, by name without case. Only what would load as a profile is
+     * taken, written as this app writes one, so every profile counted as
+     * added is one Settings shows and can delete. Pure.
+     */
+    internal fun mergedWithBackup(device: List<VoiceProfile>, backup: JSONArray): Merge {
+        val merged = ArrayList<VoiceProfile>()
+        val added = ArrayList<String>()
+        val seen = mutableSetOf<String>()
+        for (p in device) {
+            if (seen.add(p.name.trim().lowercase())) merged.add(p)
+        }
+        for (i in 0 until backup.length()) {
+            val profile = profileFrom(backup.optJSONObject(i)) ?: continue
+            if (!seen.add(profile.name.trim().lowercase())) continue
+            merged.add(profile)
+            added.add(profile.name)
+        }
+        return Merge(merged, added)
     }
 
     // --- Audio bank (enables rollover across speaker models) ---------------
@@ -251,12 +282,17 @@ object VoiceProfileStore {
 
     private fun audioFileFor(context: Context, name: String): File {
         val dir = File(context.filesDir, AUDIO_DIR).apply { mkdirs() }
+        return File(dir, audioNameFor(name))
+    }
+
+    /** The file name of the banked audio of the profile called [name]. Pure. */
+    internal fun audioNameFor(name: String): String {
         // Case-insensitive identity, filesystem-safe, collision-proofed by a
         // hash of the exact (lowercased) name.
         val base = name.trim().lowercase()
         val safe = base.replace(Regex("[^a-z0-9]+"), "_").take(40).trim('_')
         val tag = Integer.toHexString(base.hashCode())
-        return File(dir, "${safe}_$tag.pcm")
+        return "${safe}_$tag.pcm"
     }
 
     private fun appendAudio(context: Context, name: String, audio: FloatArray) {

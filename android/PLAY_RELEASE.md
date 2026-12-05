@@ -2,16 +2,31 @@
 
 Everything needed to take Recap from this repo to the Play Store, in order.
 App ID: **com.recap.mobile** (permanent). Current release:
-**3.22.0-beta1** (versionCode 117), targetSdk 36 (Android 16):
-pre-release review fixes. For users: a restore asks before replacing
-meetings already on the phone, a recording keeps its first words and
-its audio when the microphone or the live model fails, reminders and
-nudges arrive on time without exact alarms, and many smaller fixes
-land in backups, imports, downloads, the app lock, summaries and the
-meeting screen. The version bump is its own commit on top of the
-review-fix series (whose last commit is the closing commit of the
-review series). The previous release, **3.21.0-beta1** (versionCode
-116), was Batch 7
+**3.23.0-beta1** (versionCode 118), targetSdk 36 (Android 16):
+security fixes, with the fixes of an independent review of them on
+top. For users: files shared to Recap from another app are added only
+once the user taps Add on "Add N files to Recap?"; the buttons on
+Recap's notifications that pause or end work need the phone unlocked,
+and with app lock on the playback controls outside the app cannot start
+playback while the lock holds, and an attachment's viewer closes when
+the user leaves it; a restore writes only what the meetings it restores
+name, and asks before restoring a backup that is not encrypted; a
+plain-http AI address has to be confirmed once in Settings, and is
+used on the local network only on networks confirmed for it; and new
+encrypted backups need a passphrase of at least 10 characters. A
+server of your own can now also be reached over https with a
+certificate you approve in Settings, which has not been checked on a
+phone yet (section 11, Device checks). The build pipeline signs in a
+job of its own that builds nothing, and fetches llama.cpp and
+whisper.cpp by commit id against recorded digests (section 2). The
+version bump is its own commit on top of the fixes. The previous
+release, **3.22.0-beta1** (versionCode 117), was the pre-release
+review fixes (a restore asks before replacing meetings already on the
+phone, a recording keeps its first words and its audio when the
+microphone or the live model fails, reminders and nudges arrive on
+time without exact alarms, and many smaller fixes in backups,
+imports, downloads, the app lock, summaries and the meeting screen).
+**3.21.0-beta1** (versionCode 116) was Batch 7
 (Re-time words, which measures the timings of edited transcript words
 against the recording on the phone with an optional English
 forced-alignment model; a Baseline Profile with androidx.profileinstaller
@@ -61,12 +76,21 @@ installs over yours as an update. You need a JDK for `keytool` (Android
 Studio bundles one).
 
 ```bash
+mkdir -p ~/recap-signing
 bash android/scripts/make_upload_key.sh ~/recap-signing
 ```
 
-That writes `recap-upload.keystore` and a one-line `.base64` of it, generates
-a random password, and prints the four values to paste into GitHub: repo →
-Settings → Secrets and variables → Actions → New repository secret.
+The folder has to exist first, and the script refuses any folder inside a
+git checkout (this one or any other), so the key cannot end up where it
+could be committed. It writes `recap-upload.keystore` and a one-line
+`.base64` of it, readable by you alone, generates a random password, and
+prints the four values for GitHub.
+
+From 3.23.0-beta1 they belong in the repository's **`android-signing`
+environment**, not in repository secrets: repo → Settings → Environments →
+`android-signing` → Environment secrets → Add secret. GitHub creates the
+environment, with no rules, the first time a sign job runs; if it is not
+listed yet, create it under that name with New environment.
 
 | Secret | Value |
 |---|---|
@@ -75,33 +99,87 @@ Settings → Secrets and variables → Actions → New repository secret.
 | `ANDROID_KEY_ALIAS` | `recap-upload` |
 | `ANDROID_KEY_PASSWORD` | same as the store password (PKCS12 cannot differ) |
 
+Only the sign job (`.github/workflows/sign-android.yml`, section 2) uses
+that environment, and it is the only job the workflows hand these secrets
+to. The workflows pass them by name, so builds keep working whether the
+secrets sit in the environment or, as until now, in repository secrets.
+The environment is still the recommended place, not an option: these steps
+finish separating the key from the build. Do them in this order, after the
+first green run of 3.23.0-beta1's pipeline:
+
+1. **Move the secrets.** Add the four as environment secrets, with the
+   values from your private backup of the key. Run **Build Android APK**
+   on the Android branch (re-run its latest run, or push a commit that
+   touches `android/`): the Sign job's log must say "Keystore present:
+   signing with the upload key, so updates install in place." and the
+   Publish APK job must pass. Then delete the four repository secrets
+   (Settings → Secrets and variables → Actions) and run a branch build
+   again, with the same two checks. Until the repository copies are
+   deleted, an older workflow file, started by an `android-v*` tag or a
+   manual run on a commit from before 3.23.0-beta1, still decodes the key
+   in a job that runs Gradle and the fetched engine code.
+2. **Allow only the Android branch and release tags.** In
+   `android-signing` → Deployment branches and tags → Selected branches
+   and tags, add the branch `claude/meeting-summarizer-android-apk-41ewdo`
+   and the tag pattern `android-v*`. Runs from anywhere else then cannot
+   reach the secrets. If the branch is left out, every branch build fails
+   in its sign job.
+3. **Limit who can make release tags.** Settings → Rules → Rulesets → New
+   tag ruleset, targeting `android-v*`, with creation, updates and
+   deletion restricted to you (and any maintainer you trust). A release
+   tag is what step 2 lets through.
+4. Optional: **a required reviewer** on the environment. Every sign job,
+   branch builds included, then waits for your approval. The build's
+   artifact is kept only 3 days, so an approval given later fails and the
+   whole run has to be re-run, and a run waiting for approval holds back
+   newer pushes to the branch, which queue behind it.
+
+**Private repositories on GitHub Free.** GitHub offers environment
+secrets and deployment rules on private repositories only on its paid
+plans (Pro, Team or Enterprise), as far as was known when this was
+written; that was not checked against GitHub's current plans. This
+repository is a public fork (section 3), where they are available on
+every plan. If it is ever made private on GitHub Free, step 1 cannot be
+done: the secrets have to stay repository secrets, the separation then
+rests on the workflow text alone, and the older-workflow route in step 1
+stays open.
+
 Back the keystore and password up somewhere private (a password manager)
 before going any further. This is the **upload key** — with Play App Signing
 (enroll when creating the app; it is the default) Google holds the actual app
 signing key, so a lost upload key can be reset via Play support. A lost key
 still means sideload updates can never install in place again.
-**Never commit the keystore or passwords to the repo** — `android/.gitignore`
-already excludes `*.keystore`, `*.jks` and `keystore.properties`.
+**Never commit the keystore or passwords to the repo.** The script's
+refusal is the first protection; both ignore files (`.gitignore` and
+`android/.gitignore`) also cover `*.keystore`, `*.jks`,
+`*.keystore.base64`, `*.p12`, `*.pfx` and `keystore.properties` at every
+depth. When you generate a key again, create the folder first and give it
+to the script, as above.
 
-To prove it took, run **Build Android APK** twice and check both APKs carry
-the same certificate:
-
-```bash
-python3 android/scripts/apk_cert.py android/dist/meetily-android.apk
-```
-
-Recap's upload certificate SHA-256 — every signed build must print exactly
+Recap's upload certificate SHA-256 — every signed build must carry exactly
 this, and it is safe to publish (it is the public half):
 
 ```
 83:97:D1:AF:6A:14:CE:D8:6D:2B:19:2D:C4:14:65:92:21:D4:69:AE:30:B1:F8:DC:23:6C:B2:9D:0C:9B:F0:34
 ```
 
-Anything else means the secrets are not being read and the runner fell back
-to a throwaway debug key. For reference, two consecutive builds *without* the
-secrets produced `54:3A:38:A0:…:D7:4E` and `93:58:24:64:…:69:04` — a
-different identity each time, which is precisely why sideloaded updates used
-to fail with a bare "App not installed".
+The same value is written as a constant in `sign-android.yml`
+(`UPLOAD_CERT_SHA256`) and nowhere else in the workflows: the sign job
+checks every APK and bundle it signs against it, and the publish job
+publishes only an APK the sign job verified that way. If the key is ever
+replaced, change both. To check a download yourself:
+
+```bash
+python3 android/scripts/apk_cert.py android/dist/meetily-android.apk
+```
+
+It must print that fingerprint with `[v2]`, and `sha256sum` of the file
+must equal the "SHA-256" line of its release's notes. A build without
+the secrets keeps a throwaway debug key, which differs on every run; for
+reference, two such builds produced `54:3A:38:A0:…:D7:4E` and
+`93:58:24:64:…:69:04`, which is precisely why sideloaded updates used to
+fail with a bare "App not installed". From 3.23.0-beta1 such a build is
+no longer published at all (section 2).
 
 ### Why this matters before you even reach Play
 
@@ -115,8 +193,11 @@ first, which erases the app's data.
 
 With the secrets in place, `Build Android APK` signs every APK with the same
 key, so each new build installs straight over the previous one and keeps its
-meetings, models, and settings. The workflow prints a warning in its log
-whenever it had to fall back to a throwaway key.
+meetings, models, and settings. Without them the sign job warns that the
+APKs keep the throwaway key, the run's `meetily-android-apk` artifact
+installs only on a phone that does not have the app, and the publish job
+fails with one line naming the four secrets and the `android-signing`
+environment, so nothing is published.
 
 **Migrating an already-installed sideload build:** the old install was signed
 with a random key, so the first switch still needs an uninstall. Export a
@@ -126,26 +207,33 @@ import the backup. After that, updates install in place.
 ## 2. Build the signed bundle
 
 Push a tag named `android-v<versionName>` on the commit to release, from
-any branch. For 3.22.0-beta1, once the version bump is in:
+any branch. For 3.23.0-beta1, once the version bump is in:
 
 ```bash
-git tag android-v3.22.0-beta1 <release commit>
-git push origin android-v3.22.0-beta1
+git tag android-v3.23.0-beta1 <release commit>
+git push origin android-v3.23.0-beta1
 ```
 
 A tag push runs **Release Android (signed AAB)** from the tagged commit's
 own copy of `.github/workflows/release-android.yml`, so it works from the
 Android branch. The run warns, without failing, when the tag does not
 match that commit's `versionName`, which usually means the tag is on the
-wrong commit. It needs the four signing secrets (section 1) and fails
-early without them. To build the same version again, delete the tag
-(`git push --delete origin android-v3.22.0-beta1` and `git tag -d
-android-v3.22.0-beta1`) and push it again.
+wrong commit. It fails within seconds when a SHA-256 for either engine
+source is not recorded in `app/src/main/cpp/CMakeLists.txt` (below). It
+needs the four signing secrets (section 1): from 3.23.0-beta1 it no
+longer fails early without them, but in the sign job after the build.
+To build the same version again, delete the tag (`git push --delete
+origin android-v3.23.0-beta1` and `git tag -d android-v3.23.0-beta1`)
+and push it again.
 GitHub → Actions → Release Android (signed AAB) → that run → download
-the `meetily-android-release` artifact: `app-release.aab` (upload this
-to Play), the signed APKs (for sideload checks) and
+the `meetily-android-release` artifact, laid out as before:
+`bundle/release/app-release.aab` (upload this to Play), the signed APKs
+under `apk/release/` (for sideload checks) and
 `native-debug-symbols.zip` (keep it with the AAB, section 10; the
-artifact is kept 30 days). Run workflow (workflow_dispatch) appears in
+artifact is kept 30 days). The run also keeps, for 3 days,
+`meetily-android-release-debug-signed`: the build job's output, signed
+with a throwaway debug key, which must never go to Play or be installed
+as an update. Run workflow (workflow_dispatch) appears in
 the Actions UI only once `release-android.yml` is on the repository's
 default branch, and `main`, the upstream desktop app, does not have it.
 
@@ -154,8 +242,13 @@ Push a tag for a dry run well before the first upload and read the
 whole log: `bundleRelease -PuncompressedNativeLibs`, the JNI export
 check on the `.aab`, the 16 KB alignment check of every arm64-v8a and
 x86_64 library in the AAB and APKs (`scripts/check_16kb_alignment.py`)
-and the baseline profile check (section 11, Version and build). Give the
-dry run a tag of its own, such as `android-v3.22.0-beta1-dryrun` (the run
+and the baseline profile check (section 11, Version and build). In the
+sign job's log ("Sign AAB and APK / Sign") expect "Keystore present",
+"self-test passed", one "…app-release.aab: one signer, certificate
+SHA-256 83:97:…" line, "1 App Bundle(s) signed", and two "…: v2
+signature, one signer, upload certificate, aligned" lines, one per APK.
+Give the
+dry run a tag of its own, such as `android-v3.23.0-beta1-dryrun` (the run
 only warns that it does not match `versionName`), and delete it
 afterwards: the real tag goes on the later commit that fills in the
 placeholders, every run uploads an artifact of the same name, and a
@@ -163,20 +256,98 @@ dry-run bundle still says `support@example.com` and "[effective date]",
 so it must never be uploaded. Download the bundle you upload from the
 run whose commit is the release commit.
 
-How CI is set up: `Build Android APK` (`build-android.yml`, every push
-touching `android/`) has a read-only build job that keeps no git
-credentials, because it runs CMake code fetched from outside the
-repository. Only its `publish` job, which runs on the Android branch
-and has `contents: write`, pushes `android/dist/meetily-android.apk`
-and creates the GitHub prerelease, tagged `v<versionName>` from the
-built commit; its notes say whether the APK carries the upload key or
-a throwaway debug key. The release workflow is read-only too and
-decodes the keystore only for the signing build step, removing it
-straight after. That step still runs the third-party CMake configure
-(llama.cpp and whisper.cpp, fetched by tag with no content hash, and the
-MD5-checked KleidiAI) while the keystore is on disk, in both workflows: a
-remaining risk until the two engine sources are hash-pinned (section 11,
-Version and build).
+How CI is set up (from 3.23.0-beta1): the build and the signing are
+separate jobs, and the job that builds never sees the key.
+
+- **Build jobs, no secret.** `Build Android APK` (`build-android.yml`,
+  every push touching `android/` or the two workflow files) runs "Build
+  APK"; the release workflow runs "Build AAB and APK". Both are
+  read-only, keep no git credentials and are given no secret, because
+  they run Gradle and code fetched from outside the repository (the
+  engines' and KleidiAI's CMake at configure time). What they build is
+  signed with a throwaway debug key and handed on as a 3-day artifact
+  (`meetily-android-apk-debug-signed`,
+  `meetily-android-release-debug-signed`).
+- **The sign job.** Both workflows then call
+  `.github/workflows/sign-android.yml` ("Sign APK / Sign" and "Sign AAB
+  and APK / Sign", environment `android-signing`), the only job given
+  the four secrets. It checks out nothing and runs no Gradle, no fetched
+  code and no file of the repository other than itself: it decodes the
+  keystore outside the workspace, signs the APKs with `apksigner` and the
+  bundle with `jarsigner` from the runner's own Build-Tools and JDK,
+  checks each result against the upload certificate written in that file
+  (section 1), and uploads the signed files (`meetily-android-apk`, kept
+  30 days, and `meetily-android-release`). The keystore file exists only
+  between its own steps. The two pinned artifact actions (download and
+  upload) run in this job while the secrets are in its environment, so
+  they are part of what the key trusts. In the release workflow it fails
+  without the keystore, and unless it signed exactly one bundle; in a
+  branch build it refuses any bundle it finds.
+- **The publish gate.** Only `Build Android APK`'s "Publish APK" job, on
+  the Android branch with `contents: write`, pushes
+  `android/dist/meetily-android.apk` and creates or updates the GitHub
+  prerelease. It runs only git and gh. It publishes the APK only when the
+  sign job reports that it signed the build with the upload key and the
+  downloaded file has exactly the SHA-256 that job verified with
+  apksigner against the upload certificate; otherwise it fails and
+  publishes nothing (no commit to `android/dist`, no change to the
+  release). Its release notes are four lines, rewritten at every build of
+  a version, so anything typed into them by hand is replaced: the size
+  and "signed with the upload key", "Built from <commit>", "SHA-256:
+  <digest>" and "Signing certificate SHA-256: <fingerprint>". A new
+  release's tag `v<versionName>` goes on the commit its first APK was
+  built from (or, if GitHub refuses that, on the branch tip, with a
+  warning in the run); tags of existing releases stay where they are. If
+  the release lookup fails ("Could not find out whether release …
+  exists"), nothing was changed: re-run the job. A draft left by a failed
+  create is published by the next build; one that never publishes can be
+  deleted by hand on the Releases page.
+- **Runs queue.** One branch build runs at a time; a push during a build
+  waits, and a waiting run replaced by a newer push shows as cancelled,
+  which is expected. Re-running an old run by hand republishes that old
+  build (its notes then name its commit, digest and certificate); a
+  guard against that is a follow-up (section 11).
+- **Every action is pinned** to a full commit id, with its release in a
+  trailing comment (checkout v4.4.0, setup-java v4.9.1, gradle/actions
+  v4.4.3, cache v4.3.0, upload-artifact v4.6.2, download-artifact
+  v4.3.0). Bump the id and the comment together. setup-java v4 is
+  deprecated upstream; moving the actions to newer majors is a follow-up
+  (section 11). `BUILD_TOOLS` in `sign-android.yml` must name a
+  Build-Tools version installed on the runner image; if it is missing,
+  the sign job fails and lists the installed ones.
+
+**Engine sources.** CMake fetches llama.cpp (v1.0.0) and whisper.cpp
+(b5907) at configure time by full commit id, not by tag (a tag can be
+moved to other code, a commit id cannot), with certificate checking
+switched on, and holds each archive against the SHA-256 recorded in
+`app/src/main/cpp/CMakeLists.txt` (`MEETILY_LLAMA_CPP_SHA256`,
+`MEETILY_WHISPER_CPP_SHA256`) before anything in it runs. Both digests
+are recorded: the first branch build of the new pipeline printed them,
+and the second confirmed that CMake checks them. The branch build's
+"Check engine source archives" step prints both digests (its
+`engine-source` lines) and fails when a recorded one no longer matches;
+"Check how the engine sources were fetched" then fails if a download ran
+without certificate checking (its six "certificate check on:" lines).
+The release workflow downloads nothing to check, but refuses to start
+the build unless both digests are recorded, so every bundle for Play is
+built from archives held against a digest. To bump an engine: set its
+new full commit id in `CMakeLists.txt`, empty its SHA-256, push, read
+the `engine-source` line of that branch build's "Check engine source
+archives" step, record that digest and push again. A release tag works
+only on a commit with both digests recorded. GitHub builds these
+archives on request, so if a recorded digest ever stops matching, find
+out why before recording a new one. KleidiAI is still checked against
+ggml's MD5 pin, as before.
+
+**Local builds.** The native configure now checks certificates. On a
+machine where CMake finds no certificate store, the fetch fails with a
+certificate error: give it a CA bundle, either `MEETILY_TLS_CAINFO=<path
+to a CA bundle>` in the environment or `-DCMAKE_TLS_CAINFO=<path>`
+added locally to the cmake arguments in `android/app/build.gradle.kts`
+and `android/native-v82/build.gradle.kts`; never turn the check off.
+Signing a local build with `keystore.properties` still works, but runs
+the whole build beside the key; CI is the recommended way to get a
+signed build.
 
 ## 3. Create the app in Play Console
 
@@ -257,7 +428,35 @@ developer receives nothing from the app. "No data collected" is still not
 the right answer: the bundled Google ML Kit text-recognition SDK, which
 reads text in photos, sends Google diagnostics. The answers below match the
 code on this branch; re-check them whenever an SDK or a network path
-changes. Re-checked for 3.22.0-beta1 (the pre-release review fixes): no
+changes. Re-checked for 3.23.0-beta1 (the security fixes): no change;
+owner to confirm against the merged build. It adds no permission, no
+foreground service type, no library, no data type and no network path,
+and nothing it changes sends data off the phone. The AI endpoint sends
+less than before, never more: nothing goes to a plain-http address
+until the user confirms it in Settings, a LAN address is used only on a
+network confirmed for it, the API key goes only to the address it was
+entered or approved for, and "Send automatically" holds for one address.
+To recognise those networks Recap reads the current network's IPv4
+address range, gateway and connection type through the network-state
+permission it already holds, and keeps a fingerprint of each (a hash,
+not the addresses) in its settings on the phone; none of it is sent. For
+an https server at a private IP address or localhost, Save makes up to
+three TLS handshakes with that server to read its certificate, with no
+request, no key and no meeting text; the approved certificate stays in
+the phone's settings. A failed AI request now leaves only a fixed
+sentence naming the host. Recap never fetches a link shared to it, a
+share adds nothing before the user taps Add, crash reports are deleted
+about 30 days after they were saved (at most about 60 if the phone's
+clock was ahead then) and Report a bug asks before attaching one, and
+the build pipeline's changes (signing in its own job, engine sources by
+commit id against recorded digests) change how the app is built, not
+what it sends. The review fixes on top change none of this either: every
+AI request now uses a connection of its own, so Android never sends one
+again on another network; reminder alarms carry a digest of the task,
+not its text; and text copied with the selection toolbar from a summary,
+an Ask your library answer, the digest or the brief is marked sensitive
+on Android 13 and later whether or not it carries a notice. All of it
+stays on the phone or sends less. Re-checked for 3.22.0-beta1 (the pre-release review fixes): no
 change; owner to confirm against the merged build. It adds no
 permission, no foreground service type, no library, no data type and
 no network path. A restore now asks before replacing a meeting already
@@ -378,9 +577,9 @@ collection or a user-initiated transfer:
 | On-device transcription (the default for new installs), its speech detector (bundled Silero VAD), the on-device AI engine and Re-time words (forced alignment, 3.21.0-beta1) | Nothing | Not collected |
 | Imports (audio, video with only its sound kept, WebVTT/SRT transcripts), continued transcriptions and Clear voice (bundled GTCRN) | Nothing: read, processed and stored on the phone | Not collected |
 | Android speech service engine (opt-in; switching to it asks for confirmation; installs upgraded from earlier versions keep it until they switch) | Meeting audio, captured by the system recognition service itself (Google's on most phones), which Android documents as likely to send it to remote servers. Recap hands it no audio and gets text back. | Not collected by Recap (note below) |
-| User-configured AI endpoint (off by default; Local-only AI on by default) | Transcript, notes, title, attendee names, photo text, the user's name if entered and the template instructions, to the address the user typed, with their API key | User-initiated, not shared; collection: note below |
+| User-configured AI endpoint (off by default; Local-only AI on by default) | Transcript, notes, title, attendee names, photo text, the user's name if entered and the template instructions, to the address the user typed, with their API key (from 3.23.0-beta1 only to the address it was entered or approved for, and to a plain-http address only once the user has confirmed it) | User-initiated, not shared; collection: note below |
 | Model downloads (only when the user picks a model; from 3.21.0-beta1 also the optional word re-timing model, from the sherpa-onnx fa-models release on GitHub) | An ordinary HTTPS request to Hugging Face or GitHub (IP address, file requested, user agent); no meeting data | Not collected |
-| Crash reports | Saved on the phone; a report leaves it only if the user shares it through the share sheet | Not collected (user-initiated) |
+| Crash reports | Saved on the phone (from 3.23.0-beta1 deleted at the first start once the date it was saved is 30 days or more before or after the phone's clock, so about 60 days at most); a report leaves it only if the user shares it through the share sheet, and Report a bug asks before attaching one | Not collected (user-initiated) |
 | Report AI output | An email draft in the user's own email app; the generated text only if the user ticks the box; sent only if the user sends it | Not collected (user-initiated) |
 | Share, export (Markdown, PDF, Word, subtitles and action items for one meeting; several as a zip from multi-select; the whole library as Markdown files into a folder), backup | Wherever the user sends them: a file or folder picked in the system picker, or an app picked in the share sheet | Not collected (user-initiated) |
 | Calendar | Read on the phone; event title and attendee names leave only inside a meeting the user sends to an AI endpoint | Not collected |
@@ -425,8 +624,11 @@ parties. Text recognition collects nothing feature-specific on top.
   device, and exempts from "sharing" a transfer "based on a specific
   user-initiated action, where the user reasonably expects the data to be
   shared". The endpoint is off by default, its address is typed by the
-  user, Local-only AI keeps it on the user's own network unless they turn
-  that off, and the privacy policy says exactly what is sent, so "not
+  user, Local-only AI restricts it to an address on the phone or in a
+  private network range unless they turn that off (it checks the
+  address, not who answers there), a plain-http address is used only
+  after the user confirms it, and the privacy policy says exactly what is
+  sent, so "not
   collected, not shared" remains defensible and matches comparable
   local-first apps. For maximum caution, declare App activity → Other
   user-generated content (transcripts, notes, summaries, photo text) and
@@ -446,7 +648,12 @@ parties. Text recognition collects nothing feature-specific on top.
   enforced in code on every redirect (ResumableDownload) and by
   `network_security_config.xml` for the Hugging Face and GitHub hosts. AI
   endpoints use https, except plain http to private-network addresses,
-  which EndpointGuard allows (and refuses for any public address).
+  which EndpointGuard allows (and refuses for any public address); from
+  3.23.0-beta1 only after the user confirms that exact address in
+  Settings, and for a LAN address only on networks confirmed for it.
+  Plain http is neither encrypted nor authenticated; https with a
+  certificate the user approved is the verified choice for a server at a
+  private IP address or on the phone.
 - **Do you provide a way for users to request that their data is
   deleted?** Everything Recap keeps is on the phone and is deleted in the
   app (meetings, a meeting's audio on its own, a clear-voice copy on its
@@ -494,7 +701,11 @@ The console will ask about these (all have in-app justifications):
   screen say so and only Finish remains. At the end of a recording the
   media projection (and Android's capture indicator) stays while the
   service finishes, as described under the microphone declaration above;
-  capture itself stops at Finish.
+  capture itself stops at Finish. From 3.23.0-beta1, when the
+  device-audio capture ends by itself (a read error, or a source that
+  stops delivering) while Android has not ended the projection, Recap
+  releases the projection and its indicator at once instead of at
+  Finish.
 - **FOREGROUND_SERVICE_MEDIA_PROCESSING** (new in 3.16.0-beta1): on
   Android 15+, transcription of saved audio (imported files, the
   transcript of a recording captured as audio only, accuracy checks) —
@@ -618,7 +829,15 @@ The console will ask about these (all have in-app justifications):
   (play/pause, back and forward 15 seconds, stop) with a neutral title
   ('Meeting audio'). The service runs only after the user starts
   playback, and stops when playback ends, is stopped, or stays paused for
-  10 minutes. No audio leaves the device." Demo video (about 30 s, a
+  10 minutes. No audio leaves the device." From 3.23.0-beta1, with
+  Recap's app lock on, Play from the notification, the lock screen, a
+  headset or media keys does nothing while the lock holds, and seeking
+  and the skips work only while the audio is already playing (Pause and
+  Stop always work); a paused session ends once the lock holds, checked
+  every 30 s, instead of after 10 minutes. The wording above still
+  holds. From Android 10, other apps' screen
+  recording or screen sharing with device audio gets silence for Recap's
+  playback. Demo video (about 30 s, a
   screen recording): open a meeting, tap Play and show the transcript
   following along; press Home, show the media notification and that the
   audio continues; lock the phone and show the lock-screen controls
@@ -661,8 +880,35 @@ The console will ask about these (all have in-app justifications):
   section 4 ML Kit Diagnostics answer covers. From 3.16.0-beta1 Recap
   declares it itself and reads it on the first-run setup step, to warn
   before a large model download over a metered connection and to say so
-  when the phone is offline. Recap's own use keeps and sends nothing
-  about the network. The privacy policy's PERMISSIONS list names it.
+  when the phone is offline. From 3.23.0-beta1 it also reads the current
+  network's IPv4 address range, gateway and connection type, to recognise
+  the networks the user confirmed for a plain-http AI address on the
+  local network, and keeps a fingerprint of each (a hash, not the
+  addresses, up to eight per address) in its settings on the phone.
+  Recap's own use sends nothing about the network anywhere, and needs no
+  location permission (it does not read the Wi-Fi name). The privacy
+  policy's PERMISSIONS list names it.
+- **3.23.0-beta1** adds no permission and no foreground service type,
+  and no Play Console declaration is expected. Manifest changes, none of
+  them a permission: the import screen (ImportActivity) is no longer
+  exported; other apps reach it through a new exported alias,
+  `com.meetily.mobile.ShareImportActivity`, which carries the same
+  share and Open with filters, and every launch through it asks "Add N
+  files to Recap?" before anything is read. Users who set Recap as
+  "Always" for a file type, or pinned it in the share sheet, choose it
+  again once. The buttons that end or pause work on Recap's
+  notifications (recording Pause/Resume and Finish, import Cancel and
+  Cancel all, Stop on clear voice, passage removal and re-timing, Cancel
+  on a model download) need the phone unlocked: Android 12 and later ask
+  for the unlock first, and Android 8 to 11 ignore a tap on a locked
+  phone with "Unlock your phone to do that" (also a tap forwarded from a
+  paired watch or car display; on Android 12 and later a bridge that
+  sends the button's action directly may not be asked for the unlock).
+  Mark moment and playback Pause and Stop still work from a locked
+  phone. The foreground service declarations above need no change for
+  this. With app lock on, an attachment now opens in a viewer kept out
+  of Recap's history (`FLAG_ACTIVITY_NO_HISTORY`, not a manifest
+  change), and the voiceprint capture keeps the screen on while it runs.
 - **3.22.0-beta1** adds no permission and no foreground service type.
   The recording screen becomes `launchMode="singleTop"` (the Quick
   Settings tile, the widget and a nudge reach the recording already on
@@ -707,7 +953,8 @@ The console will ask about these (all have in-app justifications):
   and dataSync types and permissions (above), and posts its progress
   through POST_NOTIFICATIONS like the others. The import screen's new
   intent filters (SEND_MULTIPLE, and VIEW for "Open with" on content
-  URIs, for audio, video, `text/vtt` and `application/x-subrip`) are not
+  URIs, for audio, video, `text/vtt` and `application/x-subrip`; from
+  3.23.0-beta1 they sit on the `ShareImportActivity` alias) are not
   permissions: each grant covers only the files the user shares or
   picks, and Recap still holds no storage permission. The library export
   takes a persistable grant on the folder the user picked for the length
@@ -871,12 +1118,46 @@ closed track and production checks).
    accept again.
 4. Push the tag `android-v<versionName>` on the release commit (section
    2), which runs **Release Android (signed AAB)**; download the AAB
-   from that run.
+   from that run (`meetily-android-release`, never
+   `meetily-android-release-debug-signed`). The run refuses to build
+   unless both engine digests are recorded in `CMakeLists.txt`: if a
+   llama.cpp or whisper.cpp commit id changed since the last release,
+   record its digest first from a branch build (section 2, Engine
+   sources). If a workflow action was bumped, its commit id and its
+   version comment change together.
 5. Run [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md) on the build, at
    least its core, before the upload.
 6. Play Console → the track → Create new release → upload AAB → release
    notes → roll out (after the accessibility pass in section 7 for
    anything beyond internal testing).
+
+Draft release notes for 3.23.0-beta1 (Play allows 500 characters per
+language; this is about 490):
+
+```
+• Security update: files shared from other apps are added only after you tap Add
+• Notification buttons that pause or stop work need an unlocked phone
+• Restores are checked more strictly; unencrypted backups are confirmed first
+• New encrypted backups need a passphrase of at least 10 characters
+• Plain-http AI server: open Settings on its network, tap Save and confirm once. Until then nothing is sent to it
+• Speech service users: with "Prefer on-device" off, audio may go to its servers
+```
+
+Keep the last two lines whatever else is cut. Without the plain-http
+Save, requests to a plain-http AI address are refused, and automatic
+summaries and titles for it do not run at all. The speech-service line
+is for phones updated while they used Android's speech service with
+"Prefer on-device transcription" off, after confirming only the offline
+wording of the engine question: they are not asked again, and only the
+text under that switch and the home caption say that audio may go to
+the service's servers (section 11, Product decisions). Add "• Your own
+AI server can use https with a certificate you approve" only once the
+approved-certificate phone checks 1 to 5 have passed (section 11,
+Device checks); to stay under 500 characters then, shorten the first
+line to "• Files from other apps are added only after you tap Add" and drop
+the passphrase line (about 465 characters with the new line).
+If 3.22.0-beta1 never reached a track, fold its notes (below) into
+these and keep the total under 500 characters.
 
 Draft release notes for 3.22.0-beta1 (Play allows 500 characters per
 language; this is about 400):
@@ -1036,7 +1317,22 @@ strongest conversion line this app has.
   model that were running (set with `setProcessStateSummary` around model
   loads: job kind, model key and RAM size only). A "Report a bug" entry
   in Settings does the same on demand. Reports move only when the user
-  sends them, so the data-safety form is unaffected.
+  sends them, so the data-safety form is unaffected. From 3.23.0-beta1
+  a report, with any native crash record saved beside it, is deleted at
+  the first start once the date in its name (the phone's clock when it
+  was written) is 30 days or more before the phone's clock, or 30 days
+  or more after it (at most three are kept, as before), and one past
+  that is no longer offered at launch. A report written while the clock
+  was ahead by less than 30 days can stay up to about 60 days, and stays
+  the newest until then; when a report dated ahead is removed, an older
+  crash the user was already asked about can be offered once more. Report a bug asks first
+  when a report is stored ("Attach the last crash report?", with the
+  date it was saved: Attach, Don't attach or Cancel); without the
+  report the draft holds only the app version, Android version, phone
+  maker and model, the ABI and the time. So a user's bug report
+  carries a crash trace only when they chose to attach it, and a crash
+  older than 30 days cannot be asked for any more: ask for the report
+  soon after the crash.
 - **Bundled SDKs that send data to Google**: only ML Kit text recognition
   (diagnostics, as declared in section 4). AndroidX emoji2, which
   appcompat pulls in, asks Google Play services on the phone for an emoji
@@ -1083,7 +1379,13 @@ strongest conversion line this app has.
   warning when the speech detector cannot run. From 3.21.0-beta1 add
   `sherpa-onnx` while words are re-timed: the forced aligner's warnings
   (`N of M words are out-of-vocabulary (mapped to 'spn')`, `ForcedAligner:
-  ... returning an empty result`), counts and reasons only.
+  ... returning an empty result`), counts and reasons only. From
+  3.23.0-beta1 add `OrphanSweep` for the start-up and daily removal of
+  leftover files nothing refers to, counts and reasons only, never file
+  names: `nothing to remove`, `skipped: busy`, `skipped: library or queue
+  changed`, `skipped: queue or passage marker unreadable`, `skipped: a
+  meeting could not be read`, `removed: photos=N attachments=N audio=N`
+  and `finished removals: N`.
 - Check **reviews** weekly early on; reply to bug reports there and point
   users at Settings → Report a bug.
 
@@ -1094,12 +1396,130 @@ you can fill, a legal or clinical review, or a check on a real device.
 Work through it before the first targetSdk 36 upload to any track.
 
 - Before every upload, run [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md): a
-  60 to 90 minute pass on one phone that condenses the Device checks below.
+  pass on one phone of about 3 hours for its core path (its extras add
+  several hours more), which condenses the Device checks below and
+  starts with the release checks of 3.23.0-beta1 (S1.3, S1.4 and S1.6,
+  P0-12, P1-14 and P1-15). With 90 minutes only, run the order its
+  header gives.
 - [RELEASE_BLOCKERS.md](RELEASE_BLOCKERS.md) sorts this checklist by what
   blocks the first submission, what can wait, and what is already done.
 
 ### Version and build
 
+- [x] Bump `versionCode` to 118 and `versionName` to `3.23.0-beta1` in
+  `android/app/build.gradle.kts`, in its own commit on top of the
+  security fixes, and push the fixes and the bump to the Android branch
+  in one push: `Build Android APK` publishes every Android-branch build
+  to the release named after its versionName, so the fixes pushed alone
+  would replace the 3.22.0-beta1 download with an unbumped build.
+- [ ] Run CI on the release commit of the security fixes:
+  `testReleaseUnitTest` (2,087 JVM tests passed locally on the merged
+  tree, `ccfe6fd`, with the review fixes; 2,026 at the merge of the app
+  fixes, `26ed3dc`, up from 1,606; 26 new test classes, among them
+  ReminderCap, GgufSanity, LocalLlmArchitecture, EndpointApproval,
+  EndpointCertificate (with a local TLS test server), NetworkIdentity,
+  ImportIntake, OrphanSweep, NotificationUnlock and, from the review
+  fixes, AppLockWiring and StringApostrophe, plus changes to
+  BackupRestore, SubtitleImport, Trash and many others), then
+  `assembleRelease` with `lintVital`, the native export check and the
+  baseline profile check, then the sign and publish jobs. The app fixes
+  change no native code (only `CMakeLists.txt`'s fetch, below), so the
+  JNI export list is unchanged; `baseline-prof.txt` changed two rules
+  (`JobQueue$Job`'s constructor and `Reminders.scheduleAt`), and the
+  review fixes changed neither it nor the manifest. Nothing in
+  the app fixes went through Gradle, lint, aapt or R8: they were
+  compiled against Android's implementation jar and hand-written
+  AndroidX stubs, so fix anything the real build turns up. The local
+  test run does not compile resources: from `80a24c3` until `9972c55` an
+  unescaped apostrophe in one new string would have stopped AAPT2, so no
+  release build was possible from those commits. StringApostropheTest
+  now catches that one AAPT2 rule; `assembleRelease` and
+  `bundleRelease` must still compile the resources with no "unescaped
+  apostrophe" error. In
+  particular check the manifest (ImportActivity no longer exported, and
+  the new `ShareImportActivity` activity-alias carrying its filters),
+  `setAuthenticationRequired` on notification actions (API 31),
+  `ClipDescription.EXTRA_IS_SENSITIVE` (API 33),
+  `AudioAttributes.setAllowedCapturePolicy` (API 29),
+  `TileService.unlockAndRun`, Settings' BiometricPrompt for switching
+  the app lock and screenshot hiding off, and the KeyStore,
+  TrustManagerFactory and SSLContext calls behind an approved server
+  certificate.
+- [ ] Move the four signing secrets into the `android-signing`
+  environment, then delete the repository copies (section 1, step 1):
+  after adding them, a branch build's Sign job must print "Keystore
+  present" and Publish APK must pass, and again after the repository
+  secrets are deleted. Until the repository copies are gone, an older
+  workflow file, run by a tag or a manual run on an older commit, can
+  still hand the key to a job that runs Gradle. On a private repository
+  on GitHub Free this cannot be done (section 1).
+- [ ] In the same environment, allow only the Android branch
+  (`claude/meeting-summarizer-android-apk-41ewdo`) and the tag pattern
+  `android-v*` under Deployment branches and tags (section 1, step 2).
+  Leaving the branch out makes every branch build fail in its sign job.
+  A required reviewer is optional (section 1, step 4).
+- [ ] Add a tag ruleset that limits who may create, move or delete
+  `android-v*` tags (section 1, step 3).
+- [ ] Confirm, once, the architecture recorded for each of the 15
+  on-device AI models (`architecture` in `LocalLlmModels`) against the
+  exact file each catalogue entry downloads. They were taken from
+  Hugging Face's repository-level GGUF summary, which reports one
+  representative file per repository, not necessarily the catalogue's
+  file, and not from the files themselves: a direct read of the first
+  megabytes was refused from the build environment. A wrong value makes
+  that model's download fail with "The file that arrived is not the
+  model Recap expects". Expected:
+  `qwen2` (Qwen 2.5 0.5B and 1.5B), `llama` (Llama 3.2 3B, Llama 3.1 8B,
+  and Mistral 7B v0.3, whose file declares `llama`), `gemma3` (Gemma 3
+  1B and 4B, MedGemma 4B), `gemma4` (Gemma 4 E2B and E4B, unsloth and
+  QAT) and `qwen35` (Qwen 3.5 2B, 4B and 9B). Read `general.architecture`
+  from each file with any GGUF reader (for example the `gguf` Python
+  package's `gguf-dump`). Whenever a catalogue entry is added, or an
+  upstream re-export changes a file, record the value read from the file
+  in `LocalLlmModels` and `LocalLlmArchitectureTest`: an entry added
+  without one is not checked at all (its file loads, with a warning in
+  the log), and that test fails until the value is recorded in both
+  places; downloads fail only when a recorded value differs from what
+  the file declares. Never set a
+  catalogue size below the real file size either, since every model
+  download now stops at its catalogue size plus 10% or 16 MB, whichever
+  is larger.
+- [ ] Bump llama.cpp to v1.1.0 or later with a whisper.cpp on the same
+  ggml (whisper.cpp v1.9.6 is tagged on ggml 1.0.0; check which ggml
+  each newer pair shares), then record both digests (section 2, Engine
+  sources). The bundled llama.cpp v1.0.0 still carries CVE-2026-133710
+  in a model loader for an architecture Recap's catalogue does not use;
+  from 3.23.0-beta1 a downloaded file is refused before loading unless
+  it declares its catalogue entry's architecture, which keeps that
+  loader out of reach of downloaded files. Only that one entry is
+  checked, so a swapped file that names a catalogue architecture can
+  still reach, among other things, the loaders of the five catalogue
+  architectures, every tokeniser loader llama.cpp carries (chosen by the
+  file's own `tokenizer.ggml.model`, which Recap does not check), the
+  chat-template engine that evaluates the file's embedded template,
+  ggml's routines for the tensor types the file names, and the GGUF
+  parser itself. Not bumped in 3.23.0-beta1, by decision, because an
+  engine bump needs the device checks (chat templates, KleidiAI,
+  transcription accuracy) to be run again on phones.
+- [ ] Move the six workflow actions to their newer major versions
+  (setup-java v4 is deprecated upstream), in tested steps, updating each
+  commit id and its version comment together (section 2).
+- [ ] Regenerate the Gradle wrapper on a machine that can run Gradle:
+  `./gradlew wrapper --gradle-version 8.14.8
+  --gradle-distribution-sha256-sum
+  94da89692fc3ca6d2d0ce6bb48548762ea0f1897ba444286f5c7f3759c7af651`,
+  then `./gradlew wrapper` once more, and commit the regenerated files
+  (the new wrapper jar should have SHA-256
+  `ad16bca46cb71bb5887c546860d93992aeee35c1fdaf4a242b0a612375d937e0`,
+  as gradle.org lists for 8.14.6 to 8.14.8). 3.23.0-beta1 changed only
+  `gradle-wrapper.properties` (8.14.8, with `distributionSha256Sum`), so
+  the wrapper jar and scripts were not regenerated. Then consider
+  generating `gradle/verification-metadata.xml` (dependency
+  verification), which this release does not have.
+- [ ] Add a guard so that re-running an old `Build Android APK` run by
+  hand cannot republish that older build over a newer one. Accepted for
+  3.23.0-beta1: the release notes then name the old build's commit,
+  digest and certificate, so it can be spotted.
 - [x] Bump `versionCode` to 117 and `versionName` to `3.22.0-beta1` in
   `android/app/build.gradle.kts`, in its own commit on top of the
   pre-release review-fix series (done: "Bump to 3.22.0-beta1 (117)",
@@ -1116,7 +1536,7 @@ Work through it before the first targetSdk 36 upload to any track.
   versionName with `--clobber`, so the merge pushed alone replaces the
   real 3.21.0-beta1 APK (the upgrade baseline and what beta users
   download) with the unbumped review-fix build, under the old notes.
-- [ ] Run CI on the release commit of the pre-release review fixes
+- [x] Run CI on the release commit of the pre-release review fixes
   (`r1/integration`, merged into the Android branch): `testReleaseUnitTest`
   (new AbortScope, ActionItemUpdates, ActiveMarker, AiSettingsFixes,
   AppLockRules, BackupRestore, DownloadRunEnd, EditTargets, HeldAudio,
@@ -1146,28 +1566,37 @@ Work through it before the first targetSdk 36 upload to any track.
   `taskId` on API 29+ and `persistentId` below, MeetingGroups.Untitled's
   `LocaleList.getDefault()` and `Configuration.getLocales()` (both API
   24, under minSdk 26), and the new rows in `activity_settings.xml` and
-  `activity_storage.xml`.
+  `activity_storage.xml`. Done 2026-11-25: the run on the 3.22.0-beta1
+  bump passed every step and published `cb0f186`.
 - [ ] Dry-run the release workflow by pushing a dry-run tag such as
-  `android-v3.22.0-beta1-dryrun` (section 2; not the release's own tag,
+  `android-v3.23.0-beta1-dryrun` (section 2; not the release's own tag,
   and never upload its bundle) well before the first upload: neither
   `bundleRelease -PuncompressedNativeLibs` nor `check_jni_exports.py` on
-  an `.aab` has ever run in CI. From the first AAB, check that both ABIs
+  an `.aab` has ever run in CI, and from 3.23.0-beta1 neither has the
+  sign job's bundle signing. Both engine digests are recorded, so the
+  run can start. From the first AAB, check that both ABIs
   pass the 16 KB check (item below), that the native debug symbols in
   BUNDLE-METADATA include `libmeetily_native_v82.so`, and keep the
   `check_jni_exports.py` output for the `.aab` (its per-ABI totals give
-  the AAB's size for Notes and gotchas).
-- [ ] Pin the engine sources. On a machine that can reach github.com
-  archives, run
-  `curl -fsSL https://github.com/ggml-org/llama.cpp/archive/refs/tags/v1.0.0.tar.gz | sha256sum`
-  and the same for
-  `https://github.com/ggml-org/whisper.cpp/archive/refs/tags/b5907.tar.gz`,
-  add `URL_HASH SHA256=<digest>` to both `FetchContent_Declare` calls in
-  `app/src/main/cpp/CMakeLists.txt`, and update both digests with any tag
-  bump; optionally switch to commit-SHA archive URLs. These are build
-  inputs, not model downloads. The digests could not be computed in the
-  review environment (GitHub's archive downloads were refused there).
-  Until then the signing step of both workflows runs that unpinned
-  third-party CMake with the upload keystore on disk (section 2).
+  the AAB's size for Notes and gotchas). Read the sign job's log lines
+  (section 2), then download `meetily-android-release`:
+  `keytool -printcert -jarfile bundle/release/app-release.aab` must show
+  exactly one signer with the upload certificate (section 1), and
+  `apk_cert.py` on both APKs the same fingerprint. Never upload anything
+  from `meetily-android-release-debug-signed`. Play Console's internal
+  testing upload is the first place that confirms Play accepts a bundle
+  signed this way (with `jarsigner`, after the build).
+- [x] Pin the engine sources (done in 3.23.0-beta1, on the Android branch
+  up to `55ec8f5`): both engines are fetched by full commit id (llama.cpp
+  v1.0.0 = `b1b770d9…`, whisper.cpp b5907 = `5eaee0cc…`) with
+  certificate checking on, and CMake holds each archive against its
+  recorded SHA-256 (`URL_HASH`). The first branch build of the new
+  pipeline printed both digests, and its native libraries were the same
+  size as the previous build's, byte for byte, which confirms the
+  llama.cpp commit is the code the v1.0.0 tag named; the next build
+  confirmed that both recorded digests match. The keystore is no longer
+  in the job that runs this CMake (section 2). How to bump an engine:
+  section 2, Engine sources.
 - [x] Bump `versionCode` to 116 and `versionName` to `3.21.0-beta1` in
   `android/app/build.gradle.kts` (done; 115 / 3.20.0-beta1,
   114 / 3.19.0-beta1, 113 / 3.18.0-beta1, 112 / 3.17.0-beta1 and
@@ -1412,7 +1841,9 @@ Work through it before the first targetSdk 36 upload to any track.
   passage work on the phone, and by 3.21.0-beta1, whose Re-time words
   runs on the phone and whose optional model comes from GitHub with
   nothing about the user sent, and by 3.22.0-beta1, whose review fixes
-  add no permission, data type or network path; confirm this on the
+  add no permission, data type or network path, and by 3.23.0-beta1,
+  whose security fixes add none either and send nothing new off the
+  phone (section 4 says what they change); confirm this on the
   merged build). The data
   deletion question is a plain Yes or No about the data Recap collects,
   with no text to fill in: answer it as section 4 says (most likely No,
@@ -1492,6 +1923,11 @@ Work through it before the first targetSdk 36 upload to any track.
   at most) and start or queue its transcript, check or summary. The
   wording is in section 5. A batch import's notification
   now also has Cancel all, which the mediaProcessing video may show.
+  3.23.0-beta1 adds no type and changes no declaration. If a video shows
+  a notification button pressed on the lock screen, note that Pause,
+  Finish, Cancel and Stop now ask for the unlock first (Android 12+);
+  the mediaProjection declaration may add that the projection is
+  released at once when device-audio capture ends by itself (section 5).
 - [ ] **Target API 37** (Android 17), whenever Recap moves to it (AGP
   9.1.1 or later is needed; nothing in Batch 7 requires the move):
   - Add `<uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />`
@@ -1512,6 +1948,19 @@ Work through it before the first targetSdk 36 upload to any track.
     reach an AI server the user set up on their own network.
   - Re-run the Android 17 device checks below at target 37, and review
     the other Android 17 behaviour changes for apps targeting 37.
+  - Approved server certificates (3.23.0-beta1): Save checks an https
+    server's certificate before the settings are written, and the
+    local network permission is asked for only after they are, so at
+    target 37 the first Save of a LAN https address cannot reach the
+    server and ends with "could not check the certificate"; grant the
+    permission and Save again. Certificate Transparency is on by default
+    for apps targeting 37, so an approved certificate will probably be
+    refused (nothing is sent; requests fail with "Recap could not verify
+    the server with the certificate you approved"). Re-run the approved
+    certificate checks 1 to 5 (Device checks below) at target 37. If
+    check 1 fails, add `<certificateTransparency enabled="false" />` to
+    `base-config` in `network_security_config.xml`, which is the state
+    every build up to 36 has today.
 - [ ] **POST_PROMOTED_NOTIFICATIONS** (3.20.0-beta1, Android 16 Live
   Updates): a normal permission granted at install. Check the first
   upload's permission list and the Play Console policy status for any
@@ -1519,9 +1968,11 @@ Work through it before the first targetSdk 36 upload to any track.
 - [ ] **Network state**: ACCESS_NETWORK_STATE (Play shows "view network
   connections") was already in the merged manifest through ML Kit's
   datatransport, so Play shows no new permission. Recap now also reads it
-  for the first-run metered/offline check. No declaration and no Data
-  safety change: Recap's own use collects nothing, and ML Kit's use is
-  already declared under Diagnostics. The privacy policy's PERMISSIONS
+  for the first-run metered/offline check, and from 3.23.0-beta1 to
+  recognise the networks confirmed for a plain-http AI address (section
+  5). No declaration and no Data
+  safety change: Recap's own use collects nothing and sends nothing, and
+  ML Kit's use is already declared under Diagnostics. The privacy policy's PERMISSIONS
   list already has its network-state line, in both `docs/privacy-policy.md` and the in-app
   `privacy_policy_body`.
 
@@ -1602,8 +2053,42 @@ Work through it before the first targetSdk 36 upload to any track.
   text is shared as a text file kept in Recap's private storage only
   until the next share, until the meeting is erased or a passage is
   removed from it, or until Recap starts again more than an hour
-  later. Nothing new leaves the phone. The effective date is still the
-  placeholder in both places (the item above).
+  later. Nothing new leaves the phone. 3.23.0-beta1 changes it in many
+  places, in both copies together (same headings, word for word the
+  same text): the network-state permission is also read to recognise
+  the networks confirmed for a plain-http AI address, and a fingerprint
+  of each is kept; settings hold the address the API key and the "Send
+  automatically" answer belong to, and a server certificate the user
+  approved; crash reports are deleted once 30 days old (from the review
+  fixes, also once dated 30 days or more ahead of the clock, so about 60
+  days at most), and Report a bug asks before attaching one; a
+  plain-http AI address needs a
+  confirmation, a LAN one is used only on confirmed networks, and https
+  with an approved certificate is the verified choice for a server at
+  an IP address or on the phone; a failed AI request keeps only a fixed
+  sentence naming the host; shared files are added only after Add; a
+  backup that is not encrypted is confirmed before it is restored, and
+  new encrypted backups need 10 characters; the app lock, the buttons on
+  notifications and what a lock screen shows; a downloaded file that is
+  not the expected model is refused. The review fixes changed both
+  copies again, under the same headings: reminder records and alarms
+  keep a fingerprint of the task, not its text, and a restore notes the
+  restored meetings that have reminders until it ends; a restore fills
+  in a kept meeting's missing files and never replaces one; with "Prefer
+  on-device transcription" on, Recap uses an offline model only where it
+  can find one, and cannot check before Android 12; the voiceprint
+  capture keeps the screen on; notification buttons need the unlock when
+  tapped on the lock screen; erasing a deleted meeting keeps a file
+  another meeting names, and a reminder notification taken down at a
+  delete does not come back; a cut-off import's copy goes at the next
+  idle home screen; with the app lock on, outside playback can seek and
+  skip while playing, and an attachment's viewer closes when left, though
+  its Recents picture may still show the page; and the clipboard mark
+  covers the selection toolbar's Copy in the summary, Ask your library,
+  the digest and the brief, but not other text or keyboard shortcuts.
+  Nothing new leaves the phone. The effective date is still the
+  placeholder in both places (the item above); pick it after this
+  release's text, the review fixes' changes included.
 - [ ] Set up a way to triage the "Recap AI output report" emails that
   arrive at the support address, and decide on a response time.
 
@@ -1903,12 +2388,13 @@ Work through it before the first targetSdk 36 upload to any track.
   transcript is never trimmed from the queue anyway), or change
   `LiveUpdates.queuedPassUserStarted`, which also decides it for the
   other passes started off the job queue.
-- [ ] *Decision*: summaries are not Live Updates (`LiveUpdates.Job.SUMMARY`
-  is not promotable; their bar is stage estimates), and SummaryService is
-  unchanged: its ongoing notification shows the meeting title, has no
-  public version and relies on the default private redaction on a lock
-  screen that hides contents. Confirm, or give it a public version like
-  the transcription notification's.
+- [x] *Decision*: summaries are not Live Updates (`LiveUpdates.Job.SUMMARY`
+  is not promotable; their bar is stage estimates). The public version
+  this item asked about was added in 3.23.0-beta1: on a lock screen that
+  hides contents, the summary, notes and speaker progress notification
+  shows its un-named title with the progress, and the "Stopped —
+  charger unplugged" notice its title only. The unlocked phone and a
+  lock screen set to show contents still show the meeting title.
 - [ ] Optional: a Settings entry that opens the system Live Updates toggle
   for Recap (`Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS`, API
   36). Not added, and Recap never prompts users to turn Live Updates on,
@@ -2211,11 +2697,266 @@ Work through it before the first targetSdk 36 upload to any track.
   screen starts (AppLock), and Hide content (FLAG_SECURE) keeps a window
   out of screenshots and previews, not off the display. 3.22.0-beta1
   removed the lock screen's slide-in animation, so the lock covers the
-  app from its own first frame, but changed neither of these. Should app
+  app from its own first frame, but changed neither of these.
+  3.23.0-beta1 also checks the lock when a screen comes back to the
+  front without being restarted, and switching app lock or Hide content
+  off now asks for the unlock first, but by decision it leaves the brief
+  sight of the screen before the lock covers it as it is. Should app
   lock also blank the Recents preview on its own
   (`setRecentsScreenshotEnabled(false)` on Android 13+, or FLAG_SECURE
   while app lock is on)? The README's security line now says that app
-  lock alone does not blank it.
+  lock alone does not blank it. Neither setting covers an attachment's
+  viewer: with app lock on it opens kept out of Recap's history and is
+  closed when the user leaves it, but Recap's Recents card may still
+  show the page that was on screen, since that picture is of the
+  viewer's window (tapping the card shows the lock, not the document);
+  a viewer that hands the file to a second screen of its own, or always
+  opens in its own task, can escape being closed; and it is not closed
+  when the screen only turns off, so a phone that stays unlocked on
+  waking (a lock delay longer than 30 s, or Smart Lock) shows the
+  document without the app lock asking. None of this was checked on a
+  phone (Device checks, Security fixes, app lock item).
+
+The security fixes of 3.23.0-beta1 were made with the decisions below
+taken on the owner's behalf. Each can be confirmed or overruled; each
+says what it costs.
+
+- [ ] *Decision* (3.23.0-beta1, plain-http AI addresses): plain http
+  stays allowed for a server on the phone or the local network, behind a
+  confirmation of the exact address at Save and, for a LAN address, a
+  check that the phone is on a network confirmed for it; the cost is
+  that plain http stays unencrypted and unauthenticated, since the
+  network check only recognises a network (by its address range,
+  gateway and connection type, which many home routers share at factory
+  settings) and does not prove who answers.
+- [ ] *Decision* (3.23.0-beta1, approved certificates): Recap trusts a
+  server certificate the user approved for one https address on the
+  phone or at a private IP address, and nothing else there (the system
+  trust store is otherwise the only store, user-installed authorities
+  stay untrusted, and `network_security_config.xml` is unchanged); the
+  cost is that such a server must be entered by IP address or as
+  `localhost` with that address in its certificate, host names (`.lan`,
+  `.local`, Tailscale names) cannot get an approval, only the server's
+  own certificate can be approved, the first approval is trust on first
+  use, and the feature ships untested on a phone until the
+  approved-certificate checks 1 to 5 pass (Device checks below; if they
+  fail, its three commits can be reverted, with the conflicts that the
+  review fixes e0bea14 and 6774fb2 left in SettingsActivity, LlmClient
+  and EndpointApprovalTest resolved by hand).
+- [ ] *Decision* (3.23.0-beta1, notification buttons): Pause/Resume and
+  Finish on the recording notification, Cancel and Cancel all on
+  imports, Stop on clear voice, passage removal and re-timing, and
+  Cancel on a model download need the phone unlocked; the cost is an
+  unlock (Android 12+) or a refusal with "Unlock your phone to do that"
+  (Android 8 to 11) where one tap used to do, while Mark moment and
+  playback Pause and Stop still work on a locked phone. On Android 8 to
+  11 a tap forwarded from a paired watch, a car display or another
+  notification bridge is refused too while the phone is locked (the
+  toast shows on the phone; Smart Lock keeping the phone unlocked avoids
+  it), since the app cannot tell who sent it; on Android 12 and later
+  the unlock is asked for by the system's notification shade, so a
+  bridge that sends the action directly may not be asked for it.
+- [ ] *Decision* (3.23.0-beta1, app lock and playback, as ruled in the
+  review): with app lock on, Play from the notification, lock screen,
+  headset or media keys does nothing while the lock holds; seeking, the
+  15-second skips and headset next and previous work while the audio is
+  already playing and do nothing while it is paused; Pause and Stop
+  always work. The cost is that resuming means opening Recap and
+  unlocking, and a paused session ends once the lock holds instead of
+  after 10 minutes.
+- [ ] *Decision* (3.23.0-beta1, sharing to Recap): every share or Open
+  with from another app asks "Add N files to Recap?" (by count, not
+  names) before anything is read, more than 40 files are refused whole,
+  and the screen is reached through a new alias; the cost is one more
+  tap per share, a one-time re-pick for users who set Recap as "Always"
+  for a file type or pinned it in the share sheet, and Add greyed out
+  for about half a second each time the question appears or comes back
+  into view (Cancel works at once). An app allowed to draw over other
+  apps can still remove its window just before the tap, which the
+  half-second wait does not cover.
+- [ ] *Decision* (3.23.0-beta1, calendar prefill): guests of invitations
+  the user has not answered still fill the attendee field, now cleaned
+  and capped (one line, 60 characters a name, 16 guests, 200-character
+  event titles); the cost is that a short line someone else wrote into
+  an invitation can still reach an AI prompt as an attendee name.
+- [ ] *Decision* (3.23.0-beta1, backup passphrase): new encrypted
+  backups need at least 10 characters, while the key derivation (PBKDF2,
+  310,000 iterations) and the file format stay as they are; the cost is
+  that the passphrase and its key are still not wiped from memory after
+  use (old backups with shorter passphrases still restore).
+- [ ] *Decision* (3.23.0-beta1, branch builds): branch builds stay signed
+  with the same upload key as releases, so each one installs over the
+  previous; the cost is that whoever can push to the Android branch
+  still gets their code built, signed with the upload key and published
+  (the environment's branch rule limits which branch, not who pushes).
+- [ ] *Decision* (3.23.0-beta1, model files): the `sha256` and
+  `revision` pins stay empty, as already decided, and llama.cpp stays at
+  v1.0.0 (its bump is under Version and build), with an architecture
+  check before every on-device model load and a size ceiling on every
+  model download instead; the cost is that a swapped model file of the
+  right architecture and a plausible size is still accepted, and can
+  still reach the tokeniser loaders, the chat-template engine and the
+  tensor routines that file chooses (Version and build, llama.cpp
+  bump), and the llama.cpp CVE stays in the binary, out of reach of
+  downloaded files.
+- [ ] *Decision* (3.23.0-beta1, reminders): only the nearest 50
+  action-item reminders hold an Android alarm at a time, topped up as
+  they fire, at start-up, at boot, on Settings Save and with the daily
+  and hourly passes, and restored reminders already due are not posted;
+  a reminder set from a meeting nearer than the latest armed one takes
+  that one's alarm at once, and the displaced one is armed again when an
+  earlier reminder fires. The cost: if the user ticks or cancels every
+  armed reminder earlier than one waiting for a place, and Recap's
+  process ends within about 30 seconds, the waiting one is armed only at
+  the next pass (the next start, an alarm, the hourly sweep while
+  meeting nudges are on, or the daily job while clean-up is on or
+  Recently deleted is not empty), and is posted late, or not at all
+  after 24 hours; and a restored reminder whose time passed is not shown
+  at all.
+- [ ] *Decision* (3.23.0-beta1, leftover files): the start-up and daily
+  sweep deletes only files that nothing on the phone refers to and that
+  are at least a day old, at most 16 per pass and one pass per 20 hours,
+  stopping entirely while any meeting, queue row or passage marker
+  cannot be read, and an interrupted "Keep meeting audio" off removal is
+  retried only for meetings whose first transcript finished cleanly; the
+  cost is that a leftover named after a living meeting stays until that
+  meeting is erased, partial queued copies from earlier builds stay
+  until uninstall, and recordings an earlier version kept by mistake
+  stay until removed with Remove audio. Two more, from the review: a
+  direct import's copy left by a process death before its meeting was
+  first saved goes only at a home-screen visit while no import or
+  summary runs, so a backup exported while queued work runs contains it
+  (a restore never writes it back); and while the sweep reads every
+  meeting, a Delete, Restore or Delete permanently tapped then waits for
+  that read before Undo shows.
+- [ ] *Decision* (3.23.0-beta1, left as they are): these were looked at
+  and not changed, each for the reason given.
+  - The brief sight of a screen before the app lock covers it: a known
+    product decision (the Recents preview item above).
+  - Touch filtering on dialogs against apps drawing over them: it makes
+    dialogs unusable for people who use screen-filter apps on Android 8
+    to 11, so only the share question's Add button has it.
+  - A plain-http request to a host name is looked up a second time by
+    Android after Recap's own check: closing that needs connecting to
+    the checked address itself, a larger change to the request path.
+  - The API key stays an app-private setting that Settings can show:
+    wrapping it in the Android keystore was out of scope this time.
+  - Branch protection, pointer authentication and memory tagging for
+    the native libraries, C++ errors from a few engine calls that can
+    still end the app, and prompts that reach native code in Java's
+    modified UTF-8 (so some emoji reach the model as stray bytes): all
+    need native changes tested on phones.
+  - Marking the microphone capture privacy-sensitive, and releasing the
+    microphone during Pause on the on-device engine: both change the
+    microphone capture path, which needs a phone to test.
+  - In Ask your library, the pre-meeting brief and the weekly digest,
+    meetings still travel in the same message as the instructions; only
+    their labels were made unforgeable.
+  - Gradle dependency verification: needs a machine that can run Gradle
+    (Version and build above).
+  - On Android 8 to 10, another installed app can put its own screen in
+    Recap's place in the app switcher (an Android weakness fixed in
+    Android 11): documented rather than changed, since raising minSdk or
+    changing the task setup would affect the notification, tile and
+    widget launches.
+- [ ] *Decision* (3.23.0-beta1, the AI reply limit): accept this limit,
+  or schedule its fix. Recap reads at most 1 MB of a reply's body and
+  keeps at most 100,000 characters of an answer, but Android's HTTP
+  client reads the status line, the header lines and the chunk-size
+  lines itself, with no size limit. An endpoint, or whoever answers at a
+  plain-http address, can send a header line that never ends and grow
+  one buffer until the app runs out of memory. Recap turns that into a
+  "too large" failure when it reaches the AI request, but while the
+  buffer grows another part of the app, such as a recording or a
+  transcription, can be the one to run out, and then the app closes. A
+  real bound needs a byte-counting socket (possible for https through
+  `PinnedAddressSocketFactory`, not for plain http through
+  `HttpURLConnection`) or a small bounded HTTP/1.1 client. Nothing may
+  say that a hostile or broken reply can no longer close the app.
+- [ ] *Decision* (3.23.0-beta1, review notes left as they are): the
+  independent review of the security fixes left these as documented
+  limits, each because the fix would change what an ordinary user sees,
+  or would be a larger change than the risk warrants.
+  - The meeting and file counts in the plain-zip restore question come
+    from a first read and are not checked against the read that
+    restores; the whole-archive scan before the first question shows
+    only "Reading backup…" and is dropped if the screen is rotated or
+    left (no progress screen, as ruled).
+  - A restore that only fills in a kept meeting's missing files reports
+    "Restored 0 meeting(s)" and the kept count, with no word about the
+    files it brought back.
+  - The approval question for `https://localhost` or a 127.x address
+    warns about another device on another network, not about another
+    app on the phone holding the port while the user's server is off.
+  - A phone updated while it used Android's speech service with "Prefer
+    on-device transcription" off, after confirming only the offline
+    wording, is not asked again (a one-time notice was not added); only
+    the text under the switch, the home caption and the release notes
+    say that audio may go to the service's servers.
+  - "This phone has no offline speech model" shows on every Android 8 to
+    11 phone, where Recap cannot ask, and on Android 12+ phones without
+    an on-device recognition service, though the speech service may have
+    offline packs there. Suggested wording if the strings are changed:
+    "Recap can't use an offline speech model on this phone, so …"
+    (`setting_prefer_offline_desc_none`,
+    `privacy_system_engine_body_no_offline`; RecognizerChoiceTest pins
+    the current words and must change with them).
+  - With more than 50 future reminders a re-arm pass can hold the
+    reminder record across about a thousand quick system calls, so
+    setting or ticking a reminder then can pause the meeting screen
+    briefly; deleting a meeting during such a pass can arm its alarm
+    again for a moment, which then finds no meeting and posts nothing;
+    two items with the same task text in one meeting keep a "waiting"
+    flag set, so extra passes run until the nearer one fires; and
+    deleting a selection reads each moved meeting's file in full.
+  - Discard deletes the session's files on the main thread, so it can
+    pause briefly after a long session with many photos and files.
+  - When a crash report dated ahead of the clock expires, an older crash
+    the user was already asked about can be offered once more.
+  - When an earlier file used a share's transcript room up exactly, a
+    later caption file is listed under "too much transcript text"
+    unread, even one too large on its own.
+  - A share may name a document in the folder Recap holds access to for
+    a library export, during a run or while Settings holds the picker's
+    grant; the file only becomes a new meeting in the library.
+  - Names and titles from outside Recap lose a few visible format
+    characters (subdivision flags, the Arabic number signs and similar),
+    and keep variation selectors, which can hide a little text within
+    the length cap.
+  - Markdown exports add their backslashes inside code and diagram
+    blocks too (README, Export): leaving code alone safely would need
+    each notes app's exact parsing.
+- [ ] Follow-up (3.23.0-beta1, found in the review, older than these
+  fixes): on Android 12 and 12L, Android itself reads some launches from
+  another app before Recap's own check runs, so a malformed launch of
+  the share entry or the home screen can still close Recap, a running
+  recording included. Android 13 and later block such launches. It
+  needs a finding and a fix of its own (the exported receivers are
+  exposed the same way).
+- [ ] Follow-up (3.23.0-beta1): the library listings still hold every
+  transcript in memory (`MeetingStore.listParsed`). One share is now held
+  to 20 transcripts, 16 MB and 200,000 lines, but several large
+  transcript imports, or a restored backup, can still make the library
+  slow or unable to load; load transcripts lazily, or skip oversized
+  ones, in a later release.
+- [ ] Follow-up (3.23.0-beta1): a camera photo that arrives after its
+  recording session has ended (RecordingActivity's photo callback) can be
+  named after a living meeting without being added to it; the leftover
+  sweep then keeps it until that meeting is erased.
+- [ ] Review the wording of 3.23.0-beta1's new and changed strings on a
+  device: the share question (`strings_import.xml`), the restore
+  confirmations and failure messages, the passphrase hint and error,
+  the plain-http, network, key and automatic-send questions at Save,
+  the certificate approval, status and Forget texts, the refusal
+  sentences a failed AI request saves, "Unlock your phone to do that"
+  and "Unlock to turn this off", the lock-screen versions ("Reminder from
+  a meeting", "A meeting is starting"), the three texts under "Prefer
+  on-device transcription", Report a bug's "Attach the last crash
+  report?", the new Discard text and the two wrong-model download
+  messages; and from the review fixes, the app lock's description
+  (`setting_app_lock_desc`), the status line for a missing offline
+  speech model (`status_no_offline_model`) and the no-space restore
+  failure (`restore_no_space`).
 
 ### Device checks
 
@@ -2273,7 +3014,9 @@ Privacy and the on-device default:
   Check transcript accuracy transcribes it.
 - [ ] Upgrade from 3.14.0-beta5 on the system engine: the engine stays
   "system" and the one-time notice appears once.
-- [ ] Plain-http Ollama on a LAN IP and on a `.lan` hostname still work.
+- [ ] Plain-http Ollama on a LAN IP and on a `.lan` hostname still work
+  (from 3.23.0-beta1 once Save has confirmed the address, and on a
+  network confirmed for it).
 - [ ] Every model download (Hugging Face Whisper/NeMo/GGUF, GitHub
   speaker models) still works now that downloads are https-only.
 - [ ] Turning off the on-device switch in Settings shows the
@@ -2833,7 +3576,9 @@ Exports (3.19.0-beta1):
   card: check the count, the "yyyy-MM-dd Title.md" names and the YAML
   front matter (open a few in Obsidian or another Markdown notes app).
   Run it again into the same folder: names gain " (2)", nothing is
-  overwritten.
+  overwritten. From 3.23.0-beta1, a meeting whose transcript holds an
+  image, a link and an HTML tag must show them as text in the notes app,
+  with nothing loaded.
 - [ ] Tap Stop mid-export: the files written so far stay, and the message
   says how many.
 - [ ] Rotate, then leave Settings with Back mid-export, and come back: the
@@ -3007,7 +3752,8 @@ controls built from the session):
   then resumes it (no ducking).
 - [ ] Play on the meeting screen, lock the phone, Pause on the lock
   screen, then Play there: it keeps playing at the first press (it does
-  not pause itself). The same from the notification after playing on the
+  not pause itself). From 3.23.0-beta1 this holds with app lock off;
+  with app lock on, Play on the lock screen must do nothing. The same from the notification after playing on the
   screen, and on the screen after a rotation. After a pause, the focus
   stack in `adb shell dumpsys audio` has no entry for `com.recap.mobile`
   (focus was given up).
@@ -3031,7 +3777,8 @@ controls built from the session):
   and the notification reopens the meeting (behind the app lock when it
   is on; from the meeting already on top it changes nothing). Back while
   paused: the notification goes.
-- [ ] Paused for 10 minutes: the notification goes. Swipe Recap from
+- [ ] Paused for 10 minutes: the notification goes (from 3.23.0-beta1,
+  with app lock on, already once the lock holds). Swipe Recap from
   Recents: playing carries on; paused stops.
 - [ ] The player bar's back and forward 15 s near the start and the end
   clamp correctly, and the highlight jumps with them. With large text
@@ -3387,8 +4134,9 @@ it in full has passed. Backup, restore and clean-up:
   and to delete it. Close Settings during a long export: the result toast
   still shows. The picker suggests `recap-backup.zip` and
   `recap-backup.recapbak`.
-- [ ] Encrypted export: after the picker, a 5-character passphrase ("Use at
-  least 6 characters.") or a mismatch ("Passphrases don't match.") keeps
+- [ ] Encrypted export: after the picker, a 9-character passphrase ("Use at
+  least 10 characters. A few unrelated words work well.", from
+  3.23.0-beta1; it was 6) or a mismatch ("Passphrases don't match.") keeps
   the dialog open; Back, a tap outside or Cancel removes the empty
   `.recapbak` ("Backup cancelled."); rotate with the dialog up and it is
   asked again.
@@ -3671,6 +4419,237 @@ items go here, at the end, so its RF codes keep their meaning):
   the rest are still coming in: the same toast or "Marked at …", and the
   star goes on the line spoken at that tap, not on the newest line then.
 
+Security fixes (3.23.0-beta1), with the review fixes on top. Nothing in
+this release has run on a phone: everything below comes from the code
+and its JVM tests. Three items are gates: the first two block the
+release, and the approved-certificate checks 1 to 5 decide whether that
+feature may be described as working. The Android 9 to 12 share cases
+(the fourth item) and the update path's sweep (part of the leftover-file
+item) are release checks too: DEVICE_TEST_PLAN.md runs them as P1-14
+and S1.6, and without an Android 9 to 12 phone the release needs a
+written decision on the fourth item. DEVICE_TEST_PLAN.md has the full
+steps. From this release every share or Open with from another app asks
+"Add N files to Recap?" first, so in the older checks above that share
+a file to Recap, tap Add.
+
+- [ ] Gate, the share question: in Files, share a .vtt to Recap. "Add 1
+  file to Recap?" appears over a screen reading "1 file" and "Nothing is
+  added until you tap Add." Cancel: back in Files, and no new meeting.
+  Share again and tap Add: the meeting opens. Add is greyed out for
+  about half a second each time the question appears, and Cancel works
+  at once. If no question appears, stop the release: the share alias is
+  not being recognised.
+- [ ] Gate, the import screen is closed to other apps: `adb shell am
+  start -n com.recap.mobile/com.meetily.mobile.ImportActivity -a
+  android.intent.action.SEND -t text/vtt` fails with a permission
+  denial. The same command with `com.meetily.mobile.ShareImportActivity`
+  and nothing to share shows "Recap could not read what was shared.
+  Nothing was added." and does not open a running import's progress
+  screen (try it while an import runs).
+- [ ] Sharing, the rest: an .mp3, a .vtt and a .txt shared together ask
+  "Add 3 files to Recap?", and Add gives the model sheet, then a summary
+  naming the .txt; Open with from a file manager asks, then imports;
+  Recap's own Import button, shortcut and widget ask nothing; with app
+  lock on, a share shows the lock screen first and the question only
+  after unlocking, with nothing added before; 41 files shared at once
+  are refused ("Recap adds at most 40 files at a time"); a web link, or
+  one of Recap's own files shared back to it, is refused ("Nothing was
+  added. Recap could not open what was shared this way.") and nothing
+  is fetched; a change that re-creates the screen with the question up
+  (a dark-theme switch, or a rotation on a tablet or unfolded foldable
+  on Android 16; phones keep this screen in portrait) brings it back
+  once; Add is greyed out again briefly after Home and a return through
+  Recents, or such a re-creation, and a tap within half a second of the
+  question appearing adds nothing.
+- [ ] Sharing on Android 9 to 12 (release check): the malformed-share
+  cases in DEVICE_TEST_PLAN.md (P1-14), each during a recording, on
+  Android 9 and, if available, 8.1, including a launch that carries one
+  of Android's autofill extras and launches whose extras cannot be read
+  at all (those also on a current version). The recording survives each
+  one, and the share entry refuses with "Recap could not read what was
+  shared. Nothing was added.".
+- [ ] Gate for its description, the approved certificate, checks 1 to 5,
+  with a computer on the home Wi-Fi serving an OpenAI-compatible API over
+  https with a certificate of its own that lists its IP address as a
+  subject alternative name (DEVICE_TEST_PLAN.md has the set-up). Run
+  them on the newest phone available and, if possible, on one with
+  Android 8 to 10:
+  1. Approve: Save shows "Trust this server's certificate?" with a
+     fingerprint equal, pair for pair, to `openssl x509 -in cert.pem
+     -noout -fingerprint -sha256`. Trust it: a summary is written by the
+     server, and Settings shows "Certificate approved for …" and Forget
+     certificate.
+  2. Another server at the same address and port, with a new
+     certificate: the summary is the on-device one, headed "Nothing was
+     sent to <address>: Recap could not verify the server with the
+     certificate you approved …", and that server's log shows no
+     request.
+  3. Replacing: with that server still running, Save asks nothing and
+     summaries are still refused. Forget certificate, then Save, shows
+     the new fingerprint; trust it, and summaries work.
+  4. A certificate that does not list the address: after Forget and
+     Save, a notice says Recap cannot use it (usually because it does not
+     list the address as a subject alternative name), and a summary is
+     refused with "… could not make a verified https connection …".
+  5. Nothing leaks on refusal: during checks 2 and 4 the server's log,
+     or a capture, shows only TLS handshakes, with no request line and no
+     Authorization header.
+- [ ] The approved certificate, checks 6 to 18 (DEVICE_TEST_PLAN.md):
+  Forget works without Save; Not now and Back; the server off at Save; a
+  server in Termux at `https://localhost`; Local-only AI off; a cloud
+  https address, a plain-http address, the on-device engine and AI off
+  behave as before; a host name gets no question and no handshake; a
+  Wi-Fi proxy; rotation; another network; Save returns within about a
+  second; and the pre-launch report shows no warning about an unsafe
+  trust manager or host name verifier. Check 16, a certificate past its
+  end date, decides what the docs may say about expiry.
+- [ ] A plain-http AI address after the update: on the previous build,
+  set a plain-http LAN address and summarise once, then install this
+  build over it and summarise. Expect the on-device summary headed "Open
+  Settings and tap Save to confirm the plain http address …" and no
+  request in the server's log. Save asks "Use this address on this
+  network?"; confirm, and AI summaries work. On a phone hotspot a summary
+  is refused at once with "Nothing was sent to …: this is not a network
+  you confirmed for it…"; back home it works with no question.
+  `http://localhost` asks "Use an address on this phone?". Moving the
+  address with the key left as it was asks whether to send the key
+  there. An https cloud user with automatic summaries updates with no
+  question and keeps working. From the review fixes: a second AI request
+  on a slow plain-http LAN server, with the phone moved to another
+  network while it waits, reaches the server once only and nothing
+  reaches the other network; every request carries "Connection: close"
+  and "Accept-Encoding: identity"; while Save looks up a host name or
+  checks a certificate, the address, key and model fields are greyed out
+  with Save; turning on an automatic-send switch next to an address not
+  yet saved asks nothing, Back keeps the saved address and its automatic
+  summaries, and Save then asks, naming the new address; and a reminder
+  setting changed in the same Save takes effect even if the phone is
+  rotated while a post-Save notice shows.
+- [ ] Broken or hostile AI replies, from Catch me up during a recording:
+  a test server answering an oversized reply, deeply nested JSON, a
+  compressed reply, or one byte a minute. The app keeps running, the
+  recording continues, and the saved texts and notifications name only
+  the host; the slow one ends after about 20 minutes ("took longer than
+  20 minutes"), for every endpoint, and queued work then starts. Also
+  record, for the owner's decision on the reply limit (Product
+  decisions), whether the app and the recording survive a reply whose
+  header line never ends.
+- [ ] Update path and signing: install the new APK from the release page
+  over the previous branch build, without uninstalling: it installs as
+  an update, with meetings, models and settings intact. Play an existing
+  meeting, record 30 seconds, let on-device transcription finish and
+  make an on-device summary (both engines were built for the first time
+  from archives fetched by commit id). On a computer, `apk_cert.py`
+  prints the upload certificate with `[v2]`, and `sha256sum` equals the
+  release notes' SHA-256 line.
+- [ ] Reminders: restore a backup with several hundred future reminders,
+  then tap Save in Settings, set a reminder in a meeting, reboot and
+  force-stop: no crash at any step, and `adb shell dumpsys alarm | grep
+  -c com.meetily.mobile.reminder.ACTION_ITEM` shows about 50. With 60
+  reminders a minute apart, all 60 arrive on time. A restored reminder
+  whose time has passed is not posted. Deleting a meeting removes its
+  reminder notification, and Undo does not post it twice. From the
+  review fixes: restoring 5,000 meetings with a reminder takes about 5
+  times as long as 1,000, not 25 times, and a restore cut off half-way
+  posts no past reminder afterwards; a task of about 2 MB is reminded on
+  time; with 60 reminders armed, a new one 5 minutes ahead arrives on
+  time even if Recap is swiped away at once; two items with the same
+  task get one notification each, at their own times; Undo brings a
+  meeting back at once; and an update from the older build leaves no
+  stray alarms for meetings in Recently deleted.
+- [ ] Backups and restore: a plain zip shows "This backup is not
+  encrypted", with its meeting and file counts, before anything else,
+  also with nothing to replace; a new encrypted backup refuses 9
+  characters, and a backup made by the previous build with a 6 to 9
+  character passphrase still restores; with under about 300 MB free, a
+  large restore stops with "…there is not enough free space on this
+  phone…" and the app keeps working; voice profiles from a backup are
+  reported as added. From the review fixes: restoring the same file
+  again with "Keep this phone's" after a stop for space brings back the
+  missing recordings, photos and attachments and changes nothing already
+  there; with under 200 MB free a restore gives the same message and
+  restores nothing; hand-made backups with a meeting file that reads
+  differently when parts are skipped, a name over 255 bytes, or a photo
+  or file named like the copy folder are counted as skipped; and erasing
+  a meeting an older build restored that names another meeting's
+  recording leaves that recording playing.
+- [ ] App lock: the lock comes back when a screen returns to the front
+  without being restarted (the widget's Record or the tile tapped twice
+  quickly during a recording); with app lock on, while the lock holds,
+  Play on the lock screen or in the shade does nothing, the seek bar,
+  the skips and headset next and previous work while the audio plays
+  and do nothing while it is paused, Pause and Stop work, and a paused
+  session ends within about a minute once the lock holds; Finish and Pause on a locked phone ask for
+  the unlock (Android 12+) or show "Unlock your phone to do that"
+  (Android 8 to 11, also when tapped on a paired watch), while Mark
+  moment works; switching app lock or Hide content off asks for the
+  unlock, and Cancel puts the switch back; a reminder on a lock screen
+  that hides contents reads "Reminder from a meeting", and a failed
+  summary "Summary not updated" with no reason; the Quick Settings tile
+  on Android 8 to 13 asks for the unlock first; with app lock on, an
+  attachment's viewer returns to the meeting on Back, closes when left
+  (no Recents card opens the document after 40 s away), and with app
+  lock off stays in Recap's task as before.
+- [ ] Recording privacy: the text under "Prefer on-device transcription"
+  matches the phone (an offline speech model or none); switching it off
+  while the speech service is the engine asks "Use Android's speech
+  service?"; a voiceprint capture ends, saving nothing, when the phone
+  is rotated or Home is pressed, and with a 15-second screen timeout the
+  screen stays on through the capture and it saves; a screen recorder
+  with device audio records silence for Recap's playback while Live
+  Caption still works; a device-audio capture that ends by itself drops
+  the capture indicator at once; with "Prefer on-device transcription"
+  on and no language pack, an Android 12+ phone with an on-device
+  recognizer shows "No offline speech model for this language…" and
+  keeps retrying (note what other phones show).
+- [ ] Leftover files and Discard: a direct import and a large attachment
+  copy force-stopped part-way leave nothing in the Storage totals;
+  Discard during a recording also removes photos and files attached from
+  the meeting page, and shows its new text; on a phone updated from
+  3.22.0-beta1, the sweep (`adb logcat -s OrphanSweep`, with the date set
+  two days ahead) leaves every real recording, photo, attachment and
+  clear-voice copy alone; Report a bug asks before attaching a stored
+  crash report, and one older than 30 days is gone, as is one dated 30
+  days or more ahead of the clock (one dated 10 days ahead stays); text
+  copied with the selection toolbar's Copy from a summary with or
+  without a clinical or legal notice, an Ask your library answer, the
+  digest and the brief is hidden in the clipboard preview on Android
+  13+, and pastes as selected (with the notice when there is one);
+  Discard after a long session with many photos pauses at most briefly;
+  Delete permanently and Empty on a few hundred meetings update within a
+  second or two and free the erased meetings' files.
+- [ ] Imports: 22 small .vtt files picked at once give 20 meetings and
+  list the other two; a .vtt over 4 MB is "too large for a transcript",
+  also when picked after files that used part of the room, while a 3 MB
+  one over the room left is listed as "too much transcript text" and
+  imports on its own;
+  with under about 150 MB free, a 100 MB recording is refused with "Not
+  enough free space to import this file…" and leaves nothing behind;
+  Cancel while "Preparing…" keeps nothing; MP3, M4A, WAV, OGG, FLAC, MP4
+  and WebM still import, and stored meetings still play, show their
+  waveform and run Clear voice and Re-time words.
+- [ ] Exports and AI text: a Markdown export (one meeting, the
+  multi-select zip and the library) opened in Obsidian shows an image, a
+  link and an HTML tag from the transcript as text, with nothing loaded,
+  and the user's own `[words](address)` link as text with its address
+  visible; inline code and a fenced block show a backslash before each
+  "<", and a Mermaid diagram using "<|--" or ":::" shows an error while
+  a plain one draws; "[[a]][[b]]" is written "[[a]]\[[b]]"; SRT turns
+  "--->" into "->"; a right-to-left override in a title does not change
+  the exported file's ending; a shared file name with an Arabic letter
+  mark, and a caption speaker name with tag characters, lose them, while
+  a Persian name with a zero-width non-joiner keeps its shape; a
+  calendar guest name longer than 60 characters is cut to 60, on one
+  line, and ordinary calendar titles and guests are unchanged.
+- [ ] On-device AI models: download and summarise with one model of each
+  architecture (Qwen 2.5 0.5B, Gemma 3 1B, Gemma 4 E2B, Qwen 3.5 2B, and
+  Llama 3.2 3B or Mistral 7B): no "not the model Recap expects" message.
+  On a debug build, a Gemma 3 1B file copied over the Qwen 2.5 0.5B file
+  gives "The file for Qwen 2.5 0.5B is not the model Recap expects…"
+  without a crash. Every Whisper, Parakeet/Nemotron, speaker and Re-time
+  words model still downloads without "larger than this model should
+  be", and an interrupted download resumes.
+
 Accessibility:
 
 - [ ] Run Accessibility Scanner on the home, recording, meeting detail
@@ -3684,7 +4663,9 @@ Accessibility:
   card's style pills, the Recently deleted screen and the Storage
   screen's Recently deleted card, and the Remove a passage picker and
   confirmation; from 3.21.0-beta1 also the Re-time words progress
-  dialog and Settings' Word re-timing (English) row.
+  dialog and Settings' Word re-timing (English) row; from 3.23.0-beta1
+  also the share question and the screen behind it, and Settings'
+  certificate line with its Forget certificate button.
   Check touch targets, missing labels and contrast (contrast was not part
   of this change).
 - [ ] TalkBack pass on a real device: start/pause/resume/stop a recording
@@ -3729,14 +4710,20 @@ Accessibility:
   files in `assets/dexopt/`; size not yet measured. 3.22.0-beta1 adds no
   library, model or native code beyond a fix to one error message in
   `llama_jni.c`, only Kotlin, strings, two layout rows and a licence
-  notice. Every other
+  notice. 3.23.0-beta1 adds no library, model or native code either,
+  only Kotlin, strings and manifest entries: the engines are fetched by
+  commit id instead of by tag, and the first build that way gave native
+  libraries of the same size as before. Every other
   speech/AI model is
   downloaded in-app at runtime, so Play's size limits are a non-issue —
   but the listing should mention large optional downloads.
 - **Native engines**: llama.cpp v1.0.0 and whisper.cpp b5907 (from
   3.17.0-beta1; before that b10089 and v1.8.6), which embed the same
-  released ggml, 1.0.0. whisper.cpp has no release tag on ggml 1.0.0 yet,
-  hence the build tag; move to its next release tag when one exists. If
+  released ggml, 1.0.0. From 3.23.0-beta1 both are fetched by full
+  commit id against a recorded SHA-256 (section 2), not by tag.
+  whisper.cpp v1.9.6 has since been tagged on ggml 1.0.0; the pinned
+  versions stay until a bump can be tested on phones, together with the
+  llama.cpp bump section 11 recommends (Version and build). If
   the fallback pair (llama.cpp v0.6.0 + whisper.cpp v1.9.5) is ever
   needed, `chat_render.cpp`'s parts API (`common_chat_prompt` with
   `is_input`) may not exist there, and the control-token guard would then
@@ -3750,7 +4737,9 @@ Accessibility:
 - **Target API level**: Play has required new apps and app updates to
   target Android 16 (API 36) since Aug 31, 2026; extensions ran only to
   Nov 1, 2026, so a targetSdk 35 bundle can no longer be uploaded. Recap
-  targets 36 (compileSdk 36, AGP 8.10.1, Gradle 8.14.3, androidx.core
+  targets 36 (compileSdk 36, AGP 8.10.1, Gradle 8.14.8 with its
+  distribution checked against a SHA-256 in
+  `gradle-wrapper.properties`, androidx.core
   1.17.0, Kotlin 2.0.21, JDK 17). What changes at 36 on Android 16:
   - Edge-to-edge is handled in code (`EdgeToEdge.setUp` in every
     activity, with system-bar, cutout and keyboard insets), so the API 36

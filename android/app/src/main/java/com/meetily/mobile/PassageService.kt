@@ -24,6 +24,7 @@ import com.meetily.mobile.data.PassagePlan
 import com.meetily.mobile.data.PassageSwap
 import com.meetily.mobile.data.SafeFiles
 import com.meetily.mobile.data.Waveform
+import com.meetily.mobile.security.NotificationUnlock
 import com.meetily.mobile.whisper.ImportEta
 import com.meetily.mobile.whisper.PassageSilencer
 import java.io.File
@@ -93,6 +94,13 @@ class PassageService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
+        // A Stop tapped in the notification of a locked phone is left alone
+        // (NotificationUnlock): as any start that changes nothing, it keeps
+        // the service only for a run under way.
+        if (NotificationUnlock.refuses(this, intent)) {
+            if (!isRunning) stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_CANCEL -> {
                 if (isRunning) cancelRequested = true else stopSelfResult(startId)
@@ -435,7 +443,7 @@ class PassageService : Service() {
     private fun buildNotification(meetingId: String?): Notification {
         val cancelIntent = PendingIntent.getService(
             this, REQUEST_CANCEL,
-            Intent(this, PassageService::class.java).setAction(ACTION_CANCEL),
+            NotificationUnlock.intent(this, PassageService::class.java, ACTION_CANCEL),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val left = minutesLeft
@@ -453,7 +461,8 @@ class PassageService : Service() {
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(openMeeting(meetingId, REQUEST_OPEN))
-            .addAction(0, getString(R.string.passage_stop), cancelIntent)
+            // Needs the phone unlocked (NotificationUnlock).
+            .addAction(NotificationUnlock.button(0, getString(R.string.passage_stop), cancelIntent))
         // Always the user's own confirmation on the meeting screen: a Live
         // Update on Android 16 (LiveUpdates), as Clear voice is, but not for
         // a start that is only being refused.

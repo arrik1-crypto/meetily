@@ -43,7 +43,9 @@ import com.meetily.mobile.data.PlaybackSkip
  * (PlaybackSessionText): only a neutral label, the app name and the length.
  *
  * Runs while playback is going on, and for up to ten minutes after a pause
- * (PlaybackLifecycle), as Media3's service does. It ends at the end of the
+ * (PlaybackLifecycle), as Media3's service does; with the app lock on, only
+ * until the lock holds, when its controls could no longer start the audio
+ * again (MeetingPlayback.playFromOutside). It ends at the end of the
  * audio, on Stop, when the app is swiped away while paused, when a
  * recording starts, and when the meeting or its audio is deleted (each of
  * which releases or ends the player). It never starts itself: the player

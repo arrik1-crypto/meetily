@@ -12,14 +12,16 @@ class MeetingStore(context: Context) {
 
     private val dir: File = File(context.filesDir, "meetings").apply { mkdirs() }
 
+    /**
+     * Every meeting, newest first. A file that cannot be read is left out,
+     * and that includes one nested too deeply or too large to hold in memory
+     * (LightJson.orNull): one such file, which a restored backup can bring,
+     * must not empty the library or end the process at every listing.
+     */
     fun list(): List<Meeting> {
         val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return emptyList()
         return files.mapNotNull { file ->
-            try {
-                Meeting.fromJson(JSONObject(file.readText()))
-            } catch (_: Exception) {
-                null
-            }
+            LightJson.orNull { Meeting.fromJson(JSONObject(file.readText())) }
         }.sortedByDescending { it.createdAtMs }
     }
 
@@ -45,11 +47,10 @@ class MeetingStore(context: Context) {
     private fun listParsed(keepTop: Set<String>?): List<Meeting> {
         val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return emptyList()
         return files.mapNotNull { file ->
-            try {
+            // One unreadable file costs that file only; see [list].
+            LightJson.orNull {
                 Meeting.fromJson(LightJson.parse(file.readText(), keepTop, WORD_TIMINGS))
                     .also { it.loadedPartially = true }
-            } catch (_: Exception) {
-                null
             }
         }.sortedByDescending { it.createdAtMs }
     }
@@ -445,6 +446,41 @@ class MeetingStore(context: Context) {
             if (lastTranscribed?.id == id) lastTranscribed = null
             file.delete()
         }
+    }
+
+    /**
+     * [delete], returning the meeting as it stood with only [fields] read
+     * (no word timings): read and deleted under the write lock, so nothing
+     * can be saved onto it in between. Null when it was missing or could not
+     * be read; the file is deleted and the id remembered either way.
+     */
+    fun deleteReturning(id: String, fields: Set<String>): Meeting? {
+        val file = fileFor(id) ?: return null
+        return AtomicJson.exclusive {
+            val stored = try {
+                if (file.isFile) fromFields(file.readText(), fields) else null
+            } catch (_: Throwable) {
+                null
+            }
+            tombstones.add(id)
+            if (lastTranscribed?.id == id) lastTranscribed = null
+            file.delete()
+            stored
+        }
+    }
+
+    /**
+     * Deletes what a save the process did not live to finish left in the
+     * library folder: AtomicJson's write-aside copy, `<id>.json.tmp`, which
+     * holds a meeting's text. Under the write lock, so never the copy of a
+     * save that is running. How many went.
+     */
+    fun dropTempLeftovers(): Int = AtomicJson.exclusive {
+        var removed = 0
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && file.name.endsWith(".json.tmp") && file.delete()) removed++
+        }
+        removed
     }
 
     /**

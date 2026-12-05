@@ -168,6 +168,26 @@ object PlaybackLifecycle {
     const val IDLE_STOP_MS = 10 * 60_000L
 
     /**
+     * How long until a paused player is looked at next ([idleOver]), having
+     * been paused for [pausedForMs]: when [IDLE_STOP_MS] is up. With the app
+     * lock on ([appLockOn]) it is looked at every [lockGraceMs] until then
+     * as well, since the lock may hold by then.
+     */
+    fun idleLookMs(pausedForMs: Long, appLockOn: Boolean, lockGraceMs: Long): Long {
+        val left = (IDLE_STOP_MS - pausedForMs).coerceAtLeast(0L)
+        return if (appLockOn) minOf(left, lockGraceMs.coerceAtLeast(0L)) else left
+    }
+
+    /**
+     * Whether a look at a paused player ends its session: paused for
+     * [IDLE_STOP_MS], or the app lock holds now ([lockedNow], AppLock):
+     * from then on the controls outside the app could not start it again,
+     * so they are not left up offering to.
+     */
+    fun idleOver(pausedForMs: Long, lockedNow: Boolean): Boolean =
+        lockedNow || pausedForMs >= IDLE_STOP_MS
+
+    /**
      * Playback is going on: playing, paused only while a call or another
      * app briefly has the audio ([resumeOnGain]), or reopening on the other
      * recording (original or clear voice) to carry on playing
@@ -200,8 +220,9 @@ object PlaybackLifecycle {
         }
 
     /**
-     * Paused for [IDLE_STOP_MS], or stopped from the notification, or run
-     * to the end: the service ends, and the player goes too unless a
+     * Paused for [IDLE_STOP_MS] (or, with the app lock on, until the lock
+     * holds: [idleOver]), or stopped from the notification, or run to the
+     * end: the service ends, and the player goes too unless a
      * meeting screen still shows it (that screen plays it again in place).
      */
     fun onIdle(ongoing: Boolean, screensOpen: Int): Release = when {

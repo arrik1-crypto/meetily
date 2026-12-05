@@ -14,6 +14,9 @@
     <!-- Confirmation when the on-device engine is switched off in Settings. -->
     <string name="privacy_system_engine_title">Use Android\'s speech service?</string>
     <string name="privacy_system_engine_body">Android\'s speech service may send meeting audio to Google\'s servers (or your phone maker\'s) to transcribe it, unless \"Prefer on-device transcription\" is on and your phone supports it. It also keeps no recording, so these meetings can\'t be re-transcribed on this phone later.</string>
+    <!-- The same warning on a phone with no offline speech model, where the
+         switch cannot keep the audio on the phone (RecognizerChoice.warningRes). -->
+    <string name="privacy_system_engine_body_no_offline">This phone has no offline speech model, so Android\'s speech service will be used and may send meeting audio to Google\'s servers (or your phone maker\'s) to transcribe it. It also keeps no recording, so these meetings can\'t be re-transcribed on this phone later.</string>
     <string name="privacy_system_engine_body_offline">Your phone\'s offline speech model will be used while \"Prefer on-device transcription\" stays on. Android\'s speech service keeps no recording, though, so these meetings can\'t be re-transcribed on this phone later.</string>
     <string name="privacy_system_engine_confirm">Use speech service</string>
 

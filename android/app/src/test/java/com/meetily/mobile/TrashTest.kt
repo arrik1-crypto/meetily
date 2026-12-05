@@ -276,6 +276,25 @@ class TrashTest {
     }
 
     @Test
+    fun restoreGuard_knowsAFileADeletedMeetingNames() {
+        val guard = Trash.RestoreGuard(setOf(id), Trash.heldBy(meeting()))
+        // A meeting a restore writes may not name any of them.
+        assertTrue(guard.holdsAny(Trash.Held(audio = setOf("$id.aac"))))
+        assertTrue(guard.holdsAny(Trash.Held(photos = setOf("other_1.jpg", "${id}_1.jpg"))))
+        assertTrue(guard.holdsAny(Trash.Held(attachments = setOf("${id}_2_deck.pdf"))))
+        assertFalse(guard.holdsAny(Trash.Held()))
+        assertFalse(guard.holdsAny(Trash.Held(audio = setOf("other.aac"), photos = setOf("other_1.jpg"))))
+        // A photo's name is not a recording's.
+        assertFalse(guard.holdsAny(Trash.Held(audio = setOf("${id}_1.jpg"))))
+        // Only what is on the phone counts: what a skipped copy of the
+        // backup named is not written, but naming it is not refused, or the
+        // answer would turn on which entry came first.
+        guard.skipped(meeting().apply { photos.add("${id}_9.jpg") })
+        assertTrue(guard.keepsPhoto("${id}_9.jpg"))
+        assertFalse(guard.holdsAny(Trash.Held(photos = setOf("${id}_9.jpg"))))
+    }
+
+    @Test
     fun storage_countsTheTrashWithTranscripts() {
         assertEquals(
             StorageUsage.Area.TRANSCRIPTS,

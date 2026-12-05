@@ -93,4 +93,42 @@ class UnkeptAudioTest {
         assertFalse(RecordingService.wantsFirstTranscript(audioExists = false, modelReady = true))
         assertFalse(RecordingService.wantsFirstTranscript(audioExists = true, modelReady = false))
     }
+
+    @Test
+    fun aLaterLookRemovesOnlyARecordingThatIsDueAndFree() {
+        for (due in listOf(false, true)) for (inLibrary in listOf(false, true))
+            for (inTrash in listOf(false, true)) for (blocked in listOf(false, true)) {
+                val expected = when {
+                    !inLibrary && !inTrash -> UnkeptAudio.Recheck.FORGET
+                    !inLibrary -> UnkeptAudio.Recheck.WAIT
+                    due && !blocked -> UnkeptAudio.Recheck.REMOVE
+                    else -> UnkeptAudio.Recheck.WAIT
+                }
+                val got = UnkeptAudio.recheck(due, inLibrary, inTrash, blocked)
+                assertEquals("due=$due library=$inLibrary trash=$inTrash blocked=$blocked", expected, got)
+                if (!due) assertTrue(got != UnkeptAudio.Recheck.REMOVE)
+            }
+    }
+
+    @Test
+    fun aMeetingInRecentlyDeletedOrBusyWaits() {
+        assertEquals(UnkeptAudio.Recheck.WAIT, UnkeptAudio.recheck(true, false, true, false))
+        assertEquals(UnkeptAudio.Recheck.WAIT, UnkeptAudio.recheck(true, true, false, true))
+        assertEquals(UnkeptAudio.Recheck.FORGET, UnkeptAudio.recheck(true, false, false, false))
+    }
+
+    @Test
+    fun aTranscriptThatEndedWithAWarningKeepsItsRecordingAtTheNextStart() {
+        // Words, no resume point and audio: what a first transcript that
+        // ended with a warning leaves. Removing at its end would say REMOVE,
+        // but it was never made due, so a later look leaves it.
+        assertEquals(
+            UnkeptAudio.Outcome.REMOVE,
+            UnkeptAudio.decide(keepAudioNow = false, meeting = transcribed())
+        )
+        assertEquals(
+            UnkeptAudio.Recheck.WAIT,
+            UnkeptAudio.recheck(due = false, inLibrary = true, inTrash = false, blocked = false)
+        )
+    }
 }

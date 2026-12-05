@@ -4,6 +4,7 @@ import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.TranscriptSegment
 import com.meetily.mobile.export.ExportFacts
 import com.meetily.mobile.export.LibraryExport
+import com.meetily.mobile.export.MeetingExporter
 import java.time.ZoneId
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
@@ -101,6 +102,30 @@ class LibraryExportTest {
         assertTrue(body.contains("## Summary\n\n> Notice.\n\nAll good"))
     }
 
+    @Test
+    fun document_bodyCarriesNothingLive_andTheFrontMatterStaysData() {
+        val meeting = Meeting(
+            id = "d",
+            title = "Plan ![t](https://a.example/t.png)",
+            createdAtMs = at,
+            summary = "Done. <img src=\"https://a.example/p.png\">\n\n[x]: https://a.example",
+            attendees = mutableListOf("[Bo](https://a.example/bo)"),
+            segments = mutableListOf(TranscriptSegment(at, "[Open the recording][x]", audioMs = 1_000L))
+        )
+        val doc = LibraryExport.document(meeting, emptyList(), berlin)
+        // The front matter is quoted data, the title as it is.
+        assertTrue(doc.startsWith("---\ntitle: \"Plan ![t](https://a.example/t.png)\"\n"))
+        assertTrue(doc.contains("attendees:\n  - \"[Bo](https://a.example/bo)\"\n"))
+        // The body is the meeting's Markdown, and that renders nothing of it.
+        val body = doc.substringAfter("\n---\n")
+        assertEquals("\n" + MeetingExporter.markdown(meeting, emptyList()), body)
+        for (live in listOf("![", "](", "][", "]:")) assertFalse(live, body.contains(live))
+        assertFalse(Regex("(?<!\\\\)<\\S").containsMatchIn(body))
+        assertTrue(body.startsWith("\n# Plan !\\[t]\\(https://a.example/t.png)\n"))
+        assertTrue(body.contains("Done. \\<img src=\"https://a.example/p.png\">\n\n[x]\\: https://a.example\n"))
+        assertTrue(body.contains("- **0:00:01**: [Open the recording]\\[x]\n"))
+    }
+
     // --- File names -------------------------------------------------------------
 
     @Test
@@ -112,6 +137,33 @@ class LibraryExportTest {
         assertEquals("Réunion 会議 🚀", LibraryExport.sanitize("Réunion 会議 🚀"))
         assertEquals("", LibraryExport.sanitize("///***"))
         assertEquals("ab", LibraryExport.sanitize("a\uDC00b"))
+    }
+
+    @Test
+    fun sanitize_dropsCharactersThatAreNotSeen() {
+        // A direction override: "notes" + override + "fdp.md" is shown as a
+        // name ending in "pdf".
+        assertEquals("notesfdp", LibraryExport.sanitize("notes\u202Efdp"))
+        val taken = HashSet<String>()
+        val meeting = Meeting(id = "1", title = "notes\u202Efdp", createdAtMs = at)
+        assertEquals("2023-11-14 notesfdp.md", LibraryExport.fileName(meeting, berlin, taken))
+        // The other overrides, the embeddings, isolates and marks.
+        assertEquals(
+            "ab",
+            LibraryExport.sanitize("a\u202A\u202B\u202C\u202D\u2066\u2067\u2068\u2069\u200E\u200F\u061Cb")
+        )
+        // Zero-width characters, the word joiner, the byte order mark, the soft hyphen.
+        assertEquals("ab", LibraryExport.sanitize("a\u200B\u200C\u200D\u2060\uFEFF\u00ADb"))
+        // Private use, a code point with no character, a noncharacter.
+        assertEquals("ab", LibraryExport.sanitize("a\uE000\uF8FF\u0378\uFFFFb"))
+        // The same beyond the first plane: a tag character, plane 15.
+        val tag = String(Character.toChars(0xE0041))
+        val plane15 = String(Character.toChars(0xF0000))
+        assertEquals("ab", LibraryExport.sanitize("a$tag${plane15}b"))
+        // Only those: a name made of them alone falls back to the date.
+        assertEquals("", LibraryExport.sanitize("\u202E\u200B$tag"))
+        // What is seen stays, with the marks that belong to it.
+        assertEquals("Café ❤\uFE0F नमस्ते", LibraryExport.sanitize("Café ❤\uFE0F नमस्ते"))
     }
 
     @Test

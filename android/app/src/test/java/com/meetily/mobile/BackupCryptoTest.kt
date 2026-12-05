@@ -5,6 +5,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -171,6 +172,117 @@ class BackupCryptoTest {
         } catch (e: BackupCrypto.WrongPassphraseException) {
             // expected
         }
+    }
+
+    // --- The legacy reader holds the whole file -------------------------------
+
+    @Test
+    fun legacyArchivePastWhatTheHeapCanHoldIsRefusedAsUnreadable() {
+        val blob = legacyEncrypt("correct horse", ByteArray(50_000))
+        val header = blob.copyOf(BackupCrypto.MAGIC.size)
+        fun open(limit: Long): ByteArray {
+            val input = ByteArrayInputStream(blob)
+            input.skip(BackupCrypto.MAGIC.size.toLong())
+            return BackupCrypto.decryptingStream("correct horse".toCharArray(), input, header, limit).readBytes()
+        }
+        // Neither a wrong passphrase nor an OutOfMemoryError: unreadable.
+        try {
+            open(limit = 10_000)
+            fail("expected UnreadableException")
+        } catch (e: BackupCrypto.UnreadableException) {
+            // expected
+        }
+        // What follows the magic, salt and nonce is what the cipher holds.
+        val held = (blob.size - BackupCrypto.MAGIC.size - 16 - 12).toLong()
+        assertArrayEquals(ByteArray(50_000), open(limit = held))
+        try {
+            open(limit = held - 1)
+            fail("expected UnreadableException")
+        } catch (e: BackupCrypto.UnreadableException) {
+            // expected
+        }
+    }
+
+    @Test
+    fun legacyLimitIsASixthOfTheHeap() {
+        // Three times the file while the cipher's buffer doubles, then the
+        // plaintext beside it: a sixth keeps that to half the heap.
+        assertEquals(64L * 1024 * 1024, BackupCrypto.legacyLimit(384L * 1024 * 1024))
+        assertTrue(3 * BackupCrypto.legacyLimit(256L * 1024 * 1024) <= 128L * 1024 * 1024)
+    }
+
+    @Test
+    fun framedArchivesAreNotHeldToTheLegacyLimit() {
+        // Frames are read one at a time, whatever the archive's length.
+        val big = ByteArray(3_000_000) { (it % 251).toByte() }
+        val out = ByteArrayOutputStream()
+        BackupCrypto.encryptingStream("correct horse".toCharArray(), out).use { it.write(big) }
+        val blob = out.toByteArray()
+        val input = ByteArrayInputStream(blob)
+        input.skip(BackupCrypto.MAGIC.size.toLong())
+        val read = BackupCrypto.decryptingStream(
+            "correct horse".toCharArray(), input, blob.copyOf(BackupCrypto.MAGIC.size), legacyMaxBytes = 10
+        ).readBytes()
+        assertArrayEquals(big, read)
+    }
+
+    // --- Passphrase length ----------------------------------------------------
+
+    @Test
+    fun newBackupsNeedTenCharacters() {
+        assertEquals(10, BackupCrypto.MIN_PASSPHRASE_CHARS)
+        assertFalse(BackupCrypto.isLongEnough(""))
+        assertFalse(BackupCrypto.isLongEnough("123456789"))
+        assertTrue(BackupCrypto.isLongEnough("1234567890"))
+        // The writer holds to it too, and writes nothing first.
+        val out = ByteArrayOutputStream()
+        try {
+            BackupCrypto.encryptingStream("123456789".toCharArray(), out)
+            fail("expected the short passphrase to be refused")
+        } catch (e: IllegalArgumentException) {
+            // expected
+        }
+        assertEquals(0, out.size())
+        BackupCrypto.encryptingStream("1234567890".toCharArray(), out).close()
+        assertTrue(BackupCrypto.isEncryptedHeader(out.toByteArray()))
+    }
+
+    @Test
+    fun restoreTakesAPassphraseOfAnyLength() {
+        // A backup made when six characters were enough still restores.
+        val body = ByteArray(2_000) { (it % 199).toByte() }
+        assertArrayEquals(body, decrypt(legacyEncrypt("abc123", body), "abc123"))
+        assertArrayEquals(body, decrypt(framedEncrypt("abc123", body), "abc123"))
+    }
+
+    /**
+     * A RECAPBK2 archive of one frame, written as the framed writer writes
+     * it, for a passphrase that writer no longer accepts.
+     */
+    private fun framedEncrypt(passphrase: String, body: ByteArray): ByteArray {
+        val salt = ByteArray(16) { (it + 7).toByte() }
+        val nonce = ByteArray(12) { (it + 50).toByte() }
+        val spec = javax.crypto.spec.PBEKeySpec(passphrase.toCharArray(), salt, 310_000, 256)
+        val key = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            .generateSecret(spec).encoded
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            javax.crypto.Cipher.ENCRYPT_MODE,
+            javax.crypto.spec.SecretKeySpec(key, "AES"),
+            // Frame 0: the base nonce unchanged.
+            javax.crypto.spec.GCMParameterSpec(128, nonce)
+        )
+        // Frame index 0, marked last.
+        cipher.updateAAD(ByteArray(8) + byteArrayOf(1))
+        val sealed = cipher.doFinal("RECAP_OK".toByteArray(Charsets.US_ASCII) + body)
+        val out = ByteArrayOutputStream()
+        out.write(BackupCrypto.MAGIC_V2)
+        out.write(salt)
+        out.write(nonce)
+        out.write(1)
+        out.write(byteArrayOf((sealed.size ushr 24).toByte(), (sealed.size ushr 16).toByte(), (sealed.size ushr 8).toByte(), sealed.size.toByte()))
+        out.write(sealed)
+        return out.toByteArray()
     }
 
     /** Reproduces the RECAPBK1 layout: magic, salt, IV, one GCM stream. */

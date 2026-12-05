@@ -18,6 +18,8 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.ImportBatch
+import com.meetily.mobile.data.ImportIntake
+import com.meetily.mobile.security.AppLock
 
 /**
  * Thin observer over ImportService: starts an import for a shared or picked
@@ -25,6 +27,15 @@ import com.meetily.mobile.data.ImportBatch
  * service keeps working if this screen (or the whole app UI) goes away.
  * Several files at once are each queued as their own import, and caption
  * files (WebVTT, SRT) become meetings without audio; see [startBatch].
+ *
+ * Not exported. Recap's own picker, banner and notification name this class.
+ * Other apps reach it only through the ShareImportActivity alias in the
+ * manifest, and a launch through the alias reads nothing from the sending
+ * app and adds nothing until the user has agreed, with the app unlocked
+ * ([askToAdd]). Which of the two a launch is, and its files, are read once,
+ * from the intent this screen was created with ([readIncoming]): onNewIntent
+ * is deliberately not overridden and the intent is never replaced, so a
+ * later intent delivered to a screen that is already up changes neither.
  */
 class ImportActivity : AppCompatActivity() {
 
@@ -61,6 +72,21 @@ class ImportActivity : AppCompatActivity() {
      * code); null leaves it to Settings. See ImportService.EXTRA_LANGUAGE.
      */
     private var importLanguage: String? = null
+
+    /**
+     * Launched from outside Recap (the share alias): nothing starts before
+     * the user agrees. True until the launch has been read.
+     */
+    private var external = true
+
+    /** The user tapped Add. Saved, so a re-created screen does not ask twice. */
+    private var confirmed = false
+
+    /** The files a launch from outside is waiting to be allowed to add. */
+    private var awaitingConfirm: List<Uri>? = null
+
+    /** The question "Add these files?" while it is up; closed with this screen. */
+    private var confirmDialog: AlertDialog? = null
 
     /** Which progress updates are read out; see ProgressAnnouncer. */
     private val progressAnnouncer = ProgressAnnouncer()
@@ -161,6 +187,9 @@ class ImportActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // First of all, before the platform or anything here looks at the
+        // launch intent: see readIncoming.
+        val incoming = readIncoming()
         super.onCreate(savedInstanceState)
         importLanguage = savedInstanceState?.getString(STATE_LANGUAGE)
         ThemeManager.apply(this)
@@ -218,8 +247,33 @@ class ImportActivity : AppCompatActivity() {
             showSummary(it, savedInstanceState.getBoolean(STATE_SUMMARY_SETTINGS, false))
             return
         }
+        external = incoming.external
+        confirmed = savedInstanceState?.getBoolean(STATE_CONFIRMED, false) ?: false
+        when (ImportIntake.verdict(incoming.readable, incoming.external, incoming.acceptable)) {
+            ImportIntake.Verdict.UNREADABLE -> {
+                refuse(getString(R.string.import_share_unreadable))
+                return
+            }
+            ImportIntake.Verdict.NOT_FILES -> {
+                refuse(getString(R.string.import_share_not_files))
+                return
+            }
+            ImportIntake.Verdict.TOO_MANY -> {
+                refuse(getString(R.string.import_share_too_many, ImportBatch.MAX_FILES))
+                return
+            }
+            ImportIntake.Verdict.NOTHING ->
+                // With no file this screen shows the import that is running.
+                // Another app gets no way to open that, with its Cancel
+                // button, for a run it did not start.
+                if (external && savedInstanceState == null) {
+                    refuse(getString(R.string.import_share_unreadable))
+                    return
+                }
+            ImportIntake.Verdict.ACCEPT -> Unit
+        }
         // Several when shared or picked together: each becomes its own import.
-        val uris = incomingUris()
+        val uris = incoming.uris
         val uri = uris.firstOrNull()
         // A re-created Activity still carries its original intent, so reading
         // the uri again would start the SAME file a second time — JobGate
@@ -259,6 +313,11 @@ class ImportActivity : AppCompatActivity() {
                 finish()
                 return
             }
+            // From outside and not yet agreed to: the question again.
+            if (external && !confirmed) {
+                askToAdd(uris)
+                return
+            }
             classifyAndStart(
                 uris, savedInstanceState.getBoolean(STATE_AWAITING_PERMISSION, false)
             )
@@ -285,6 +344,112 @@ class ImportActivity : AppCompatActivity() {
             }
             return
         }
+        // From outside: nothing is read or started before the user agrees.
+        if (external) {
+            askToAdd(uris)
+            return
+        }
+        classifyAndStart(uris, permissionRequested = false)
+    }
+
+    private fun refuse(text: String) {
+        Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+        finish()
+    }
+
+    // --- A launch from another app: asked first ------------------------------
+
+    /**
+     * A share or "Open with" from another app waits here. Nothing has been
+     * asked of the sending app at this point, not even a file's name: the
+     * screen shows how many files there are, and [onResume] puts the
+     * question.
+     */
+    private fun askToAdd(uris: List<Uri>) {
+        awaitingConfirm = uris
+        fileNameView.text =
+            resources.getQuantityString(R.plurals.import_batch_files, uris.size, uris.size)
+        progress.isIndeterminate = false
+        progress.progress = 0
+        A11y.setStatusText(statusView, getString(R.string.import_confirm_status), announce = false)
+    }
+
+    /**
+     * Where the question is put, and not in onCreate: the app lock decides
+     * whether Recap is locked as a screen starts, which is after onCreate,
+     * and this runs after that on the first launch and again each time the
+     * lock screen closes after an unlock.
+     */
+    override fun onResume() {
+        super.onResume()
+        showConfirmWhenAllowed()
+    }
+
+    /**
+     * Shows "Add N files to Recap?" unless it is up already, and only while
+     * the app is unlocked. It asks AppLock itself; it does not count on the
+     * lock screen being in front of the question, which for a moment after a
+     * screen starts it is not. Either way Add is held off for a moment
+     * ([holdAdd]).
+     */
+    private fun showConfirmWhenAllowed() {
+        val uris = awaitingConfirm ?: return
+        if (isFinishing || isDestroyed) return
+        if (!ImportIntake.mayAsk(external, confirmed, AppLock.shouldLock(this))) {
+            // Locked again while the question was up: it comes back with
+            // the next unlock. Closed this way it is no answer.
+            confirmDialog?.dismiss()
+            return
+        }
+        confirmDialog?.let {
+            // Back on this screen with the question still up: it comes into
+            // view again, from under whatever was in front.
+            holdAdd(it)
+            return
+        }
+        val n = uris.size
+        confirmDialog = AlertDialog.Builder(this)
+            .setTitle(resources.getQuantityString(R.plurals.import_confirm_title, n, n))
+            .setMessage(resources.getQuantityString(R.plurals.import_confirm_body, n))
+            .setPositiveButton(R.string.import_confirm_add) { _, _ -> onConfirmed(uris) }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> finish() }
+            .setOnCancelListener { finish() }
+            .setOnDismissListener { confirmDialog = null }
+            .showSecure()
+            .also {
+                // The app that sent the files is the one in front when this
+                // appears. A tap that reaches Add through a window drawn
+                // over it is not the user's answer.
+                it.getButton(AlertDialog.BUTTON_POSITIVE)?.filterTouchesWhenObscured = true
+                holdAdd(it)
+            }
+    }
+
+    /** Counts [holdAdd]'s calls; a release meant for an earlier one does nothing. */
+    private var addHolds = 0
+
+    /**
+     * Greys out Add on [dialog] and lets it be tapped ImportIntake.ADD_DELAY_MS
+     * later. Done each time the question comes into view, so a tap the user
+     * was about to make on the screen that was in front does not land on Add.
+     */
+    private fun holdAdd(dialog: AlertDialog) {
+        val add = dialog.getButton(AlertDialog.BUTTON_POSITIVE) ?: return
+        val hold = ++addHolds
+        add.isEnabled = false
+        add.postDelayed({ if (hold == addHolds) add.isEnabled = true }, ImportIntake.ADD_DELAY_MS)
+    }
+
+    private fun onConfirmed(uris: List<Uri>) {
+        if (isFinishing || isDestroyed) return
+        // The lock can come back while the question is up, and for a moment
+        // the question is still on screen under it. A tap then is not an
+        // answer; onResume asks again after the unlock.
+        if (!ImportIntake.mayAsk(external, confirmed, AppLock.shouldLock(this))) return
+        awaitingConfirm = null
+        confirmed = true
+        progress.isIndeterminate = true
+        A11y.setStatusText(statusView, getString(R.string.import_status_starting), announce = false)
         classifyAndStart(uris, permissionRequested = false)
     }
 
@@ -320,6 +485,7 @@ class ImportActivity : AppCompatActivity() {
         outState.putBoolean(STATE_STARTED, started && !queueing)
         outState.putBoolean(STATE_QUEUEING, queueing)
         outState.putBoolean(STATE_AWAITING_PERMISSION, awaitingPermission)
+        outState.putBoolean(STATE_CONFIRMED, confirmed)
         outState.putString(STATE_LANGUAGE, importLanguage)
         batch?.let { outState.putString(STATE_BATCH_ID, it.id) }
         summary?.let {
@@ -352,11 +518,10 @@ class ImportActivity : AppCompatActivity() {
         Thread {
             val files = uris.map { u ->
                 val name = displayName(u)
-                val type = try {
-                    contentResolver.getType(u)
-                } catch (_: Exception) {
-                    null
-                } ?: sharedType
+                // The provider is another app's: whatever it throws, the
+                // file is then of the type it was shared as.
+                val type = ImportIntake.guarded<String?>(null) { contentResolver.getType(u) }
+                    ?: sharedType
                 Picked(u, name, ImportBatch.kindOf(type, name))
             }
             runOnUiThread {
@@ -598,6 +763,9 @@ class ImportActivity : AppCompatActivity() {
                 ImportQueue.Result.NO_SOUND -> Toast.makeText(
                     this, R.string.import_video_no_sound, Toast.LENGTH_LONG
                 ).show()
+                ImportQueue.Result.NO_SPACE -> Toast.makeText(
+                    this, R.string.import_no_space, Toast.LENGTH_LONG
+                ).show()
                 // The user dropped it; nothing to say.
                 ImportQueue.Result.CANCELLED -> Unit
             }
@@ -682,6 +850,9 @@ class ImportActivity : AppCompatActivity() {
     private sealed class Outcome {
         class Queued(val result: ImportQueue.Result) : Outcome()
         class Caption(val result: SubtitleFiles.Outcome) : Outcome()
+
+        /** A caption file over what one launch may bring; not read, or not kept. */
+        class LeftOut(val why: ImportBatch.CaptionLimit) : Outcome()
     }
 
     /**
@@ -754,11 +925,41 @@ class ImportActivity : AppCompatActivity() {
         progress.progress = 0
         Thread {
             // Caption files first: each takes a moment and needs nothing else.
+            // One launch brings a bounded number of them, and a bounded
+            // amount of text between them (ImportBatch.captionAllowance);
+            // the ones past that are left out and listed in the summary. A
+            // file that fails still counts as one of the files, and only
+            // what was imported counts towards the amount.
+            var ordinal = 0
+            var usedBytes = 0L
+            var usedLines = 0
             for ((i, file) in files.withIndex()) {
                 if (file.kind != ImportBatch.Kind.SUBTITLE) continue
                 if (run.cancelled) break
+                ordinal++
+                val maxBytes = ImportBatch.captionAllowance(ordinal, usedBytes)
+                val maxLines = ImportBatch.captionLineAllowance(ordinal, usedLines)
+                if (maxBytes <= 0L || maxLines <= 0) {
+                    outcomes[i] = Outcome.LeftOut(ImportBatch.captionLimit(ordinal))
+                    continue
+                }
                 runOnUiThread { run.screen?.showBatchStep(i, files) }
-                outcomes[i] = Outcome.Caption(SubtitleFiles.import(app, file.uri, file.name))
+                val result = SubtitleFiles.import(app, file.uri, file.name, maxBytes, maxLines) {
+                    run.cancelled
+                }
+                when (result) {
+                    // Stays without an outcome: listed as cancelled.
+                    is SubtitleFiles.Outcome.Cancelled -> Unit
+                    is SubtitleFiles.Outcome.OverBatchLimit ->
+                        outcomes[i] = Outcome.LeftOut(ImportBatch.CaptionLimit.TOO_MUCH)
+                    else -> {
+                        if (result is SubtitleFiles.Outcome.Imported) {
+                            usedBytes += result.bytes
+                            usedLines += result.lines
+                        }
+                        outcomes[i] = Outcome.Caption(result)
+                    }
+                }
             }
             runOnUiThread {
                 (run.screen ?: this).queueBatchMedia(run, files, modelKey, language, outcomes)
@@ -872,8 +1073,13 @@ class ImportActivity : AppCompatActivity() {
                     }
                     is SubtitleFiles.Outcome.Failed ->
                         getString(R.string.import_sub_failed_one, only.name, r.reason)
+                    // Neither is kept as a caption outcome (runBatch).
+                    else -> null
                 }
-                // Cancelled before it was read: nothing to say.
+                // One file alone is within what a launch may bring, so this
+                // does not come up; were it to, the reason is still said.
+                is Outcome.LeftOut -> leftOutLine(outcome.why, only.name)
+                // Cancelled before it was read, or while: nothing to say.
                 null -> if (only.kind == ImportBatch.Kind.UNSUPPORTED) {
                     getString(R.string.import_batch_unsupported_one)
                 } else {
@@ -929,6 +1135,15 @@ class ImportActivity : AppCompatActivity() {
 
     private var summaryDialog: AlertDialog? = null
 
+    /** Why caption files ([names]) were left out of a launch, as a summary line. */
+    private fun leftOutLine(why: ImportBatch.CaptionLimit, names: String): String = when (why) {
+        ImportBatch.CaptionLimit.TOO_MANY -> getString(
+            R.string.import_batch_left_too_many_transcripts, ImportBatch.MAX_CAPTION_FILES, names
+        )
+        ImportBatch.CaptionLimit.TOO_MUCH ->
+            getString(R.string.import_batch_left_transcripts_size, names)
+    }
+
     /** The summary's paragraphs: what came in first, then what was left out and why. */
     private fun batchSummary(
         files: List<Picked>,
@@ -939,7 +1154,10 @@ class ImportActivity : AppCompatActivity() {
         val transcripts = mutableListOf<String>()
         val notes = mutableListOf<String>()
         val full = mutableListOf<String>()
+        val tooManyTranscripts = mutableListOf<String>()
+        val tooMuchTranscript = mutableListOf<String>()
         val noSound = mutableListOf<String>()
+        val noSpace = mutableListOf<String>()
         val unreadable = mutableListOf<String>()
         val unsupported = mutableListOf<String>()
         val noModel = mutableListOf<String>()
@@ -959,11 +1177,18 @@ class ImportActivity : AppCompatActivity() {
                     }
                     is SubtitleFiles.Outcome.Failed ->
                         notes.add(getString(R.string.import_sub_failed_one, file.name, r.reason))
+                    // Neither is kept as a caption outcome (runBatch).
+                    else -> Unit
+                }
+                is Outcome.LeftOut -> when (outcome.why) {
+                    ImportBatch.CaptionLimit.TOO_MANY -> tooManyTranscripts.add(file.name)
+                    ImportBatch.CaptionLimit.TOO_MUCH -> tooMuchTranscript.add(file.name)
                 }
                 is Outcome.Queued -> when (outcome.result) {
                     ImportQueue.Result.QUEUED -> queued.add(file.name)
                     ImportQueue.Result.TOO_MANY -> full.add(file.name)
                     ImportQueue.Result.NO_SOUND -> noSound.add(file.name)
+                    ImportQueue.Result.NO_SPACE -> noSpace.add(file.name)
                     ImportQueue.Result.FAILED -> unreadable.add(file.name)
                     ImportQueue.Result.CANCELLED -> cancelled.add(file.name)
                 }
@@ -998,6 +1223,13 @@ class ImportActivity : AppCompatActivity() {
                 )
             )
         }
+        if (tooManyTranscripts.isNotEmpty()) {
+            lines.add(leftOutLine(ImportBatch.CaptionLimit.TOO_MANY, names(tooManyTranscripts)))
+        }
+        if (tooMuchTranscript.isNotEmpty()) {
+            lines.add(leftOutLine(ImportBatch.CaptionLimit.TOO_MUCH, names(tooMuchTranscript)))
+        }
+        if (noSpace.isNotEmpty()) lines.add(getString(R.string.import_batch_left_no_space, names(noSpace)))
         if (noSound.isNotEmpty()) lines.add(getString(R.string.import_batch_left_no_sound, names(noSound)))
         if (unreadable.isNotEmpty()) {
             lines.add(getString(R.string.import_batch_left_unreadable, names(unreadable)))
@@ -1020,7 +1252,7 @@ class ImportActivity : AppCompatActivity() {
     private fun sourceDurationMs(uri: Uri): Long = try {
         val mmr = android.media.MediaMetadataRetriever()
         try {
-            mmr.setDataSource(this, uri)
+            com.meetily.mobile.whisper.MediaOpen.into(mmr, this, uri)
             mmr.extractMetadata(
                 android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
             )?.toLongOrNull() ?: 0L
@@ -1031,50 +1263,107 @@ class ImportActivity : AppCompatActivity() {
         0L
     }
 
+    /** What a launch brought: see [readIncoming]. */
+    private class Incoming(
+        /** Not Recap's own launch. */
+        val external: Boolean,
+        /** False when reading the intent threw. */
+        val readable: Boolean,
+        val uris: List<Uri>,
+        /** For each of [uris], whether it is an address this screen takes. */
+        val acceptable: List<Boolean>
+    )
+
     /**
      * Every file this screen was handed, in order and once each: an "Open
      * with" or a single pick (the data), a share (one stream), or a share
-     * or pick of several (a list of streams).
+     * or pick of several (a list of streams). Also whether the launch is
+     * Recap's own, and for each address whether it is the content address of
+     * another app, the only kind taken from anyone (ImportIntake).
+     *
+     * This is the only place that reads what a caller put in the intent, and
+     * all of it runs inside ImportIntake.guarded: reading the extras of a
+     * launch another app built can throw, and an exception that left this
+     * screen would end the process and a recording running in it. Nothing
+     * else here may read the extras (the referrer included).
+     *
+     * The first statement makes the extras unpack now, for every launch,
+     * whatever its action. Up to Android 12L the platform reads a launch
+     * intent's extras itself, when the screen finishes, stops or starts
+     * another one, and unpacking them then is what would throw, outside any
+     * handler of ours. Once the read is over, however it ended, the extras
+     * the platform acts on are dropped, or all of them when the read failed
+     * (ImportIntake.dropPlatformExtras): a launch that could not be read is
+     * refused, and the refusal finishes this screen.
      */
-    private fun incomingUris(): List<Uri> {
-        val incoming = intent ?: return emptyList()
-        val found = LinkedHashSet<Uri>()
-        incoming.data?.let { found.add(it) }
-        when (incoming.action) {
-            Intent.ACTION_SEND -> {
-                val stream = if (Build.VERSION.SDK_INT >= 33) {
-                    incoming.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-                } else {
-                    @Suppress("DEPRECATION")
-                    incoming.getParcelableExtra(Intent.EXTRA_STREAM)
+    private fun readIncoming(): Incoming =
+        ImportIntake.guarded(
+            Incoming(external = true, readable = false, emptyList(), emptyList())
+        ) {
+            val incoming = intent
+            incoming?.hasExtra(Intent.EXTRA_STREAM)
+            val outside = !ImportIntake.isOwnLaunch(
+                incoming?.component?.className, ImportActivity::class.java.name
+            )
+            val found = LinkedHashSet<Uri>()
+            if (incoming != null) {
+                incoming.data?.let { found.add(it) }
+                when (incoming.action) {
+                    Intent.ACTION_SEND -> {
+                        val stream: Any? = if (Build.VERSION.SDK_INT >= 33) {
+                            incoming.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            incoming.getParcelableExtra<android.os.Parcelable>(Intent.EXTRA_STREAM)
+                        }
+                        (stream as? Uri)?.let { found.add(it) }
+                    }
+                    Intent.ACTION_SEND_MULTIPLE -> {
+                        val streams: List<*>? = if (Build.VERSION.SDK_INT >= 33) {
+                            incoming.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            incoming.getParcelableArrayListExtra<android.os.Parcelable>(
+                                Intent.EXTRA_STREAM
+                            )
+                        }
+                        streams?.filterIsInstance<Uri>()?.forEach { found.add(it) }
+                    }
                 }
-                stream?.let { found.add(it) }
             }
-            Intent.ACTION_SEND_MULTIPLE -> {
-                val streams = if (Build.VERSION.SDK_INT >= 33) {
-                    incoming.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
-                } else {
-                    @Suppress("DEPRECATION")
-                    incoming.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
-                }
-                streams?.let { list -> list.filterNotNull().forEach { found.add(it) } }
+            val uris = found.toList()
+            val own = packageName
+            // A share with too many files is refused by its count
+            // (ImportIntake.verdict); its addresses are not gone through.
+            val acceptable = if (outside && uris.size > ImportBatch.MAX_FILES) {
+                List(uris.size) { true }
+            } else {
+                uris.map { ImportIntake.isAcceptable(it.scheme, it.authority, own) }
             }
+            Incoming(outside, readable = true, uris, acceptable)
+        }.also { read ->
+            ImportIntake.dropPlatformExtras(
+                read.readable,
+                dropAll = { intent?.replaceExtras(Bundle()) },
+                drop = { intent?.removeExtra(it) }
+            )
         }
-        return found.toList()
-    }
 
+    /**
+     * What the file is called, as its provider says: one line, of bounded
+     * length (ImportBatch.cleanName). The provider is another app's, so
+     * whatever asking it throws, the file just has no name from it.
+     */
     private fun displayName(uri: Uri): String {
-        try {
+        val reported = ImportIntake.guarded<String?>(null) {
             contentResolver.query(uri, null, null, null, null)?.use { cursor ->
                 val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (index >= 0 && cursor.moveToFirst()) {
-                    val name = cursor.getString(index)
-                    if (!name.isNullOrBlank()) return name
-                }
+                if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
             }
-        } catch (_: Exception) {
         }
-        return uri.lastPathSegment ?: getString(R.string.import_title)
+        val name = reported?.let { ImportBatch.cleanName(it) }.orEmpty()
+            .ifEmpty { ImportBatch.cleanName(uri.lastPathSegment.orEmpty()) }
+        return name.ifEmpty { getString(R.string.import_title) }
     }
 
     private fun openDetail(meetingId: String) {
@@ -1105,6 +1394,7 @@ class ImportActivity : AppCompatActivity() {
         const val STATE_SUMMARY = "import_batch_summary"
         const val STATE_SUMMARY_SETTINGS = "import_batch_summary_settings"
         const val STATE_BATCH_ID = "import_batch_id"
+        const val STATE_CONFIRMED = "import_confirmed"
 
         /**
          * The batches being added, by id, while they are: a screen re-created
@@ -1124,6 +1414,10 @@ class ImportActivity : AppCompatActivity() {
         summaryDialog = null
         stopBatchDialog?.dismiss()
         stopBatchDialog = null
+        // Dismissed, not cancelled: this closes no screen, and the next
+        // instance asks again.
+        confirmDialog?.dismiss()
+        confirmDialog = null
         service?.removeObserver(observer)
         if (bound) {
             try {

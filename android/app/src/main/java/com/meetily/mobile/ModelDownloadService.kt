@@ -18,8 +18,10 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.meetily.mobile.data.HttpRangeTransport
+import com.meetily.mobile.data.ResumableDownload
 import com.meetily.mobile.licences.ModelTerms
 import com.meetily.mobile.llm.LocalLlmModels
+import com.meetily.mobile.security.NotificationUnlock
 import com.meetily.mobile.whisper.AlignerModels
 import com.meetily.mobile.whisper.DiarizationModels
 import com.meetily.mobile.whisper.WhisperModels
@@ -122,6 +124,13 @@ class ModelDownloadService : Service() {
     override fun onBind(intent: Intent?): IBinder = DownloadBinder()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // A Cancel tapped in the notification of a locked phone is left alone
+        // (NotificationUnlock): as any start that changes nothing, it keeps
+        // the service only for a run under way.
+        if (NotificationUnlock.refuses(this, intent)) {
+            if (!isRunning) stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_CANCEL -> {
                 // Cancel means "stop downloading models": current + queued.
@@ -267,6 +276,10 @@ class ModelDownloadService : Service() {
             } catch (e: InterruptedException) {
                 // Cancelled: the partial file is kept, so the next attempt
                 // resumes from where this one stopped (ResumableDownload).
+            } catch (e: ResumableDownload.TooLargeException) {
+                // Far larger than the catalogue says this model is: stopped,
+                // and nothing of it kept.
+                error = getString(R.string.download_error_too_large)
             } catch (e: Exception) {
                 error = e.message ?: getString(R.string.platform_error_network)
             }
@@ -464,7 +477,7 @@ class ModelDownloadService : Service() {
         )
         val cancelIntent = PendingIntent.getService(
             this, 5,
-            Intent(this, ModelDownloadService::class.java).setAction(ACTION_CANCEL),
+            NotificationUnlock.intent(this, ModelDownloadService::class.java, ACTION_CANCEL),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         // Cancelled and still winding down: no second Cancel to offer.
@@ -482,7 +495,13 @@ class ModelDownloadService : Service() {
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(openIntent)
-        if (!stopping) builder.addAction(0, getString(android.R.string.cancel), cancelIntent)
+        // Needs the phone unlocked (NotificationUnlock). Settings' own
+        // Cancel sends the same action unmarked and is never held back.
+        if (!stopping) {
+            builder.addAction(
+                NotificationUnlock.button(0, getString(android.R.string.cancel), cancelIntent)
+            )
+        }
         // Only ever started from the user's pick in Settings or the first-run
         // setup: a Live Update on Android 16 (LiveUpdates). One bar per model;
         // the models waiting behind it vary too much in size to share one.

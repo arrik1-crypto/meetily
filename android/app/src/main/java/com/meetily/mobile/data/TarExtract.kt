@@ -18,10 +18,12 @@ import java.io.InputStream
  * that name. On top of that, an archive is refused as a whole when any
  * entry names an absolute path, a parent directory ("..") or a backslash,
  * is a link or a device, a wanted file appears twice or above its size
- * cap, an entry it does not want is above [MAX_OTHER_BYTES], or a header's
- * checksum is wrong; files it already wrote are then the caller's to
- * delete (it extracts into a fresh directory). Entries it does not want
- * are read past, not written, and a cancel is heard while they are.
+ * cap, an entry it does not want is above [MAX_OTHER_BYTES], the entries
+ * together hold more than [MAX_TOTAL_BYTES] or number more than
+ * [MAX_ENTRIES], or a header's checksum is wrong; files it already wrote
+ * are then the caller's to delete (it extracts into a fresh directory).
+ * Entries it does not want are read past, not written, and a cancel is
+ * heard while they are.
  *
  * Reads POSIX ustar, GNU (long names) and pax (path records) headers.
  * Pure JVM; unit-tested.
@@ -64,6 +66,19 @@ object TarExtract {
      * caller busy for nothing, and no archive this reads needs one.
      */
     const val MAX_OTHER_BYTES = 64L * 1024 * 1024
+
+    /**
+     * The most the entries of one archive may hold in all, wanted or not,
+     * as their headers state it. Each entry has its own cap, but nothing
+     * else limits how many there are, and a compressed stream can hold
+     * gigabytes of zeros in a few kilobytes: without this, reading past
+     * them could keep a phone busy for hours. The one archive read here
+     * unpacks to under 60 MB.
+     */
+    const val MAX_TOTAL_BYTES = 512L * 1024 * 1024
+
+    /** The most headers one archive may have, of any kind; the one read here has about ten. */
+    const val MAX_ENTRIES = 10_000
 
     /** How much is read at a time, and so how often a cancel is heard. */
     private const val CHUNK = 64 * 1024
@@ -110,6 +125,8 @@ object TarExtract {
         var longName: String? = null
         var paxPath: String? = null
         var dataBytes = 0L
+        var totalBytes = 0L
+        var entries = 0
         while (true) {
             if (cancelled()) throw InterruptedException("Extraction cancelled")
             if (!readBlock(input, header)) throw EOFException("tar archive ends early")
@@ -120,6 +137,14 @@ object TarExtract {
             checkChecksum(header)
             val type = header[156].toInt().toChar()
             val size = parseSize(header)
+            // Every header counts, and every entry's stated size, whatever
+            // its type and before any of it is read: the caps bound the
+            // reading itself, not only what is written.
+            if (++entries > MAX_ENTRIES) throw UnsafeArchiveException("tar archive has too many entries")
+            if (size < 0L || size > MAX_TOTAL_BYTES - totalBytes) {
+                throw UnsafeArchiveException("tar archive unpacks to more than expected")
+            }
+            totalBytes += size
             val name = paxPath ?: longName ?: headerName(header)
             when (type) {
                 // A GNU long name, or a pax record set, for the entry after it.

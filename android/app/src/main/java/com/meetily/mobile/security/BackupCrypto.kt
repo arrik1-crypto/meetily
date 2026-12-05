@@ -41,12 +41,28 @@ import javax.crypto.spec.SecretKeySpec
  * frame at a time.
  *
  * RECAPBK1 archives still restore: [decryptingStream] dispatches on the magic
- * it was handed. Only the writer moved on.
+ * it was handed. Only the writer moved on. The magic is not authenticated,
+ * so any file can claim to be one; the old reader therefore takes no more
+ * than it can hold ([legacyLimit]) and refuses the rest as unreadable.
  */
 object BackupCrypto {
 
     class WrongPassphraseException :
         IOException("Wrong passphrase (or the backup file is damaged).")
+
+    /** The file cannot be read as a backup at all, whatever the passphrase. */
+    class UnreadableException : IOException("This backup file cannot be read.")
+
+    /**
+     * The shortest passphrase a new backup is written under. The file is
+     * meant to sit in cloud storage, where the only thing between a copy of
+     * it and the whole library is how long guessing takes. Reading is not
+     * held to it: a backup made under a shorter one still restores.
+     */
+    const val MIN_PASSPHRASE_CHARS = 10
+
+    /** Whether a new backup may be written under [passphrase]. */
+    fun isLongEnough(passphrase: CharSequence): Boolean = passphrase.length >= MIN_PASSPHRASE_CHARS
 
     /** Legacy single-stream format. Still read, never written. */
     val MAGIC: ByteArray = "RECAPBK1".toByteArray(Charsets.US_ASCII)
@@ -74,8 +90,14 @@ object BackupCrypto {
     private fun matches(header: ByteArray, magic: ByteArray): Boolean =
         header.size >= magic.size && magic.indices.all { header[it] == magic[it] }
 
-    /** Writes magic + salt + base nonce to [out], then returns the frame writer. */
+    /**
+     * Writes magic + salt + base nonce to [out], then returns the frame
+     * writer. Refuses a passphrase shorter than [MIN_PASSPHRASE_CHARS]
+     * before anything is written, so no caller can write a backup the
+     * export dialog would not have allowed.
+     */
     fun encryptingStream(passphrase: CharArray, out: OutputStream): OutputStream {
+        require(passphrase.size >= MIN_PASSPHRASE_CHARS) { "The passphrase is too short." }
         val random = SecureRandom()
         val salt = ByteArray(SALT_LEN).also(random::nextBytes)
         val nonce = ByteArray(IV_LEN).also(random::nextBytes)
@@ -88,23 +110,39 @@ object BackupCrypto {
     }
 
     /**
+     * The most ciphertext the legacy (RECAPBK1) reader takes, on a heap of
+     * [maxHeapBytes]. It cannot stream: the platform's GCM releases nothing
+     * before the tag is checked, so the whole file is held by the cipher, in
+     * a buffer that doubles as it fills (the old array beside the new one,
+     * three times the bytes read so far), and the plaintext then comes out
+     * as one more array beside it. A sixth of the heap keeps that peak to
+     * half of it. Files this format really wrote are well under it, since
+     * writing them needed the same memory.
+     */
+    internal fun legacyLimit(maxHeapBytes: Long): Long = maxHeapBytes / 6
+
+    /**
      * Reads salt + nonce from [input] (the magic must already be consumed and
      * passed as [header]), verifies the sentinel, and returns the decrypting
      * stream. Throws [WrongPassphraseException] when the passphrase doesn't
-     * match.
+     * match, and [UnreadableException] for a legacy file with more than
+     * [legacyMaxBytes] to read ([legacyLimit] for this heap), which would
+     * otherwise end as an OutOfMemoryError that nothing catches.
      */
     fun decryptingStream(
         passphrase: CharArray,
         input: InputStream,
-        header: ByteArray = MAGIC_V2
+        header: ByteArray = MAGIC_V2,
+        legacyMaxBytes: Long = legacyLimit(Runtime.getRuntime().maxMemory())
     ): InputStream {
         val salt = readFully(input, SALT_LEN)
         val iv = readFully(input, IV_LEN)
         val key = deriveKey(passphrase, salt)
-        val stream: InputStream = if (matches(header, MAGIC)) {
+        val legacy = matches(header, MAGIC)
+        val stream: InputStream = if (legacy) {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
-            CipherInputStream(input, cipher)
+            CipherInputStream(CappedInputStream(input, legacyMaxBytes), cipher)
         } else {
             FramedInputStream(input, key, iv)
         }
@@ -116,8 +154,17 @@ object BackupCrypto {
                 if (n < 0) break
                 got += n
             }
+        } catch (e: UnreadableException) {
+            throw e
         } catch (e: IOException) {
             throw WrongPassphraseException()
+        } catch (e: OutOfMemoryError) {
+            // The legacy reader's first read is the one that holds the whole
+            // file. Within the limit it should fit; if the heap was short
+            // all the same, that is a file this phone cannot read, not a
+            // reason to end the process. The framed reader holds one frame.
+            if (!legacy) throw e
+            throw UnreadableException()
         }
         if (got != SENTINEL.size || !SENTINEL.indices.all { check[it] == SENTINEL[it] }) {
             throw WrongPassphraseException()
@@ -294,6 +341,37 @@ object BackupCrypto {
                 ((b[1].toInt() and 0xFF) shl 16) or
                 ((b[2].toInt() and 0xFF) shl 8) or
                 (b[3].toInt() and 0xFF)
+        }
+
+        override fun close() {
+            input.close()
+        }
+    }
+
+    /**
+     * [input], refusing to hand on more than [left] bytes: the read that
+     * would pass it throws [UnreadableException] instead.
+     */
+    private class CappedInputStream(
+        private val input: InputStream,
+        private var left: Long
+    ) : InputStream() {
+
+        override fun read(): Int {
+            val b = input.read()
+            if (b >= 0) took(1)
+            return b
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            val n = input.read(b, off, len)
+            if (n > 0) took(n)
+            return n
+        }
+
+        private fun took(n: Int) {
+            left -= n
+            if (left < 0) throw UnreadableException()
         }
 
         override fun close() {

@@ -3,6 +3,7 @@ package com.meetily.mobile.security
 import android.app.Activity
 import android.app.Application
 import android.app.Dialog
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -24,7 +25,7 @@ import com.meetily.mobile.data.AppSettings
 object AppLock {
 
     /** Background time after which the app re-locks. */
-    private const val GRACE_MS = 30_000L
+    internal const val GRACE_MS = 30_000L
 
     private const val AUTHENTICATORS =
         Authenticators.BIOMETRIC_WEAK or Authenticators.DEVICE_CREDENTIAL
@@ -71,6 +72,112 @@ object AppLock {
         appLockOn: Boolean,
         credentialUsable: () -> Boolean
     ): Boolean = appLockOn && !unlocked && credentialUsable()
+
+    /**
+     * Whether a screen's return to the front runs the gate. Every return
+     * does, except the resume that directly follows a start
+     * ([followsGatedStart]): the start ran it already.
+     */
+    internal fun resumeRunsGate(followsGatedStart: Boolean): Boolean = !followsGatedStart
+
+    /**
+     * True while the app lock keeps the meetings from whoever holds the
+     * phone, asked from outside any screen: the playback controls in the
+     * notification, on the lock screen and on a headset reach the audio
+     * without one (MeetingPlayback). The setting is on and either the phone
+     * is locked, or a screen opened now would get the lock screen. Main
+     * thread, like the screen callbacks whose counts it reads.
+     */
+    fun lockedNow(context: Context): Boolean =
+        lockedNow(
+            appLockOn = AppSettings(context).appLock,
+            unlocked = unlocked,
+            screenStarted = startedCount > 0,
+            awayMs = if (lastAllStoppedAt == 0L) {
+                Long.MAX_VALUE
+            } else {
+                SystemClock.elapsedRealtime() - lastAllStoppedAt
+            },
+            deviceLocked = { deviceLocked(context) },
+            credentialUsable = { canUseLock(context) }
+        )
+
+    /**
+     * The rule behind [lockedNow]. The gate clears the unlock only when the
+     * next screen starts, so the time since the last screen left ([awayMs],
+     * with no [screenStarted]) is weighed here as the gate will weigh it
+     * then. As in [mustLock], the app lock stands down when no screen lock
+     * is left to ask for; a phone that is locked ([deviceLocked]) counts
+     * whatever the app lock's own state.
+     */
+    fun lockedNow(
+        appLockOn: Boolean,
+        unlocked: Boolean,
+        screenStarted: Boolean,
+        awayMs: Long,
+        deviceLocked: () -> Boolean,
+        credentialUsable: () -> Boolean
+    ): Boolean {
+        if (!appLockOn) return false
+        val wouldLock = !unlocked || (!screenStarted && awayMs > GRACE_MS)
+        return (wouldLock && credentialUsable()) || deviceLocked()
+    }
+
+    /**
+     * Whether a seek or a skip from outside any screen is held back now.
+     * While the lock holds ([lockedNow]) it is, unless the audio is already
+     * playing ([playing]): moving through audio that plays anyway gives away
+     * nothing the playing does not. Starting the audio stays held whenever
+     * the lock holds, and pausing and stopping never are (MeetingPlayback).
+     * [lockedNow] is asked only for paused audio.
+     */
+    fun moveHeld(playing: Boolean, lockedNow: () -> Boolean): Boolean =
+        !playing && lockedNow()
+
+    /**
+     * The flags for handing a meeting's file to another app's viewer
+     * (MeetingDetailActivity.openAttachment): read access to that one file
+     * and, with the app lock on ([appLockOn]), no place in the history. The
+     * viewer is not one of Recap's screens, so the lock never covers it.
+     * Kept out of the history, it runs in Recap's task and Android finishes
+     * it as soon as the user leaves it (not when the screen merely turns
+     * off, with the phone's own lock in front). Its access to the file ends
+     * with it, and the way back from Recents starts the meeting screen,
+     * which runs the gate. In a task of its own it stayed in Recents, file
+     * and access and all, out of the lock's reach. Without the app lock the
+     * viewer stays in the history as it always has.
+     */
+    fun viewerFlags(appLockOn: Boolean): Int =
+        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            (if (appLockOn) Intent.FLAG_ACTIVITY_NO_HISTORY else 0)
+
+    /**
+     * Whether the phone itself is locked behind its PIN, pattern, password
+     * or biometric. Locked when that cannot be asked: what depends on the
+     * answer is refused then, never let through.
+     */
+    fun deviceLocked(context: Context): Boolean =
+        try {
+            context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked ?: true
+        } catch (_: Exception) {
+            true
+        }
+
+    /**
+     * Whether switching a protection off (the app lock, or hiding content
+     * from screenshots) has to wait for the unlock the lock screen asks for.
+     * Only one that is saved as on ([storedOn]) and asked to go off
+     * ([wantedOn] false) without that unlock given yet ([confirmed]): a
+     * moment with the app open must not be enough to remove it for good.
+     * With no screen lock left there is nothing to ask for, and the lock
+     * itself stands open ([mustLock]), so the change goes through.
+     */
+    fun offNeedsUnlock(
+        storedOn: Boolean,
+        wantedOn: Boolean,
+        confirmed: Boolean,
+        credentialUsable: () -> Boolean
+    ): Boolean = storedOn && !wantedOn && !confirmed && credentialUsable()
 
     /**
      * Whether the task [taskId] is one of Recap's own. [ownTaskIds] are the
@@ -155,6 +262,17 @@ object AppLock {
             applySecureFlag(activity)
         }
 
+        /**
+         * Screens whose start ran the gate and whose resume has not followed
+         * yet. That resume is the same arrival, and a second launch made
+         * right behind the first is not folded into it by
+         * FLAG_ACTIVITY_SINGLE_TOP (the first lock screen is not running
+         * yet), which would leave a spare lock screen under the one shown.
+         * Weak, as [liveActivities] is.
+         */
+        private val gatedAtStart =
+            java.util.Collections.newSetFromMap(java.util.WeakHashMap<Activity, Boolean>())
+
         override fun onActivityStarted(activity: Activity) {
             if (startedCount == 0 && lastAllStoppedAt != 0L &&
                 SystemClock.elapsedRealtime() - lastAllStoppedAt > GRACE_MS
@@ -162,18 +280,35 @@ object AppLock {
                 unlocked = false
             }
             startedCount++
-            // Checked on every start, with no "lock screen already up" flag:
-            // a cancelled prompt leaves LockActivity alive, and an earlier
-            // flag that skipped the check then let anything started in that
-            // window — a notification tap, the widget, a share — draw meeting
-            // content over the unauthenticated lock screen. Duplicates are
-            // left to FLAG_ACTIVITY_SINGLE_TOP below.
+            gatedAtStart.add(activity)
+            gate(activity)
+        }
+
+        /**
+         * A screen can come back to the front without a start: one that was
+         * only paused under the lock screen, not yet stopped, when a launch
+         * that clears the screens above it (the tile, the widget or a nudge
+         * reaching the recording screen) takes the lock screen away. The
+         * gate runs for that return too, or the screen would stay up with
+         * no lock over it.
+         */
+        override fun onActivityResumed(activity: Activity) {
+            if (resumeRunsGate(followsGatedStart = gatedAtStart.remove(activity))) gate(activity)
+        }
+
+        private fun gate(activity: Activity) {
+            // Checked on every start and return, with no "lock screen
+            // already up" flag: a cancelled prompt leaves LockActivity alive,
+            // and an earlier flag that skipped the check then let anything
+            // started in that window — a notification tap, the widget, a
+            // share — draw meeting content over the unauthenticated lock
+            // screen. Duplicates are left to FLAG_ACTIVITY_SINGLE_TOP below.
             if (activity !is LockActivity && shouldLock(activity)) {
                 // Posted so the launch happens after the current lifecycle
-                // transaction, never from inside onStart dispatch (which can
-                // interleave with an AppCompat recreate). If the activity is
-                // being torn down by the time the post runs, stand down — the
-                // next activity start re-runs the gate.
+                // transaction, never from inside onStart or onResume dispatch
+                // (which can interleave with an AppCompat recreate). If the
+                // activity is being torn down by the time the post runs,
+                // stand down — the next activity start re-runs the gate.
                 activity.window.decorView.post {
                     if (!activity.isFinishing && !activity.isDestroyed && !unlocked) {
                         activity.startActivity(
@@ -193,6 +328,7 @@ object AppLock {
         }
 
         override fun onActivityStopped(activity: Activity) {
+            gatedAtStart.remove(activity)
             startedCount--
             if (startedCount <= 0) {
                 startedCount = 0
@@ -200,7 +336,6 @@ object AppLock {
             }
         }
 
-        override fun onActivityResumed(activity: Activity) {}
         override fun onActivityPaused(activity: Activity) {}
         override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
         override fun onActivityDestroyed(activity: Activity) {

@@ -3,6 +3,7 @@ package com.meetily.mobile.whisper
 import android.content.Context
 import com.meetily.mobile.data.DeviceFit
 import com.meetily.mobile.data.ResumableDownload
+import com.meetily.mobile.data.ResumeLogic
 import com.meetily.mobile.security.ModelIntegrity
 import java.io.File
 
@@ -121,6 +122,7 @@ object WhisperModels {
             target = fileFor(context, model),
             label = model.fileName,
             expectedSha256 = model.sha256,
+            maxBytes = ResumeLogic.maxBytes(model.sizeMb),
             cancelled = cancelled,
             onBytes = ResumableDownload.percentReporter(onProgress)
         )

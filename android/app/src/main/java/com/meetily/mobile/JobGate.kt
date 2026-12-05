@@ -48,6 +48,14 @@ object JobGate {
         pendingStartAt != 0L &&
             android.os.SystemClock.elapsedRealtime() - pendingStartAt < PENDING_START_WINDOW_MS
 
+    /**
+     * Whether a start was issued and has not reported itself running, with
+     * no time limit ([canStartBatch] gives up on one after ten seconds). For
+     * OrphanSweep, which deletes nothing while any start is on its way: a
+     * queued import is off the queue by then and known only to its start.
+     */
+    fun startOutstanding(): Boolean = pendingStartAt != 0L
+
     /** Called by a batch service the moment it marks itself running. */
     fun onBatchStarted() {
         pendingStartAt = 0L

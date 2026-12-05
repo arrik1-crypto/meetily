@@ -26,7 +26,8 @@ import java.io.File
  *
  * Erasing goes through one function ([erase]) for the daily purge, "Delete
  * permanently" and "Empty", and that removes the same files as deleting a
- * meeting always has (MeetingAssets.deleteAll). Everything here touches
+ * meeting always has (MeetingAssets.deleteAll), apart from one another
+ * meeting names too. Everything here touches
  * files, so worker threads only, apart from [hasAny] and [ids], which only
  * list a small directory.
  */
@@ -34,8 +35,16 @@ class MeetingTrash(private val context: Context) {
 
     private val folder = Trash.Folder(File(context.filesDir, DIR))
 
-    /** A meeting just moved here, and the queued work dropped with it, which [undo] puts back. */
-    class Moved(val entry: Trash.Entry, val droppedJobs: List<JobQueue.Job>)
+    /**
+     * A meeting just moved here, and the queued work dropped with it, which
+     * [undo] puts back. [hadReminders] says it had a reminder not done,
+     * whose alarm the move cancelled; false only when its file showed none.
+     */
+    class Moved(
+        val entry: Trash.Entry,
+        val droppedJobs: List<JobQueue.Job>,
+        val hadReminders: Boolean = true
+    )
 
     /** One deleted meeting as Recently deleted shows it. */
     data class Item(
@@ -91,8 +100,37 @@ class MeetingTrash(private val context: Context) {
             for (copy in older) folder.fileOf(copy).delete()
             Trash.Entry(id, stamp)
         }
-        return Moved(entry, dropJobs(id))
+        val hadReminders = forgetReminders(entry)
+        return Moved(entry, dropJobs(id), hadReminders)
     }
+
+    /**
+     * A meeting here reminds of nothing: its action items' alarms are
+     * cancelled, and the reminder notifications already showing for it are
+     * taken down, since each shows a task's text and the meeting's title
+     * (Reminders.forgetMeeting). Restoring it arms the reminders still to
+     * come again (TrashActivity, TrashUi). Says whether it had any
+     * ([hadReminders]).
+     */
+    private fun forgetReminders(entry: Trash.Entry): Boolean =
+        runCatching {
+            val items = folder.read(entry, ACTION_ITEMS)?.actionItems
+            com.meetily.mobile.reminders.Reminders.forgetMeeting(context, entry.id, items.orEmpty())
+            hadReminders(items)
+        }.getOrDefault(true)
+
+    /**
+     * The tasks with a reminder of every meeting here, by meeting id. A
+     * build before this one kept their alarms when it moved a meeting here,
+     * and the first start after the update cancels them
+     * (Reminders.rescheduleAllIfCleared). Reads every file here.
+     */
+    @WorkerThread
+    fun remindedTasks(): Map<String, List<String>> =
+        folder.all().associate { entry ->
+            entry.id to folder.read(entry, ACTION_ITEMS)?.actionItems.orEmpty()
+                .filter { it.remindAtMs != null }.map { it.task }
+        }
 
     /**
      * Read once per instance; see [newestKnownMs]. One instance serves one
@@ -147,7 +185,17 @@ class MeetingTrash(private val context: Context) {
     /** Erases [entries] for good; how many went. */
     @WorkerThread
     fun deleteForever(entries: Collection<Trash.Entry>): Int = synchronized(LOCK) {
-        entries.count { erase(it) }
+        val namers = namers()
+        entries.count { erase(it, namers) }
+    }
+
+    /**
+     * Who names what in the library and here (OrphanFiles.Namers), read
+     * once per batch of erases and only when one needs it. Caller holds
+     * [LOCK].
+     */
+    private fun namers(): Lazy<OrphanFiles.Namers> = lazy(LazyThreadSafetyMode.NONE) {
+        OrphanFiles.Namers(File(context.filesDir, "meetings"), folder.dir)
     }
 
     /**
@@ -162,6 +210,7 @@ class MeetingTrash(private val context: Context) {
         // file goes, since the files it names are the newer copy's too.
         for (copy in folder.stale()) folder.fileOf(copy).delete()
         var erased = 0
+        val namers = namers()
         for (entry in folder.entries()) {
             // The library is listed only when an entry needs a date.
             val date = if (entry.deletedAtMs < Trash.PLAUSIBLE_FROM_MS) {
@@ -174,7 +223,7 @@ class MeetingTrash(private val context: Context) {
                 continue
             }
             val savedAt = folder.fileOf(entry).lastModified()
-            if (Trash.isDue(entry.deletedAtMs, savedAt, nowMs) && erase(entry)) erased++
+            if (Trash.isDue(entry.deletedAtMs, savedAt, nowMs) && erase(entry, namers)) erased++
         }
         erased
     }
@@ -183,20 +232,34 @@ class MeetingTrash(private val context: Context) {
      * The one permanent delete. The meeting's files go exactly as deleting
      * it always removed them (MeetingAssets.deleteAll: photos, attachments,
      * shared clips, audio with its waveform cache and clear-voice copy, the
-     * staged accuracy check, staged speaker names), then its own file. A
-     * file that no longer parses names nothing that can be found, so only
-     * it goes. Should the same meeting be back in the library (never
-     * expected), those files are its files and stay. Caller holds [LOCK].
+     * staged accuracy check, staged speaker names, its reminders), then its
+     * own file. A file that no longer parses names nothing that can be
+     * found: it goes with what is found by its meeting's id alone
+     * (MeetingAssets.deleteById) and the reminders showing for it, and the
+     * files it named are left to OrphanSweep, which can tell once it is gone
+     * that nothing names them. Should the same meeting be back in the
+     * library (never expected), those files are its files and stay. So does
+     * a file that another meeting, here or in the library, names too and
+     * that can be read ([namers]): it is that meeting's as well. Caller
+     * holds [LOCK].
      */
-    private fun erase(entry: Trash.Entry): Boolean {
+    private fun erase(entry: Trash.Entry, namers: Lazy<OrphanFiles.Namers>): Boolean {
         val file = folder.fileOf(entry)
         if (!file.isFile) return false
-        val meeting = folder.read(entry)
+        val meeting = folder.read(entry, MeetingAssets.FIELDS)
         val store = MeetingStore(context)
         if (meeting != null && !store.exists(entry.id) && !store.exists(meeting.id)) {
-            MeetingAssets.deleteAll(context, meeting)
+            MeetingAssets.deleteAll(context, meeting, namers.value.others(entry.id))
+        } else if (meeting == null && !store.exists(entry.id)) {
+            runCatching { MeetingAssets.deleteById(context, entry.id) }
+            runCatching {
+                com.meetily.mobile.reminders.Reminders.forgetMeeting(context, entry.id, emptyList())
+            }
         }
-        return file.delete()
+        val erased = file.delete()
+        // What it named is no longer kept for it by the erases after it.
+        if (erased && namers.isInitialized()) namers.value.forget(entry.id)
+        return erased
     }
 
     /**
@@ -232,7 +295,11 @@ class MeetingTrash(private val context: Context) {
     /**
      * The files the meetings here name, which a backup leaves out with
      * them. Not those of a meeting whose id is in the library too (never
-     * expected): they are that meeting's files.
+     * expected): they are that meeting's files. Nor a file that a meeting
+     * in the library names as well (one restored by an older build from a
+     * crafted backup could name another meeting's): it is backed up with
+     * that meeting. The library is read only when something here names a
+     * file.
      */
     @WorkerThread
     fun held(): Trash.Held {
@@ -244,8 +311,22 @@ class MeetingTrash(private val context: Context) {
             if (store.exists(meeting.id)) continue
             held += Trash.heldBy(meeting)
         }
-        return held
+        if (held == Trash.Held()) return held
+        val library = OrphanFiles.namedIn(File(context.filesDir, "meetings"))
+        return Trash.Held(
+            held.audio - library.audio, held.photos - library.photos, held.attachments - library.attachments
+        )
     }
+
+    /**
+     * The ids of every meeting in the library and here, and every file they
+     * name (OrphanFiles.references); null when any of them cannot be read.
+     * Under [LOCK], so a meeting moving between the two while this reads is
+     * seen in one of them.
+     */
+    @WorkerThread
+    fun references(): OrphanFiles.References? =
+        synchronized(LOCK) { OrphanFiles.references(File(context.filesDir, "meetings"), folder.dir) }
 
     /** What a backup restore must leave alone here; see Trash.RestoreGuard. */
     @WorkerThread
@@ -254,6 +335,18 @@ class MeetingTrash(private val context: Context) {
     companion object {
         /** Under filesDir, beside "meetings". */
         const val DIR = "trash"
+
+        /** The member of a meeting's file that holds its reminders. */
+        private val ACTION_ITEMS = setOf("actionItems")
+
+        /**
+         * Whether a meeting with action items [items] (null: its file could
+         * not be read) needs its reminders armed again when it comes back:
+         * one not done has a reminder, or that is not known. Pure —
+         * unit-tested.
+         */
+        fun hadReminders(items: List<ActionItem>?): Boolean =
+            items == null || items.any { it.remindAtMs != null && !it.done }
 
         /**
          * One move, restore or erase at a time, process-wide: a restore must

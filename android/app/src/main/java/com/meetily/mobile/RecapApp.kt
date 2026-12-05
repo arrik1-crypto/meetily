@@ -26,6 +26,12 @@ class RecapApp : Application() {
         }
         // The old example AI endpoint address, saved but never in use, goes.
         AppSettings(this).migrateEndpointExample()
+        // The API key and an automatic-send consent are bound to the address
+        // they were given for, once, before anything sends.
+        AppSettings(this).migrateEndpointBinding()
+        // Summary styles remembered per series lose the title words they
+        // were stored under (digests from now on).
+        AppSettings(this).migrateSeriesTemplates()
 
         // Night-mode preference is process-wide state; reapply on every start.
         ThemeManager.applyNightMode(AppSettings(this).themeMode)
@@ -38,15 +44,23 @@ class RecapApp : Application() {
         // Re-arm reminder alarms when a force-stop has cleared them (a reboot
         // is BootReceiver's). Not unconditionally: this runs on every cold
         // start, most of them from background broadcasts, and the full re-arm
-        // reads every meeting file to find a handful of reminders.
-        Thread { com.meetily.mobile.reminders.Reminders.rescheduleAllIfCleared(this) }.start()
+        // reads every meeting file to find a handful of reminders. Caught
+        // here as well as inside: thrown on this thread it would end the
+        // process at every start.
+        Thread {
+            runCatching { com.meetily.mobile.reminders.Reminders.rescheduleAllIfCleared(this) }
+        }.start()
         com.meetily.mobile.llm.LocalLlm.init(this)
+        // The endpoint checks' context: LlmClient reads Settings through it.
+        com.meetily.mobile.security.EndpointTrust.init(this)
         // A library export holds the folder it writes to while it runs; one
         // the process did not live to finish gives it back here. On this
         // thread, not the one below: a run started from Settings meanwhile
         // records its own folder, which a late release would take from it.
         runCatching { LibraryExportRunner.releaseLeftover(this) }
         Thread {
+            // Crash reports are kept 30 days at most, with the files beside them.
+            runCatching { com.meetily.mobile.diag.CrashLog.expireOld(this) }
             dropRemovedLiteRtModels()
             reselectWithdrawnLlmModel()
             runCatching { com.meetily.mobile.whisper.DiarizationModels.retireLegacySelection(this) }
@@ -64,6 +78,15 @@ class RecapApp : Application() {
             // A long meeting shared as a file is needed only while the share
             // target reads it; one left from an earlier run goes now.
             runCatching { com.meetily.mobile.export.MeetingShareFile.sweep(this) }
+            // What a backup restore had written aside when its process died:
+            // up to most of the backup, in a directory no screen lists.
+            runCatching { com.meetily.mobile.data.BackupManager.sweepStaleRestore(this) }
+            // A photo or file being copied into a meeting when the process
+            // died: the part written, aside from the folders backups read.
+            runCatching { com.meetily.mobile.data.CopyAside.sweepStale(filesDir) }
+            // Last, once swaps and remuxes are settled: removals of audio
+            // left half done, then files nothing refers to any more.
+            runCatching { OrphanSweep.run(this) }
         }.start()
     }
 

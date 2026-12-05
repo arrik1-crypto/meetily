@@ -3,6 +3,7 @@ package com.meetily.mobile
 import com.meetily.mobile.whisper.VoiceProfile
 import com.meetily.mobile.whisper.VoiceProfileStore
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -91,6 +92,79 @@ class VoiceProfilesTest {
     fun matchWithoutModelKeepsOldBehaviour() {
         val profiles = listOf(VoiceProfile("Priya", unit(0), 1, model = "resnet34-en"))
         assertEquals("Priya", VoiceProfileStore.match(profiles, unit(0)))
+    }
+
+    // --- A backup's profiles folded into the phone's ---------------------------
+
+    private fun backupList(vararg entries: String): org.json.JSONArray =
+        org.json.JSONArray("[" + entries.joinToString(",") + "]")
+
+    @Test
+    fun restoredProfilesAreAddedOnlyUnderNamesThePhoneLacks() {
+        val device = listOf(profile("Priya", 0), profile("Sam", 1))
+        val merge = VoiceProfileStore.mergedWithBackup(
+            device,
+            backupList(
+                // The phone's own wins on a name, whatever its case.
+                "{\"name\":\" priya \",\"emb\":[0,0,1],\"samples\":9,\"model\":\"other\"}",
+                "{\"name\":\"Ana\",\"emb\":[0,1,0],\"samples\":4,\"model\":\"resnet34-en\"}",
+                // Twice in the backup: once.
+                "{\"name\":\"ANA\",\"emb\":[1,0,0]}",
+                "{\"name\":\"Lee\",\"emb\":[1,0,0]}"
+            )
+        )
+        assertEquals(listOf("Ana", "Lee"), merge.added)
+        assertEquals(listOf("Priya", "Sam", "Ana", "Lee"), merge.profiles.map { it.name })
+        // The phone's profiles are the very ones it had.
+        assertTrue(merge.profiles[0] === device[0])
+        val ana = merge.profiles[2]
+        assertEquals(4, ana.samples)
+        assertEquals("resnet34-en", ana.model)
+        assertEquals(listOf(0f, 1f, 0f), ana.embedding.toList())
+        // Missing members read as the file's defaults.
+        assertEquals(1, merge.profiles[3].samples)
+        assertEquals("", merge.profiles[3].model)
+    }
+
+    @Test
+    fun restoredProfilesThatWouldNotLoadAreNotCountedAsAdded() {
+        // Settings could not show or delete any of these.
+        val merge = VoiceProfileStore.mergedWithBackup(
+            emptyList(),
+            backupList(
+                "{\"name\":\"NoVoice\"}",
+                "{\"name\":\"Empty\",\"emb\":[]}",
+                "{\"name\":\"   \",\"emb\":[1,0]}",
+                "{\"emb\":[1,0]}",
+                "{\"name\":\"NotNumbers\",\"emb\":[\"a\",{}]}",
+                "\"just a string\"",
+                "[1,2,3]",
+                "null",
+                "{\"name\":\"Good\",\"emb\":[1,0],\"samples\":-5}"
+            )
+        )
+        assertEquals(listOf("Good"), merge.added)
+        assertEquals(1, merge.profiles.size)
+        assertEquals(1, merge.profiles[0].samples)
+        // Nothing to add leaves nothing to write.
+        val none = VoiceProfileStore.mergedWithBackup(listOf(profile("Priya", 0)), backupList())
+        assertTrue(none.added.isEmpty())
+    }
+
+    @Test
+    fun bankedAudioIsNamedAfterItsProfile() {
+        // Only a file under an added profile's own name is moved in by a
+        // restore; the name does not depend on case or outer spaces, and
+        // is always a plain file name whatever the profile is called.
+        val name = VoiceProfileStore.audioNameFor("Ana")
+        assertEquals(name, VoiceProfileStore.audioNameFor("  ANA "))
+        assertTrue(name.startsWith("ana_") && name.endsWith(".pcm"))
+        assertFalse(name == VoiceProfileStore.audioNameFor("Lee"))
+        val odd = VoiceProfileStore.audioNameFor("../../meetings/x")
+        assertTrue(com.meetily.mobile.data.SafeFiles.isPlainName(odd))
+        assertFalse(odd.contains(".."))
+        // 60 s of 16 kHz PCM16: no banked file is longer.
+        assertEquals(1_920_000L, VoiceProfileStore.MAX_AUDIO_BYTES)
     }
 
     @Test

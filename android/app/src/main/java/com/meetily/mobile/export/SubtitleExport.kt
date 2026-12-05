@@ -216,8 +216,10 @@ object SubtitleExport {
         if (text.isEmpty()) return ""
         val speaker = cue.speaker?.let(::clean).orEmpty()
         // A row reading "-->" can be taken for a timing line by a loose parser.
+        // The whole run of dashes goes at once: taking "-->" out of "--->"
+        // left "-->" behind.
         val body = if (speaker.isEmpty()) text else "$speaker: $text"
-        return body.replace("-->", "->")
+        return body.replace(ARROW, "->")
     }
 
     private fun vttEscape(text: String): String =
@@ -533,4 +535,7 @@ object SubtitleExport {
 
     private const val CRLF = "\r\n"
     private val WHITESPACE = Regex("\\s+")
+
+    /** Two or more dashes and ">": the timing arrow, however long its shaft. */
+    private val ARROW = Regex("-{2,}>")
 }

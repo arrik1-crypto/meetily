@@ -167,7 +167,7 @@ HSPLcom/meetily/mobile/data/JobQueue;->nextPending(Landroid/content/Context;ZLko
 HSPLcom/meetily/mobile/data/JobQueue;->prefs(Landroid/content/Context;)Landroid/content/SharedPreferences;
 HSPLcom/meetily/mobile/data/JobQueue;->runnable(Ljava/util/List;)Ljava/util/List;
 HSPLcom/meetily/mobile/data/JobQueue;->targetExists(Landroid/content/Context;Lcom/meetily/mobile/data/JobQueue$Job;)Z
-HSPLcom/meetily/mobile/data/JobQueue$Job;-><init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JZLjava/lang/String;Ljava/lang/String;ZZZZLjava/lang/String;JZIILjava/lang/String;)V
+HSPLcom/meetily/mobile/data/JobQueue$Job;-><init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JZLjava/lang/String;Ljava/lang/String;ZZZZLjava/lang/String;JZIILjava/lang/String;Ljava/lang/String;)V
 HSPLcom/meetily/mobile/data/JobQueue$Job;->getAuto()Z
 HSPLcom/meetily/mobile/data/JobQueue$Job;->getChargingOnly()Z
 HSPLcom/meetily/mobile/data/JobQueue$Job;->getFirstTranscript()Z
@@ -294,7 +294,7 @@ HSPLcom/meetily/mobile/reminders/Reminders;->cancelRefresh(Landroid/content/Cont
 HSPLcom/meetily/mobile/reminders/Reminders;->nudgeIntent(Landroid/content/Context;IJJ)Landroid/app/PendingIntent;
 HSPLcom/meetily/mobile/reminders/Reminders;->refreshIntent(Landroid/content/Context;)Landroid/app/PendingIntent;
 HSPLcom/meetily/mobile/reminders/Reminders;->rescheduleAllIfCleared(Landroid/content/Context;)V
-HSPLcom/meetily/mobile/reminders/Reminders;->scheduleAt(Landroid/content/Context;JLandroid/app/PendingIntent;)V
+HSPLcom/meetily/mobile/reminders/Reminders;->scheduleAt(Landroid/content/Context;JLkotlin/jvm/functions/Function0;)Z
 HSPLcom/meetily/mobile/reminders/Reminders;->scheduleNextCalendarNudge(Landroid/content/Context;)V
 HSPLcom/meetily/mobile/reminders/Reminders;->scheduleRefresh(Landroid/content/Context;)V
 HSPLcom/meetily/mobile/reminders/Reminders;->sentinelIntent(Landroid/content/Context;)Landroid/content/Intent;

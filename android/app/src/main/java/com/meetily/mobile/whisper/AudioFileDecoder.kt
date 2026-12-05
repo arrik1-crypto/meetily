@@ -90,7 +90,7 @@ object AudioFileDecoder {
 
         init {
             try {
-                extractor.setDataSource(context, uri, null)
+                MediaOpen.into(extractor, context, uri)
                 var trackIndex = -1
                 var found: MediaFormat? = null
                 for (i in 0 until extractor.trackCount) {
@@ -290,7 +290,7 @@ object AudioFileDecoder {
     fun audioMime(context: Context, uri: Uri): String? {
         val extractor = MediaExtractor()
         return try {
-            extractor.setDataSource(context, uri, null)
+            MediaOpen.into(extractor, context, uri)
             (0 until extractor.trackCount)
                 .map { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty() }
                 .firstOrNull { it.startsWith("audio/") }

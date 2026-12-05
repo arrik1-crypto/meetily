@@ -23,6 +23,7 @@ import com.k2fsa.sherpa.onnx.ForcedAlignmentResult
 import com.meetily.mobile.data.AudioStore
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.WordAlign
+import com.meetily.mobile.security.NotificationUnlock
 import com.meetily.mobile.whisper.AlignerModels
 import com.meetily.mobile.whisper.AudioFileDecoder
 import java.util.concurrent.CopyOnWriteArraySet
@@ -122,6 +123,13 @@ class AlignService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
+        // A Stop tapped in the notification of a locked phone is left alone
+        // (NotificationUnlock): as any start that changes nothing, it keeps
+        // the service only for a run under way.
+        if (NotificationUnlock.refuses(this, intent)) {
+            if (!isRunning) stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_CANCEL -> {
                 if (isRunning) cancelRequested = true else stopSelfResult(startId)
@@ -609,7 +617,7 @@ class AlignService : Service() {
     private fun buildNotification(meetingId: String?): Notification {
         val cancelIntent = PendingIntent.getService(
             this, REQUEST_CANCEL,
-            Intent(this, AlignService::class.java).setAction(ACTION_CANCEL),
+            NotificationUnlock.intent(this, AlignService::class.java, ACTION_CANCEL),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         // No meeting title or transcript text: the notification can show on the lock screen.
@@ -625,7 +633,8 @@ class AlignService : Service() {
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(openMeeting(meetingId, REQUEST_OPEN))
-            .addAction(0, getString(R.string.align_stop), cancelIntent)
+            // Needs the phone unlocked (NotificationUnlock).
+            .addAction(NotificationUnlock.button(0, getString(R.string.align_stop), cancelIntent))
         if (total > 0) builder.setProgress(total, done.coerceIn(0, total), false)
         else builder.setProgress(0, 0, true)
         return builder.build()

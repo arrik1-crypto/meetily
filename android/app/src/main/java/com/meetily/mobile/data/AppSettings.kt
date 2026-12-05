@@ -2,6 +2,8 @@ package com.meetily.mobile.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.meetily.mobile.security.EndpointApproval
+import com.meetily.mobile.security.EndpointOrigin
 
 class AppSettings(context: Context) {
 
@@ -21,7 +23,7 @@ class AppSettings(context: Context) {
             // than quietly inheriting the answer.
             val edit = prefs.edit().putString("llm_engine", value)
             if (value != prefs.getString("llm_engine", "endpoint")) {
-                edit.putBoolean("auto_summary_endpoint_ok", false)
+                edit.putBoolean(KEY_AUTO_SEND_OK, false).putString(KEY_AUTO_SEND_ORIGIN, "")
             }
             edit.apply()
         }
@@ -66,6 +68,112 @@ class AppSettings(context: Context) {
         get() = prefs.getString("llm_api_key", "") ?: ""
         set(value) = prefs.edit().putString("llm_api_key", value).apply()
 
+    /** Origin (EndpointOrigin.key) of the saved address; "" when it has none. */
+    val llmOriginKey: String
+        get() = EndpointOrigin.parse(llmBaseUrl)?.key ?: ""
+
+    /**
+     * The origin [llmApiKey] was entered or approved for; "" for none. The
+     * key goes only there (EndpointApproval.sendKey). Written with the key
+     * by [saveEndpoint].
+     */
+    val llmApiKeyOrigin: String
+        get() = prefs.getString(KEY_API_KEY_ORIGIN, "") ?: ""
+
+    /**
+     * The endpoint as Save stores it: address, key, the key's origin and
+     * [trust] (the plain http confirmation or the approved certificate),
+     * and when [autoSend] is not null the automatic-send answer for
+     * [autoSendFor], in ONE edit, so no request reads them half changed. A
+     * write through the [llmBaseUrl] or [llmApiKey] setter alone leaves the
+     * bindings on the old origin, which refuses or withholds rather than
+     * sends.
+     */
+    fun saveEndpoint(
+        url: String,
+        key: String,
+        keyOrigin: String,
+        autoSend: Boolean?,
+        autoSendFor: String,
+        trust: EndpointApproval.Record
+    ) {
+        val edit = prefs.edit()
+            .putString("llm_base_url", url)
+            .putString("llm_api_key", key)
+            .putString(KEY_API_KEY_ORIGIN, keyOrigin)
+            .putString(KEY_TRUST_ORIGIN, trust.origin)
+            .putString(KEY_TRUST_ACK, trust.httpAck)
+            .putString(KEY_TRUST_NETWORKS, trust.networks.joinToString(","))
+            .putString(KEY_TRUST_REFUSED, trust.refused)
+            .putString(KEY_TRUST_CERT, trust.certificate)
+        if (autoSend != null) {
+            edit.putBoolean(KEY_AUTO_SEND_OK, autoSend).putString(KEY_AUTO_SEND_ORIGIN, autoSendFor)
+        }
+        edit.apply()
+    }
+
+    /**
+     * The plain http confirmation stored for the address in use: which
+     * notice was accepted for which origin, and on which networks
+     * (NetworkIdentity fingerprints, never addresses). Nothing here after
+     * an upgrade, so a plain http address is unconfirmed until Save. For an
+     * https address, the server certificate the user approved, if any
+     * (EndpointCertificate).
+     */
+    fun endpointTrust(): EndpointApproval.Record = EndpointApproval.Record(
+        origin = prefs.getString(KEY_TRUST_ORIGIN, "") ?: "",
+        httpAck = prefs.getString(KEY_TRUST_ACK, "") ?: "",
+        networks = (prefs.getString(KEY_TRUST_NETWORKS, "") ?: "")
+            .split(',').filter { it.isNotEmpty() },
+        refused = prefs.getString(KEY_TRUST_REFUSED, "") ?: "",
+        certificate = prefs.getString(KEY_TRUST_CERT, "") ?: ""
+    )
+
+    /**
+     * Forgets the approved server certificate at once, without Save: it can
+     * only make Recap refuse more. Requests to that address are then
+     * refused until a Save approves one again, unless Android trusts the
+     * server's certificate by itself.
+     */
+    fun forgetEndpointCertificate() {
+        prefs.edit().putString(KEY_TRUST_CERT, "").apply()
+    }
+
+    /**
+     * A request to [originKey] was refused on [network], not one confirmed
+     * for it: the next Save made on that network asks about it.
+     */
+    fun noteRefusedNetwork(originKey: String, network: String) {
+        val noted = EndpointApproval.noteRefused(endpointTrust(), originKey, network) ?: return
+        prefs.edit().putString(KEY_TRUST_REFUSED, noted.refused).apply()
+    }
+
+    /**
+     * One-shot upgrade step: binds the stored key, and an automatic-send
+     * consent given for an https address, to the address saved now
+     * (EndpointApproval.upgradeBindings). A consent for plain http is
+     * withdrawn until Save asks about that address. Runs from
+     * RecapApp.onCreate after [migrateEndpointExample]. Any failure leaves
+     * everything unbound, which withholds the key and sends nothing
+     * unattended: the safe state.
+     */
+    fun migrateEndpointBinding() {
+        try {
+            if (prefs.getBoolean(KEY_BINDING_MIGRATED, false)) return
+            val upgrade = EndpointApproval.upgradeBindings(
+                llmBaseUrl, llmApiKey, prefs.getBoolean(KEY_AUTO_SEND_OK, false)
+            )
+            val edit = prefs.edit().putBoolean(KEY_BINDING_MIGRATED, true)
+            upgrade.keyOrigin?.let { edit.putString(KEY_API_KEY_ORIGIN, it) }
+            upgrade.consentOrigin?.let { edit.putString(KEY_AUTO_SEND_ORIGIN, it) }
+            if (upgrade.withdrawConsent) {
+                edit.putBoolean(KEY_AUTO_SEND_OK, false).putString(KEY_AUTO_SEND_ORIGIN, "")
+            }
+            edit.commit()
+        } catch (_: Exception) {
+        }
+    }
+
     var llmModel: String
         get() = prefs.getString("llm_model", "llama3.1") ?: ""
         set(value) = prefs.edit().putString("llm_model", value).apply()
@@ -104,26 +212,41 @@ class AppSettings(context: Context) {
      * Per-series template memory (normalized title → template key), so a
      * standup series defaults to the standup template while a sales series
      * defaults to the sales report — independent of the global last-used.
+     * Stored against a digest of the title, never its words
+     * ([SeriesTemplates]).
      */
     fun seriesTemplate(seriesKey: String): String? {
         if (seriesKey.isBlank()) return null
-        return try {
-            org.json.JSONObject(prefs.getString("series_templates", "{}") ?: "{}")
-                .optString(seriesKey).takeIf { it.isNotBlank() }
-        } catch (_: Exception) {
-            null
-        }
+        return SeriesTemplates.lookup(prefs.getString(SeriesTemplates.KEY, null), seriesKey)
     }
 
     fun setSeriesTemplate(seriesKey: String, templateKey: String) {
         if (seriesKey.isBlank()) return
         try {
-            val map = org.json.JSONObject(
-                prefs.getString("series_templates", "{}") ?: "{}"
+            val map = SeriesTemplates.with(
+                prefs.getString(SeriesTemplates.KEY, null), seriesKey, templateKey
             )
-            map.put(seriesKey, templateKey)
-            prefs.edit().putString("series_templates", map.toString()).apply()
+            prefs.edit().putString(SeriesTemplates.KEY, map).apply()
         } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * One-shot upgrade step: rewrites series keys stored as title words into
+     * digests ([SeriesTemplates.migrate]). Runs from RecapApp.onCreate,
+     * before anything reads the map; one preference read on every later
+     * start. Nothing here may stop the app from starting.
+     */
+    fun migrateSeriesTemplates() {
+        try {
+            if (prefs.getBoolean(SeriesTemplates.KEY_MIGRATED, false)) return
+            val edit = prefs.edit().putBoolean(SeriesTemplates.KEY_MIGRATED, true)
+            prefs.getString(SeriesTemplates.KEY, null)?.let {
+                edit.putString(SeriesTemplates.KEY, SeriesTemplates.migrate(it))
+            }
+            edit.apply()
+        } catch (_: Throwable) {
+            // Tried again at the next start; the map is read as before.
         }
     }
 
@@ -255,13 +378,40 @@ class AppSettings(context: Context) {
         set(value) = prefs.edit().putString("auto_summary_template", value).apply()
 
     /**
-     * Explicit consent to run automatic summaries against a remote endpoint.
-     * Reset whenever the engine changes, so switching from local to endpoint
-     * re-asks instead of quietly inheriting the answer.
+     * Explicit consent to run automatic summaries and titles against the
+     * endpoint, valid only for the address it was given for: a consent
+     * given for one server never sends to another. Reset whenever the
+     * engine changes, so switching from local to endpoint re-asks instead
+     * of quietly inheriting the answer. Given with [grantAutoSend].
      */
-    var autoSummaryEndpointOk: Boolean
-        get() = prefs.getBoolean("auto_summary_endpoint_ok", false)
-        set(value) = prefs.edit().putBoolean("auto_summary_endpoint_ok", value).apply()
+    val autoSummaryEndpointOk: Boolean
+        get() = autoSendConsentFor(llmOriginKey)
+
+    /** Whether "send automatically" was accepted for exactly [originKey]. */
+    fun autoSendConsentFor(originKey: String): Boolean =
+        EndpointApproval.consentValid(autoSendGranted, autoSendOrigin, originKey)
+
+    /** The stored answer: accepted (true) or not, and for which origin. */
+    val autoSendGranted: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_SEND_OK, false)
+
+    val autoSendOrigin: String
+        get() = prefs.getString(KEY_AUTO_SEND_ORIGIN, "") ?: ""
+
+    /** "Send automatically" accepted for [originKey], in one edit. */
+    fun grantAutoSend(originKey: String) {
+        prefs.edit().putBoolean(KEY_AUTO_SEND_OK, true)
+            .putString(KEY_AUTO_SEND_ORIGIN, originKey).apply()
+    }
+
+    /**
+     * Declined for [originKey]: any consent is withdrawn, and Save does not
+     * ask about titles for this origin again (EndpointApproval.autoSendQuestion).
+     */
+    fun declineAutoSend(originKey: String) {
+        prefs.edit().putBoolean(KEY_AUTO_SEND_OK, false)
+            .putString(KEY_AUTO_SEND_ORIGIN, originKey).apply()
+    }
 
     /**
      * True when an automatic summary may run unprompted right now: the
@@ -438,4 +588,15 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("recording_consent", false)
         set(value) = prefs.edit().putBoolean("recording_consent", value).apply()
 
+    private companion object {
+        const val KEY_API_KEY_ORIGIN = "llm_api_key_origin"
+        const val KEY_AUTO_SEND_OK = "auto_summary_endpoint_ok"
+        const val KEY_AUTO_SEND_ORIGIN = "auto_summary_endpoint_origin"
+        const val KEY_BINDING_MIGRATED = "llm_origin_binding_migrated"
+        const val KEY_TRUST_ORIGIN = "llm_trust_origin"
+        const val KEY_TRUST_ACK = "llm_trust_http_ack"
+        const val KEY_TRUST_NETWORKS = "llm_trust_networks"
+        const val KEY_TRUST_REFUSED = "llm_trust_refused"
+        const val KEY_TRUST_CERT = "llm_trust_cert"
+    }
 }

@@ -30,6 +30,7 @@ import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.PhotoStore
 import com.meetily.mobile.data.TranscriptSegment
 import com.meetily.mobile.data.AudioStore
+import com.meetily.mobile.security.NotificationUnlock
 import com.meetily.mobile.whisper.CaptureTuning
 import com.meetily.mobile.whisper.DiarizationModels
 import com.meetily.mobile.whisper.MeetingAudioWriter
@@ -100,6 +101,14 @@ class RecordingService : Service() {
     var paused = false
         private set
     private var whisperMode = false
+
+    /**
+     * The speech-service recognizer this session uses, decided once as the
+     * session starts, like the engine. It was read from the settings at
+     * every restart between utterances, so a Settings save in the middle of
+     * a meeting changed where the rest of it was transcribed.
+     */
+    private var sessionRecognizer = RecognizerChoice.Kind.DEFAULT
 
     /**
      * The on-device session transcribes as it records. False in whisper mode
@@ -219,14 +228,17 @@ class RecordingService : Service() {
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Pause and Finish tapped in the notification of a locked phone are
+        // left alone (NotificationUnlock); the session carries on as it was.
+        val heldForUnlock = NotificationUnlock.refuses(this, intent)
         when (intent?.action) {
             ACTION_START -> startSessionIfNeeded(
                 intent.getBooleanExtra(EXTRA_DEVICE_AUDIO, false),
                 intent.getStringExtra(EXTRA_INITIAL_TITLE).orEmpty()
             )
-            ACTION_TOGGLE_PAUSE -> togglePause()
+            ACTION_TOGGLE_PAUSE -> if (!heldForUnlock) togglePause()
             ACTION_HIGHLIGHT -> markFromNotification()
-            ACTION_FINISH -> finishAndSave(null)
+            ACTION_FINISH -> if (!heldForUnlock) finishAndSave(null)
             // Swiped away: not posted as a Live Update again this session
             // (LiveUpdates). Nothing is reposted now; the next change of
             // state posts the ordinary notification.
@@ -366,6 +378,13 @@ class RecordingService : Service() {
         SystemSoundsGuard.restoreLeftover(this, duringRecording = true)
 
         whisperMode = settings.transcriptionEngine == "whisper"
+        // Only the speech service has a recognizer to choose.
+        if (!whisperMode) {
+            sessionRecognizer = RecognizerChoice.decide(
+                settings.preferOfflineRecognition,
+                RecognizerChoice.onDeviceOnPhone(this)
+            )
+        }
         liveWhisper = whisperMode && !plannedAudioOnly(this, settings)
         // Device audio rides the Whisper pipeline; without it, fall back to
         // the normal microphone path (the activity gates this upstream too).
@@ -920,12 +939,32 @@ class RecordingService : Service() {
         } catch (_: Exception) {
         }
         store.clearActive()
-        store.delete(meetingId)
+        // Read as it is deleted, so a photo or a file attached from the
+        // meeting's page up to this moment is in it: those never reach this
+        // session's own list, and nothing else would ever name them again.
+        val stored = store.deleteReturning(meetingId, com.meetily.mobile.data.MeetingAssets.FIELDS)
+        try {
+            if (stored != null) {
+                com.meetily.mobile.data.MeetingAssets.deleteAll(this, stored)
+            } else {
+                com.meetily.mobile.data.MeetingAssets.deleteById(this, meetingId)
+            }
+        } catch (_: Throwable) {
+            // Nothing here may keep the service from stopping; what is left
+            // has no meeting, and OrphanSweep takes it.
+        }
+        // As before: these can be newer than the last snapshot.
         for (name in photos) {
             PhotoStore.delete(this, name)
         }
         AudioStore.delete(this, audioFileName)
         audioFileName = null
+        // Work queued for it from the meeting's page would wait for a
+        // meeting that is gone.
+        try {
+            com.meetily.mobile.data.JobQueue.dequeueMeeting(this, meetingId)
+        } catch (_: Throwable) {
+        }
         active = false
         isRunning = false
         activeSpeaker = null
@@ -935,17 +974,15 @@ class RecordingService : Service() {
 
     // --- Recognizer path (ported from RecordingActivity) ------------------
 
-    private fun createRecognizer(): SpeechRecognizer {
-        val preferOffline = settings.preferOfflineRecognition
-        return if (preferOffline &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
+    /** The recognizer chosen for this session ([sessionRecognizer]), at every restart. */
+    private fun createRecognizer(): SpeechRecognizer =
+        if (sessionRecognizer == RecognizerChoice.Kind.ON_DEVICE &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         ) {
             SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
         } else {
             SpeechRecognizer.createSpeechRecognizer(this)
         }
-    }
 
     private fun recognizerIntent(): Intent =
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -953,6 +990,13 @@ class RecordingService : Service() {
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            // "Prefer on-device transcription" on a phone with no offline
+            // recognizer of its own: the default one is at least asked to
+            // work offline. It may ignore that, so nothing on screen calls
+            // this path on-device (RecognizerChoice).
+            if (RecognizerChoice.asksOffline(sessionRecognizer)) {
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            }
         }
 
     /**
@@ -1115,7 +1159,11 @@ class RecordingService : Service() {
                 else -> {
                     setStatus(
                         Status.ERROR,
-                        getString(R.string.status_error, getString(R.string.platform_status_code, error))
+                        if (RecognizerChoice.missingOfflineModel(sessionRecognizer, error)) {
+                            getString(R.string.status_no_offline_model)
+                        } else {
+                            getString(R.string.status_error, getString(R.string.platform_status_code, error))
+                        }
                     )
                     scheduleRestart(1200)
                 }
@@ -1830,6 +1878,17 @@ class RecordingService : Service() {
         // Whatever the dead AudioRecord still hands back must not reach the
         // recording after this point.
         whisperRecorder?.pause()
+        // The capture can also end with the projection still granted (a read
+        // error, a source that stops delivering). Nothing reads from it any
+        // more, so it is given back now rather than held, with its status
+        // bar indicator, until Finish. The field is cleared first: the
+        // callback's identity check then ignores the onStop this causes.
+        val projection = mediaProjection
+        mediaProjection = null
+        try {
+            projection?.stop()
+        } catch (_: Exception) {
+        }
         setStatus(
             Status.PAUSED,
             getString(DeviceAudioLock.endedStatusRes(Build.VERSION.SDK_INT))
@@ -1982,7 +2041,7 @@ class RecordingService : Service() {
     private val pauseIntent: PendingIntent by lazy {
         PendingIntent.getService(
             this, 1,
-            Intent(this, RecordingService::class.java).setAction(ACTION_TOGGLE_PAUSE),
+            NotificationUnlock.intent(this, RecordingService::class.java, ACTION_TOGGLE_PAUSE),
             pendingFlags()
         )
     }
@@ -1990,7 +2049,7 @@ class RecordingService : Service() {
     private val stopIntent: PendingIntent by lazy {
         PendingIntent.getService(
             this, 2,
-            Intent(this, RecordingService::class.java).setAction(ACTION_FINISH),
+            NotificationUnlock.intent(this, RecordingService::class.java, ACTION_FINISH),
             pendingFlags()
         )
     }
@@ -2077,11 +2136,15 @@ class RecordingService : Service() {
             // No Resume once Android has ended device audio, or the
             // microphone capture stopped: nothing could be resumed. Finish
             // is all that is left. Nor once Finish is saving the meeting,
-            // when togglePause ignores it.
+            // when togglePause ignores it. Like Finish, it needs the phone
+            // unlocked (NotificationUnlock): either would cost the owner the
+            // rest of the recording in a stranger's hands.
             builder.addAction(
-                if (paused) R.drawable.ic_play else R.drawable.ic_pause,
-                getString(if (paused) R.string.resume else R.string.pause),
-                pauseIntent
+                NotificationUnlock.button(
+                    if (paused) R.drawable.ic_play else R.drawable.ic_pause,
+                    getString(if (paused) R.string.resume else R.string.pause),
+                    pauseIntent
+                )
             )
         }
         // Between Pause and Finish, keeping the three-action limit. Gone
@@ -2093,7 +2156,11 @@ class RecordingService : Service() {
         }
         // Not while saving either, when finishAndSave ignores it.
         if (!finishing) {
-            builder.addAction(R.drawable.ic_check, getString(R.string.finish_save), stopIntent)
+            builder.addAction(
+                NotificationUnlock.button(
+                    R.drawable.ic_check, getString(R.string.finish_save), stopIntent
+                )
+            )
         }
 
         if (finishing) {
@@ -2191,7 +2258,7 @@ class RecordingService : Service() {
             .setOngoing(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             // A lock screen showing notification content shows the
-            // full version, Mark included, and its tap needs no
+            // full version, Mark included, and Mark's tap needs no
             // unlock. One hiding it draws this version, collapsed,
             // and SystemUI never draws a collapsed view's actions,
             // so Mark is a button in the content view instead.
@@ -2245,9 +2312,11 @@ class RecordingService : Service() {
     /**
      * The redacted version's content: a line naming nothing about the meeting
      * and Mark alone, the one action harmless in a stranger's hands. Pause
-     * and Finish stay behind the redaction. The line carries the mark's
-     * confirmation too, which is only the recording's clock, so a tap made
-     * on a locked phone is answered there as well.
+     * and Finish stay behind the redaction, and on a lock screen that shows
+     * the full version they ask for the unlock first (NotificationUnlock).
+     * The line carries the mark's confirmation too, which is only the
+     * recording's clock, so a tap made on a locked phone is answered there
+     * as well.
      */
     private fun publicContentView(
         line: DeviceAudioLock.NotificationLine,

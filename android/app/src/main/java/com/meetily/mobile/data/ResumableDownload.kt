@@ -138,13 +138,16 @@ object ResumeLogic {
 
     /**
      * [contentLength] is the response's own Content-Length (the tail's
-     * length on a 206), <= 0 when absent.
+     * length on a 206), <= 0 when absent. [storedTotal] is the full length
+     * the part's sidecar recorded when it was started, <= 0 when there is
+     * none to compare with.
      */
     fun decide(
         status: Int,
         requestedOffset: Long,
         contentRange: String?,
-        contentLength: Long
+        contentLength: Long,
+        storedTotal: Long = -1L
     ): RangeDecision {
         if (status == 206) {
             if (requestedOffset <= 0L) return RangeDecision.Retry
@@ -155,6 +158,13 @@ object ResumeLogic {
                 contentLength > 0L -> requestedOffset + contentLength
                 else -> -1L
             }
+            // The tail has to be the rest of the file the part was started
+            // from. If-Range asks for exactly that, but a server that
+            // ignores it after the file changed answers 206 all the same,
+            // and its tail would be joined to another file's beginning. A
+            // total other than the recorded one, or none at all, is not
+            // that file: start over.
+            if (storedTotal > 0L && total != storedTotal) return RangeDecision.Retry
             // Asked for an open-ended tail; a closed sub-range would leave a hole.
             if (total > 0L && cr.end != total - 1) return RangeDecision.Retry
             if (contentLength > 0L && contentLength != cr.end - cr.start + 1) {
@@ -173,6 +183,24 @@ object ResumeLogic {
      */
     fun isPermanentFailure(status: Int): Boolean =
         status in 400..499 && status != 408 && status != 429
+
+    /** The least room a download is given above its catalogue size. */
+    const val SIZE_MARGIN_BYTES: Long = 16L * 1024 * 1024
+
+    /**
+     * The most bytes a download may come to when its catalogue entry states
+     * [sizeMb] MB: that plus 10% or [SIZE_MARGIN_BYTES], whichever is
+     * larger, since the catalogues round and upstream re-exports shift a
+     * little. -1, no ceiling, when the entry states no size.
+     */
+    fun maxBytes(sizeMb: Int): Long {
+        if (sizeMb <= 0) return -1L
+        val stated = sizeMb * 1024L * 1024L
+        return stated + maxOf(stated / 10, SIZE_MARGIN_BYTES)
+    }
+
+    /** True when [bytes] is past the ceiling [maxBytes]; never when there is none (<= 0). */
+    fun exceeds(bytes: Long, maxBytes: Long): Boolean = maxBytes > 0L && bytes > maxBytes
 
     /**
      * True for an absolute https URL. Model files are only ever fetched over
@@ -342,8 +370,16 @@ object HttpRangeTransport : RangeTransport {
  * the interruptions worth resuming — and discarded on an integrity failure
  * or a permanent HTTP error. The file is renamed into place only after
  * [ModelIntegrity.verify] passes.
+ *
+ * The server is not trusted with how much is written: a download that is
+ * declared, or grows, past the caller's ceiling (its catalogue size and a
+ * margin, [ResumeLogic.maxBytes]) is stopped and its part discarded.
  */
 object ResumableDownload {
+
+    /** The download was, or grew, larger than its catalogue entry allows; nothing of it is kept. */
+    class TooLargeException(label: String) :
+        IOException("Download of $label is larger than expected and was discarded")
 
     const val PART_SUFFIX = ".part"
     const val META_SUFFIX = ".part.meta"
@@ -396,6 +432,9 @@ object ResumableDownload {
      * Blocking; call from a worker thread. [onBytes] gets (bytes of the
      * whole file on disk so far, full length or <= 0 when unknown) — so a
      * resumed download reports from where it left off, not from zero.
+     * [maxBytes] is the most the whole file may come to
+     * ([ResumeLogic.maxBytes]); <= 0 for no ceiling. Past it the download
+     * ends with [TooLargeException].
      */
     fun download(
         url: String,
@@ -404,7 +443,8 @@ object ResumableDownload {
         expectedSha256: String?,
         cancelled: () -> Boolean,
         onBytes: (Long, Long) -> Unit,
-        transport: RangeTransport = HttpRangeTransport
+        transport: RangeTransport = HttpRangeTransport,
+        maxBytes: Long = -1L
     ) {
         // Before anything touches the disk or the network; see isHttps.
         if (!ResumeLogic.isHttps(url)) throw IOException("$label must be downloaded over https")
@@ -412,13 +452,17 @@ object ResumableDownload {
         if (!active.add(key)) throw IOException("$label is already downloading")
         try {
             target.parentFile?.mkdirs()
-            if (attempt(url, target, label, expectedSha256, cancelled, onBytes, transport, true)) {
+            if (attempt(url, target, label, expectedSha256, cancelled, onBytes, transport, maxBytes, true)) {
                 return
             }
             // The resume attempt was unusable (416 / wrong range): one clean try.
-            if (!attempt(url, target, label, expectedSha256, cancelled, onBytes, transport, false)) {
+            if (!attempt(url, target, label, expectedSha256, cancelled, onBytes, transport, maxBytes, false)) {
                 throw IOException("Server refused the download of $label")
             }
+        } catch (e: TooLargeException) {
+            // Whatever was written is not a file worth resuming.
+            discardPartial(target)
+            throw e
         } finally {
             active.remove(key)
         }
@@ -433,12 +477,14 @@ object ResumableDownload {
         cancelled: () -> Boolean,
         onBytes: (Long, Long) -> Unit,
         transport: RangeTransport,
+        maxBytes: Long,
         allowResume: Boolean
     ): Boolean {
         val part = partFile(target)
         val meta = metaFile(target)
         val existing = if (allowResume && part.isFile) part.length() else 0L
-        val plan = ResumeLogic.plan(existing, if (allowResume) readMeta(meta) else null, url)
+        val stored = if (allowResume) readMeta(meta) else null
+        val plan = ResumeLogic.plan(existing, stored, url)
 
         val digest = ModelIntegrity.newDigest()
         if (plan.offset > 0L) {
@@ -455,7 +501,9 @@ object ResumableDownload {
                 response.status,
                 plan.offset,
                 response.header("Content-Range"),
-                response.contentLength
+                response.contentLength,
+                // A resume is only planned from a sidecar with a total.
+                if (plan.offset > 0L) stored?.total ?: -1L else -1L
             )
             val offset: Long
             val total: Long
@@ -482,6 +530,10 @@ object ResumableDownload {
                 }
             }
 
+            // A length the server itself declares past the ceiling: not a
+            // byte of it is fetched.
+            if (ResumeLogic.exceeds(total, maxBytes)) throw TooLargeException(label)
+
             // Pin the part to exactly what the digest covers, then record the
             // validators before the first new byte: from here on an
             // interruption leaves a resumable part.
@@ -504,6 +556,9 @@ object ResumableDownload {
                         if (cancelled()) throw InterruptedException("Download cancelled")
                         val n = input.read(buffer)
                         if (n < 0) break
+                        // A body with no declared length, or longer than the
+                        // one declared, stops here rather than filling the disk.
+                        if (ResumeLogic.exceeds(received + n, maxBytes)) throw TooLargeException(label)
                         output.write(buffer, 0, n)
                         digest.update(buffer, 0, n)
                         received += n

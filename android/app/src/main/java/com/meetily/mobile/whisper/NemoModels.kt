@@ -3,6 +3,7 @@ package com.meetily.mobile.whisper
 import android.content.Context
 import com.meetily.mobile.data.DeviceFit
 import com.meetily.mobile.data.ResumableDownload
+import com.meetily.mobile.data.ResumeLogic
 import com.meetily.mobile.security.ModelIntegrity
 import java.io.File
 
@@ -137,8 +138,10 @@ object NemoModels {
      * Nemotron 3.5's parts, read off the published repo rather than assumed
      * from its English sibling — the multilingual vocabulary makes the
      * decoder and joiner several times larger, and the encoder is bigger
-     * too. Sizes only drive the progress bar and the "MB" label; the .ok
-     * sidecars decide completeness (see fileComplete).
+     * too. Sizes drive the progress bar, the "MB" label and the ceiling a
+     * download is stopped at (ResumeLogic.maxBytes, which leaves 16 MB or
+     * 10% of room); the .ok sidecars decide completeness (see
+     * fileComplete).
      */
     private val NEMOTRON_35_INT8 = listOf(
         NemoFile("encoder.int8.onnx", 658),
@@ -334,7 +337,8 @@ object NemoModels {
                 progress.onFileDone(nominal)?.let(onProgress)
                 continue
             }
-            downloadOne(model.urlFor(file), target, file.sha256, cancelled) { read ->
+            val ceiling = ResumeLogic.maxBytes(file.sizeMb)
+            downloadOne(model.urlFor(file), target, file.sha256, ceiling, cancelled) { read ->
                 progress.onBytes(read, nominal)?.let(onProgress)
             }
             // Record the verified byte count so completeness never depends on
@@ -348,6 +352,7 @@ object NemoModels {
         url: String,
         target: File,
         expectedSha256: String?,
+        maxBytes: Long,
         cancelled: () -> Boolean,
         onBytes: (Long) -> Unit
     ) {
@@ -358,6 +363,7 @@ object NemoModels {
             target = target,
             label = target.name,
             expectedSha256 = expectedSha256,
+            maxBytes = maxBytes,
             cancelled = cancelled,
             onBytes = { received, _ -> onBytes(received) }
         )

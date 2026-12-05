@@ -1,15 +1,23 @@
 package com.meetily.mobile.summarize
 
+import com.meetily.mobile.R
+import com.meetily.mobile.data.PlainLine
 import com.meetily.mobile.llm.LocalLlm
 import com.meetily.mobile.llm.PromptShaping
+import com.meetily.mobile.security.EndpointApproval
+import com.meetily.mobile.security.EndpointCertificate
+import com.meetily.mobile.security.EndpointFailures
 import com.meetily.mobile.security.EndpointGuard
+import com.meetily.mobile.security.EndpointOrigin
+import com.meetily.mobile.security.EndpointTrust
 import com.meetily.mobile.security.EndpointUnreachableException
+import com.meetily.mobile.security.LlmEndpointException
 import com.meetily.mobile.security.LocalNetworkAccess
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.cert.X509Certificate
 
 /**
  * Minimal OpenAI-compatible chat-completions client. Works with the same
@@ -118,9 +126,21 @@ object LlmClient {
                         if (notes.isNotBlank()) "\n\nNotes:\n" + notes.take(3_000) else ""
                 )
             )
-        return chat(baseUrl, apiKey, model, messages, localOnly, allowMapReduce = false)
-            .trim().trim('"', '\'').take(80)
+        return titleFrom(chat(baseUrl, apiKey, model, messages, localOnly, allowMapReduce = false))
     }
+
+    /**
+     * A model's [reply] as the title to keep: one plain line (PlainLine)
+     * without the quotes it may come in, at most [TITLE_MAX_CHARS]. What a
+     * model writes follows what it read, a transcript anyone in the meeting
+     * could speak into; the title names the meeting everywhere, files
+     * included, so no line break and no character that is not seen stays in
+     * it. Pure; unit-tested.
+     */
+    internal fun titleFrom(reply: String): String =
+        PlainLine.of(PlainLine.clean(reply).trim('"', '\''), TITLE_MAX_CHARS)
+
+    private const val TITLE_MAX_CHARS = 80
 
     /**
      * Content-based speaker attribution: asks the LLM to label untagged
@@ -233,22 +253,34 @@ object LlmClient {
      * is closed after its last complete object, so the attributions that
      * did finish are kept rather than the whole window reading as none.
      */
-    private fun parseJsonArray(response: String): JSONArray? {
+    internal fun parseJsonArray(response: String): JSONArray? {
         val start = response.indexOf("[{").takeIf { it >= 0 } ?: response.indexOf('[')
         if (start < 0) return null
         val end = response.lastIndexOf(']')
         if (end > start) {
-            try {
-                return JSONArray(response.substring(start, end + 1))
-            } catch (_: Exception) {
-                // Fall through: the ']' may belong to text inside a cut-off array.
-            }
+            val whole = arrayOrNull(response.substring(start, end + 1))
+            if (whole != null) return whole
+            // Fall through: the ']' may belong to text inside a cut-off array.
         }
         val lastObject = response.lastIndexOf('}')
         if (lastObject <= start) return null
+        return arrayOrNull(response.substring(start, lastObject + 1) + "]")
+    }
+
+    /**
+     * [text] parsed as a JSON array, or null. The platform's parser takes a
+     * call per level of nesting with no limit, so a reply nested thousands
+     * deep, a few kilobytes, ended the thread with a StackOverflowError that
+     * no caller's catch stops: refused before parsing (JsonNesting), and the
+     * Error caught here as well.
+     */
+    private fun arrayOrNull(text: String): JSONArray? {
+        if (!JsonNesting.within(text)) return null
         return try {
-            JSONArray(response.substring(start, lastObject + 1) + "]")
+            JSONArray(text)
         } catch (_: Exception) {
+            null
+        } catch (_: StackOverflowError) {
             null
         }
     }
@@ -520,18 +552,55 @@ object LlmClient {
         val perBlock = perBlockChars(
             contextBlocks, instructions.length + question.length, 30_000, 4_000
         )
-        val systemPrompt = buildString {
-            append(instructions)
-            for ((label, content) in contextBlocks) {
-                append("\n=== MEETING: ").append(label).append(" ===\n")
-                append(blockText(content, perBlock)).append("\n")
-            }
-        }
+        val systemPrompt = instructions + records(contextBlocks) { blockText(it, perBlock) }
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
             .put(JSONObject().put("role", "user").put("content", question))
         return chat(baseUrl, apiKey, model, messages, localOnly)
     }
+
+    /**
+     * The records of a multi-meeting prompt (Ask your library, the brief,
+     * the digest): each of [blocks] under its "=== MEETING: label ===" line,
+     * its content cut by [cut].
+     *
+     * A label is put on one line, and label and content go through
+     * [recordText], so the only lines that read as a record's label are the
+     * ones written here: a title or a transcript line cannot open what the
+     * model would take for another meeting's record and have its words
+     * cited to that meeting. Pure; unit-tested.
+     */
+    internal fun records(
+        blocks: List<Pair<String, String>>,
+        cut: (String) -> String
+    ): String = buildString {
+        for ((label, content) in blocks) {
+            append("\n=== MEETING: ").append(recordText(PlainLine.clean(label))).append(" ===\n")
+            append(recordText(cut(content))).append('\n')
+        }
+    }
+
+    /**
+     * [text] as it goes inside a multi-meeting prompt. In a run of three or
+     * more "=" (or of the characters that pass for it, with or without
+     * characters that are not seen between them) every second one becomes a
+     * space, so nothing in it reads "===". The text never gets longer, so a
+     * record cut to its share of the window still fits it. Pure; unit-tested.
+     */
+    internal fun recordText(text: String): String = MARKER_RUN.replace(text) { run ->
+        val out = StringBuilder(run.value.length)
+        var count = 0
+        for (ch in run.value) {
+            if (ch !in MARKER_CHARS) continue
+            out.append(if (count % 2 == 0) ch else ' ')
+            count++
+        }
+        out
+    }
+
+    /** "=" and its look-alikes: fullwidth, small, box-drawing double line. */
+    private const val MARKER_CHARS = "=\uFF1D\uFE66\u2550"
+    private val MARKER_RUN = Regex("(?:[$MARKER_CHARS]\\p{Cf}*){3,}")
 
     /**
      * Granola-style note enhancement: expands the user's rough in-meeting
@@ -617,7 +686,8 @@ object LlmClient {
         contextBlocks: List<Pair<String, String>>
     ): String {
         val instructions =
-            "You prepare the user for the upcoming \"" + seriesName.take(120) +
+            "You prepare the user for the upcoming \"" +
+                recordText(PlainLine.of(seriesName, 120)) +
                 "\" meeting using records of its past occurrences below. " +
                 "Structure the brief as:\n" +
                 "LAST TIME — the key outcomes of the most recent occurrence.\n" +
@@ -625,13 +695,7 @@ object LlmClient {
                 "SUGGESTED AGENDA — 3-5 concrete items to raise today.\n" +
                 "Use only the records; be specific and concise.\n"
         val perBlock = perBlockChars(contextBlocks, instructions.length + 40, 28_000, 3_000)
-        val systemPrompt = buildString {
-            append(instructions)
-            for ((label, content) in contextBlocks) {
-                append("\n=== MEETING: ").append(label).append(" ===\n")
-                append(blockText(content, perBlock)).append('\n')
-            }
-        }
+        val systemPrompt = instructions + records(contextBlocks) { blockText(it, perBlock) }
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
             .put(
@@ -658,13 +722,7 @@ object LlmClient {
                 "WORTH REVISITING — unresolved questions or follow-ups to schedule.\n" +
                 "Use only the records; be specific and skip empty sections.\n"
         val perBlock = perBlockChars(contextBlocks, instructions.length + 40, 28_000, 3_000)
-        val systemPrompt = buildString {
-            append(instructions)
-            for ((label, content) in contextBlocks) {
-                append("\n=== MEETING: ").append(label).append(" ===\n")
-                append(blockText(content, perBlock)).append('\n')
-            }
-        }
+        val systemPrompt = instructions + records(contextBlocks) { blockText(it, perBlock) }
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
             .put(
@@ -743,30 +801,148 @@ object LlmClient {
         if (com.meetily.mobile.llm.LocalLlm.isSelected()) {
             return com.meetily.mobile.llm.LocalLlm.chat(messages, allowMapReduce, payload)
         }
+        return endpointChat(baseUrl, apiKey, model, messages, localOnly)
+    }
+
+    /**
+     * One request to the configured endpoint.
+     *
+     * Everything that can go wrong after [EndpointGuard.vet] leaves as an
+     * EndpointFailure, whose saved text is fixed wording with the host at
+     * most (see EndpointFailure); the screens that save or notify use only
+     * that. An error's own message, which can quote the API key, the
+     * address in full or the server's words, never reaches a meeting.
+     */
+    private fun endpointChat(
+        baseUrl: String,
+        apiKey: String,
+        model: String,
+        messages: JSONArray,
+        localOnly: Boolean
+    ): String {
         val vetted = EndpointGuard.vet(baseUrl, localOnly)
-        val endpoint = baseUrl.trimEnd('/') + "/chat/completions"
+        val host = vetted.host
+        // What the handlers below need is declared here, before the try.
+        // An https address on this phone or at a private IP literal can
+        // carry a server certificate approved in Settings
+        // (EndpointCertificate).
+        val approvable = vetted.scheme == "https" && EndpointCertificate.approvable(host)
+        var approved: X509Certificate? = null
+        var pinned = vetted.pinned
+        var constrained = pinned.isNotEmpty()
+        val progress = Progress()
+        // Made before the try, not in the handlers below: an
+        // OutOfMemoryError is caught with the heap nearly full, and a
+        // handler that allocates can throw a second one, which no caller's
+        // catch stops.
+        val tooLarge = EndpointTrust.text(R.string.endpoint_failed_too_large, host)
+            .let { LlmEndpointException(it, it) }
+        val unusable = EndpointTrust.text(R.string.endpoint_failed_other, host)
+            .let { LlmEndpointException(it, it) }
+        try {
+            val origin = EndpointOrigin.parse(baseUrl) ?: throw unusable
+            // Refusals leave here, before any socket.
+            val admission = EndpointTrust.admit(origin, vetted, apiKey)
+            // Null for any host but localhost or a private IP literal;
+            // refused when a stored approval cannot be read.
+            approved = EndpointTrust.approvedCertificate(origin)
+            if (approved != null && pinned.isEmpty()) {
+                // Local-only AI is off, so vet() pinned nothing. An approved
+                // certificate is used only with the address pin, and the
+                // addresses come from the host's text, with no lookup.
+                pinned = EndpointCertificate.addressesOf(host)
+                constrained = true
+            }
+            val bearer = if (admission.sendKey) apiKey else ""
+            if (!EndpointApproval.isValidKey(bearer)) throw keyFailure()
+            val endpoint = baseUrl.trimEnd('/') + "/chat/completions"
+            val body = JSONObject()
+                .put("model", model)
+                .put("messages", messages)
+                .put("temperature", 0.3)
+            return exchange(endpoint, body, bearer, constrained, pinned, approved, vetted, admission, progress)
+        } catch (e: Exception) {
+            val expired = progress.expired
+            val refused = if (expired || progress.verified) {
+                null
+            } else {
+                certificateFailure(e, host, approvable, approved != null)
+            }
+            throw refused ?: typedFailure(e, host, expired, DEADLINE_MIN)
+        } catch (_: OutOfMemoryError) {
+            // An Error passes every caller's catch, and the process with a
+            // recording in it would end with it. The connection, and with it
+            // every buffer of the reply, was only in exchange's frame, gone
+            // by now (see RequestDeadline.cancel). What this cannot stop:
+            // the platform reads the status line, the headers and each
+            // chunk-size line of a reply into one buffer with no limit of
+            // its own, before any of this code sees a character, and while
+            // that buffer grows another thread can be the one that runs out.
+            throw tooLarge
+        } catch (_: StackOverflowError) {
+            throw unusable
+        }
+    }
 
-        val body = JSONObject()
-            .put("model", model)
-            .put("messages", messages)
-            .put("temperature", 0.3)
+    /** What [exchange] leaves for [endpointChat]'s handlers. */
+    private class Progress {
+        /**
+         * The handshake, and for an approved certificate the check that it
+         * is the one presented, passed: from here a failure no longer means
+         * that nothing was sent.
+         */
+        @Volatile
+        var verified = false
 
+        /** The deadline ended the request. */
+        @Volatile
+        var expired = false
+    }
+
+    /**
+     * Sends [body] to [endpoint] on a connection of its own and reads the
+     * answer. The connection exists only in this frame and is disconnected
+     * here, whatever happens, so once a failure has left nothing still
+     * reaches the platform's buffers for it, the reply's included.
+     */
+    private fun exchange(
+        endpoint: String,
+        body: JSONObject,
+        bearer: String,
+        constrained: Boolean,
+        pinned: List<java.net.InetAddress>,
+        approved: X509Certificate?,
+        vetted: EndpointGuard.Vetted,
+        admission: EndpointTrust.Admission,
+        progress: Progress
+    ): String {
         // A constrained endpoint (http, or https with Local-only on) was
         // vetted as private, so it is connected to DIRECTLY. Through the
         // system or Wi-Fi proxy, a cleartext request — transcript and API key
         // — went to the proxy host, which the guard never looked at; and
         // https failed outright, because the pin saw the proxy's address.
         // Cloud endpoints keep the proxy: corporate networks may need it.
-        val constrained = vetted.pinned.isNotEmpty()
-        val connection = (
+        //
+        // An https address on this phone or at a private IP literal can
+        // carry a server certificate approved in Settings
+        // (EndpointCertificate). A request with one is always constrained,
+        // also with Local-only AI off.
+        val conn = (
             if (constrained) URL(endpoint).openConnection(java.net.Proxy.NO_PROXY)
             else URL(endpoint).openConnection()
             ) as HttpURLConnection
+        val watch = RequestDeadline(DEADLINE_MIN * 60_000L) {
+            try {
+                conn.disconnect()
+            } catch (_: Exception) {
+            }
+        }
         try {
             // Send to the address the guard approved, not to whatever the name
-            // resolves to a second time on the way to the socket. Certificate
-            // and hostname verification are untouched — see
-            // PinnedAddressSocketFactory.
+            // resolves to a second time on the way to the socket. Hostname
+            // verification is untouched, and so is certificate validation
+            // except that an approved certificate is its only anchor — see
+            // PinnedAddressSocketFactory and EndpointCertificate.
             //
             // https only. Plain HttpURLConnection exposes no socket factory,
             // so a cleartext endpoint still does its own lookup; what protects
@@ -777,72 +953,194 @@ object LlmClient {
             // rule, and the common local setups (an Ollama box at
             // http://192.168.x.y or http://localhost) are IP literals that
             // never touch DNS and so have no window at all.
-            if (connection is javax.net.ssl.HttpsURLConnection && vetted.pinned.isNotEmpty()) {
-                connection.sslSocketFactory = com.meetily.mobile.security
-                    .PinnedAddressSocketFactory(connection.sslSocketFactory, vetted.pinned)
-            }
-            connection.requestMethod = "POST"
+            //
+            // EndpointCertificate.select pins as described here, unchanged
+            // when no certificate is approved; with one, the connection
+            // trusts that certificate alone and is always pinned.
+            EndpointCertificate.select(conn, pinned, approved)
+            conn.requestMethod = "POST"
             // EndpointGuard vets the URL that was configured; it cannot vet
             // one the server picks afterwards. HttpURLConnection follows
             // redirects by default, so an approved endpoint could 302 the
             // request — transcript and all — anywhere it liked, and "local
             // only" would silently stop meaning anything. A redirect is not
             // something a chat-completions endpoint needs.
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 20_000
+            conn.instanceFollowRedirects = false
+            conn.connectTimeout = 20_000
             // The request is not streamed, so nothing arrives until the whole
             // reply is written, and this bounds prompt evaluation plus
             // generation together. A CPU-only home server routinely needs
             // more than three minutes for a long meeting; a private endpoint
             // gets the time, while cloud endpoints keep the shorter limit.
-            connection.readTimeout = if (constrained) PRIVATE_READ_TIMEOUT_MS else 180_000
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
-            if (apiKey.isNotBlank()) {
-                connection.setRequestProperty("Authorization", "Bearer $apiKey")
+            // It limits each read; the deadline above limits the request.
+            conn.readTimeout = if (constrained) PRIVATE_READ_TIMEOUT_MS else 180_000
+            conn.doOutput = true
+            for ((name, value) in REQUEST_HEADERS) conn.setRequestProperty(name, value)
+            if (bearer.isNotEmpty()) {
+                try {
+                    conn.setRequestProperty("Authorization", "Bearer $bearer")
+                } catch (_: IllegalArgumentException) {
+                    // The platform's message quotes the header, key and
+                    // all; it is dropped on purpose.
+                    throw keyFailure()
+                }
             }
+            watch.start()
             // Connected on its own, so a server never reached at all is told
             // apart from one that answered badly or slowly. On Android 17, for
             // a build targeting it, a local server can be out of reach for
             // want of a permission (LocalNetworkAccess); the screens say so.
             try {
-                connection.connect()
+                conn.connect()
             } catch (e: java.io.IOException) {
                 if (!LocalNetworkAccess.isReachabilityFailure(e)) throw e
                 throw EndpointUnreachableException(
                     vetted.host, LocalNetworkAccess.hostKind(vetted.host, vetted.pinned), e
                 )
             }
-            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val response = stream?.bufferedReader()?.use(BufferedReader::readText) ?: ""
-
-            if (status !in 200..299) {
-                throw RuntimeException("LLM endpoint returned HTTP $status: ${response.take(300)}")
+            // Nothing of the request is written yet: the server must have
+            // presented the approved certificate itself.
+            approved?.let {
+                EndpointCertificate.requireApproved(conn as javax.net.ssl.HttpsURLConnection, it)
             }
-
-            val json = JSONObject(response)
-            val choices = json.optJSONArray("choices")
-                ?: throw RuntimeException("Unexpected response (no choices): ${response.take(300)}")
-            val content = replyContent(choices.getJSONObject(0))
-            // Reasoning models behind some servers put their <think> block
-            // in the content itself. Stripped here as on the device path, or
-            // the deliberation becomes the saved summary or meeting title.
-            if (PromptShaping.thinkingRanOver(content)) {
-                throw RuntimeException(
-                    "The model spent its whole reply reasoning and never answered"
-                )
-            }
-            val answer = PromptShaping.stripThinking(content)
-            if (answer.isBlank()) {
-                throw RuntimeException("LLM returned an empty response")
-            }
-            return answer
+            progress.verified = true
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            return readAnswer(conn, vetted.host, admission, watch)
         } finally {
-            connection.disconnect()
+            progress.expired = watch.expired
+            watch.cancel()
+            conn.disconnect()
         }
+    }
+
+    /** The answer in [connection]'s reply, read within [MAX_REPLY_CHARS]. */
+    private fun readAnswer(
+        connection: HttpURLConnection,
+        host: String,
+        admission: EndpointTrust.Admission,
+        deadline: RequestDeadline
+    ): String {
+        val status = connection.responseCode
+        if (status !in 200..299) {
+            // Only the first 300 characters are ever shown; the rest of an
+            // error body is not even read.
+            val excerpt = ReplyReader.read(
+                connection.errorStream, MAX_ERROR_CHARS, truncate = true
+            ) { deadline.expired }
+            val saved = if ((status == 401 || status == 403) && admission.keyWithheld) {
+                EndpointTrust.text(R.string.endpoint_failed_status_no_key, host, status)
+            } else {
+                EndpointTrust.text(R.string.endpoint_failed_status, host, status)
+            }
+            throw LlmEndpointException(
+                "LLM endpoint returned HTTP $status: ${excerpt.take(EndpointFailures.MAX_DETAIL_CHARS)}",
+                saved
+            )
+        }
+        val response = ReplyReader.read(
+            connection.inputStream, MAX_REPLY_CHARS, truncate = false
+        ) { deadline.expired }
+        return answerFrom(response, host)
+    }
+
+    /**
+     * The answer in a chat-completions [response]: its first choice's
+     * content without a reasoning block, refused when it is unusable or
+     * longer than [MAX_ANSWER_CHARS]. [host] names the endpoint in the
+     * saved text of a refusal. Pure; unit-tested.
+     */
+    internal fun answerFrom(response: String, host: String): String {
+        val unusable = EndpointTrust.text(R.string.endpoint_failed_other, host)
+        // The platform's parser takes a call per level of nesting.
+        if (!JsonNesting.within(response)) {
+            throw LlmEndpointException("Unexpected response (nested too deeply)", unusable)
+        }
+        val json = try {
+            JSONObject(response)
+        } catch (e: org.json.JSONException) {
+            // Android's message ends with the whole input.
+            throw LlmEndpointException(
+                (e.message ?: unusable).take(EndpointFailures.MAX_DETAIL_CHARS), unusable, e
+            )
+        }
+        val choices = json.optJSONArray("choices")
+        if (choices == null || choices.length() == 0) {
+            throw LlmEndpointException(
+                "Unexpected response (no choices): " +
+                    response.take(EndpointFailures.MAX_DETAIL_CHARS),
+                unusable
+            )
+        }
+        val content = replyContent(choices.optJSONObject(0) ?: JSONObject())
+        // Reasoning models behind some servers put their <think> block
+        // in the content itself. Stripped here as on the device path, or
+        // the deliberation becomes the saved summary or meeting title.
+        if (PromptShaping.thinkingRanOver(content)) {
+            throw LlmEndpointException(
+                "The model spent its whole reply reasoning and never answered", unusable
+            )
+        }
+        val answer = PromptShaping.stripThinking(content)
+        if (answer.isBlank()) {
+            throw LlmEndpointException("LLM returned an empty response", unusable)
+        }
+        // Nothing a summary, an answer or a title needs comes near this; a
+        // longer reply would be saved into the meeting and parsed again
+        // after this returns, outside the deadline.
+        if (answer.length > MAX_ANSWER_CHARS) {
+            val text = EndpointTrust.text(R.string.endpoint_failed_too_large, host)
+            throw LlmEndpointException(text, text)
+        }
+        return answer
+    }
+
+    /**
+     * [e], thrown inside an endpoint request to [host], as one of the
+     * endpoint's own failures: the deadline's or the size limit's sentence
+     * when that is why, the failure itself when it is already typed, and
+     * otherwise a fixed sentence with at most a transport or parse error's
+     * text, cut short, for screens that only show it. Pure; unit-tested.
+     */
+    internal fun typedFailure(e: Exception, host: String, expired: Boolean, minutes: Int): Exception =
+        when {
+            expired -> EndpointTrust.text(R.string.endpoint_failed_deadline, host, minutes).let {
+                LlmEndpointException(it, it, e)
+            }
+            e is ReplyReader.TooLarge ->
+                EndpointTrust.text(R.string.endpoint_failed_too_large, host).let {
+                    LlmEndpointException(it, it)
+                }
+            EndpointFailures.isTyped(e) -> e
+            else -> EndpointTrust.text(R.string.endpoint_failed_other, host).let {
+                LlmEndpointException(EndpointFailures.detail(e) ?: it, it, e)
+            }
+        }
+
+    /**
+     * The fixed sentence for a failed TLS handshake with an https address
+     * that can carry an approved certificate ([approvable]: localhost or a
+     * private IP literal), with one approved ([approved]) or not; null for
+     * any other failure or host, which keeps [typedFailure]'s sentence. The
+     * caller asks only before anything was written: both sentences say that
+     * nothing was sent. Pure; unit-tested.
+     */
+    internal fun certificateFailure(
+        e: Exception,
+        host: String,
+        approvable: Boolean,
+        approved: Boolean
+    ): Exception? {
+        if (!approvable || !EndpointCertificate.isTlsFailure(e)) return null
+        val text = EndpointTrust.text(
+            if (approved) R.string.endpoint_cert_failed else R.string.endpoint_tls_unverified, host
+        )
+        return LlmEndpointException(text, text, e)
+    }
+
+    /** A key a header cannot carry: nothing is sent, and nothing quotes it. */
+    private fun keyFailure(): LlmEndpointException {
+        val text = EndpointTrust.text(R.string.endpoint_failed_key)
+        return LlmEndpointException(text, text)
     }
 
     /**
@@ -863,4 +1161,50 @@ object LlmClient {
     }
 
     private const val PRIVATE_READ_TIMEOUT_MS = 15 * 60 * 1000
+
+    /**
+     * What every request asks for besides its body and key.
+     *
+     * No compression: without this header the platform asks for gzip and
+     * inflates the reply itself, and reads the gzip header's file name and
+     * comment fields with no limit. Uncompressed, the character limit of
+     * [ReplyReader] also limits the bytes of the body.
+     *
+     * A connection for this request only: the platform keeps a connection
+     * for the next request to the same server, and when a kept connection
+     * fails after the request was written it sends the request again on a
+     * new one, opened on whatever network is current then, without the
+     * check (EndpointTrust.admit) this request passed. On a connection used
+     * once there is nothing it sends again.
+     */
+    internal val REQUEST_HEADERS = listOf(
+        "Content-Type" to "application/json",
+        "Accept-Encoding" to "identity",
+        "Connection" to "close"
+    )
+
+    /**
+     * Decoded characters read from a reply. The parsed tree, not the text,
+     * is what costs memory: measured with the platform's parser at 15 to 37
+     * bytes of heap per character of JSON, so roughly 20 to 45 MB for a
+     * moment at this limit, text and builder included. A real reply is a
+     * fraction of [MAX_ANSWER_CHARS]. It limits the body only: the status
+     * line, the headers and chunk-size lines are read by the platform,
+     * with no limit of its own (see endpointChat's OutOfMemoryError).
+     */
+    internal const val MAX_REPLY_CHARS = 1024 * 1024
+
+    /** Characters read from an error body; only 300 are ever shown. */
+    internal const val MAX_ERROR_CHARS = 16 * 1024
+
+    /** Characters of answer kept: a detailed summary is about 10,000. */
+    internal const val MAX_ANSWER_CHARS = 100_000
+
+    /**
+     * Minutes one request may take in all, for every endpoint. A private
+     * endpoint has a 15 minute idle limit per read and gets that with a
+     * margin; a cloud one has three minutes per read, and a slow provider
+     * on a long meeting gets the same time in all.
+     */
+    internal const val DEADLINE_MIN = 20
 }

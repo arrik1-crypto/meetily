@@ -104,9 +104,12 @@ class PinnedAddressSocketFactory(
                 socket.close()
             } catch (_: Exception) {
             }
+            // What is saved names the host only, like the guard's own refusals.
             throw EndpointGuard.BlockedEndpointException(
                 "Refusing to send: connected to $actual, not the checked " +
-                    "address ($checked). Nothing was sent."
+                    "address ($checked). Nothing was sent.",
+                "Recap connected to a different address than the one it checked " +
+                    "for $host. Nothing was sent."
             )
         }
         return delegate.createSocket(socket, host, port, autoClose)
