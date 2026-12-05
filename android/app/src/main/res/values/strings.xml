@@ -561,7 +561,7 @@
 
     <string name="settings_section_security">Security</string>
     <string name="setting_app_lock">Require unlock to open</string>
-    <string name="setting_app_lock_desc">Ask for your fingerprint, face, or device PIN when Recap opens after being in the background. Notifications such as reminders still show their text while the phone is unlocked.</string>
+    <string name="setting_app_lock_desc">Ask for your fingerprint, face, or device PIN when Recap opens after being in the background. Notifications such as reminders still show their text, on the lock screen too unless Android is set to hide notification contents there.</string>
     <string name="app_lock_unavailable">Set up a device screen lock (PIN, pattern, or biometric) first.</string>
     <string name="setting_secure_screen">Hide content from screenshots</string>
     <string name="setting_secure_screen_desc">Blocks screenshots and hides meeting content in the recent-apps switcher.</string>

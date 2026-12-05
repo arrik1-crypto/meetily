@@ -47,7 +47,8 @@ import java.io.File
  *
  * With the app lock on, the controls outside the app are not a way round
  * it: while the lock holds (AppLock.lockedNow) they can pause and stop, but
- * not start, seek or skip. Audio already playing plays on.
+ * not start, and they seek and skip only while the audio is playing
+ * (AppLock.moveHeld). Audio already playing plays on.
  *
  * Main thread only, except [stopMeeting] and [stopForRecording], which may
  * be called from anywhere.
@@ -391,6 +392,13 @@ object MeetingPlayback {
      */
     private fun lockedOutside(): Boolean = app?.let { AppLock.lockedNow(it) } ?: true
 
+    /**
+     * Whether the lock holds back a seek or a skip: only for audio that is
+     * not playing ([AppLock.moveHeld]). Audio that plays under the lock
+     * plays on, so moving through it shows nothing more.
+     */
+    private fun moveHeldOutside(): Boolean = AppLock.moveHeld(isPlaying()) { lockedOutside() }
+
     internal fun playFromOutside(context: Context) {
         val current = item ?: return
         if (lockedOutside()) return
@@ -405,14 +413,14 @@ object MeetingPlayback {
 
     internal fun seekFromOutside(ms: Long) {
         val current = item ?: return
-        if (lockedOutside()) return
+        if (moveHeldOutside()) return
         seekTo(ms)
         listenerFor(current)?.onMoved()
     }
 
     internal fun skipFromOutside(deltaMs: Long) {
         val current = item ?: return
-        if (lockedOutside()) return
+        if (moveHeldOutside()) return
         if (skipBy(deltaMs) != null) listenerFor(current)?.onMoved()
     }
 

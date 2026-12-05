@@ -1,5 +1,6 @@
 package com.meetily.mobile
 
+import android.content.Intent
 import com.meetily.mobile.security.AppLock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,9 +10,10 @@ import org.junit.Test
 /**
  * The app lock's pure rules: when a screen stays locked (the gate and a lock
  * screen already up use the same one), which returns to the front run the
- * gate, when the lock holds for the playback controls outside the app, when
- * switching a protection off waits for the unlock, and which task the lock
- * screen's Back treats as Recap's own.
+ * gate, when the lock holds for the playback controls outside the app, what
+ * a file viewer started from a meeting is given, when switching a protection
+ * off waits for the unlock, and which task the lock screen's Back treats as
+ * Recap's own.
  */
 class AppLockRulesTest {
 
@@ -144,6 +146,46 @@ class AppLockRulesTest {
         AppLock.lockedNow(true, false, true, 0L, device, credential)
         assertEquals(1, askedDevice)
         assertEquals(1, askedCredential)
+    }
+
+    @Test
+    fun underTheLockASeekOrSkipMovesOnlyAudioThatIsPlaying() {
+        // Playing anyway: moving through it shows nothing more.
+        assertFalse(AppLock.moveHeld(playing = true) { true })
+        // Paused under the lock: a skip would be a way to hear more of it.
+        assertTrue(AppLock.moveHeld(playing = false) { true })
+        // No lock: nothing is held, playing or not.
+        assertFalse(AppLock.moveHeld(playing = false) { false })
+        assertFalse(AppLock.moveHeld(playing = true) { false })
+    }
+
+    @Test
+    fun theLockIsNotAskedForAMoveThroughPlayingAudio() {
+        var asked = 0
+        AppLock.moveHeld(playing = true) { asked++; true }
+        assertEquals(0, asked)
+        AppLock.moveHeld(playing = false) { asked++; true }
+        assertEquals(1, asked)
+    }
+
+    // --- Handing a file to another app's viewer --------------------------------------
+
+    @Test
+    fun withTheAppLockOnTheViewerKeepsNoPlaceInTheHistory() {
+        val flags = AppLock.viewerFlags(appLockOn = true)
+        assertEquals(Intent.FLAG_ACTIVITY_NO_HISTORY, flags and Intent.FLAG_ACTIVITY_NO_HISTORY)
+        assertEquals(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+        )
+        // Not a task of its own: that one stayed in Recents, out of the
+        // lock's reach, with its access to the file.
+        assertEquals(0, flags and Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    @Test
+    fun withTheAppLockOffTheViewerOnlyGetsToReadTheFile() {
+        assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, AppLock.viewerFlags(appLockOn = false))
     }
 
     // --- Switching a protection off ------------------------------------------------
