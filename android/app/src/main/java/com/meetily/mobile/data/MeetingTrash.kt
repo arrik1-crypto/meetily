@@ -34,8 +34,16 @@ class MeetingTrash(private val context: Context) {
 
     private val folder = Trash.Folder(File(context.filesDir, DIR))
 
-    /** A meeting just moved here, and the queued work dropped with it, which [undo] puts back. */
-    class Moved(val entry: Trash.Entry, val droppedJobs: List<JobQueue.Job>)
+    /**
+     * A meeting just moved here, and the queued work dropped with it, which
+     * [undo] puts back. [hadReminders] says it had a reminder not done,
+     * whose alarm the move cancelled; false only when its file showed none.
+     */
+    class Moved(
+        val entry: Trash.Entry,
+        val droppedJobs: List<JobQueue.Job>,
+        val hadReminders: Boolean = true
+    )
 
     /** One deleted meeting as Recently deleted shows it. */
     data class Item(
@@ -91,8 +99,8 @@ class MeetingTrash(private val context: Context) {
             for (copy in older) folder.fileOf(copy).delete()
             Trash.Entry(id, stamp)
         }
-        forgetReminders(entry)
-        return Moved(entry, dropJobs(id))
+        val hadReminders = forgetReminders(entry)
+        return Moved(entry, dropJobs(id), hadReminders)
     }
 
     /**
@@ -100,14 +108,28 @@ class MeetingTrash(private val context: Context) {
      * cancelled, and the reminder notifications already showing for it are
      * taken down, since each shows a task's text and the meeting's title
      * (Reminders.forgetMeeting). Restoring it arms the reminders still to
-     * come again (TrashActivity, TrashUi).
+     * come again (TrashActivity, TrashUi). Says whether it had any
+     * ([hadReminders]).
      */
-    private fun forgetReminders(entry: Trash.Entry) {
+    private fun forgetReminders(entry: Trash.Entry): Boolean =
         runCatching {
-            val items = folder.read(entry, ACTION_ITEMS)?.actionItems.orEmpty()
-            com.meetily.mobile.reminders.Reminders.forgetMeeting(context, entry.id, items)
+            val items = folder.read(entry, ACTION_ITEMS)?.actionItems
+            com.meetily.mobile.reminders.Reminders.forgetMeeting(context, entry.id, items.orEmpty())
+            hadReminders(items)
+        }.getOrDefault(true)
+
+    /**
+     * The tasks with a reminder of every meeting here, by meeting id. A
+     * build before this one kept their alarms when it moved a meeting here,
+     * and the first start after the update cancels them
+     * (Reminders.rescheduleAllIfCleared). Reads every file here.
+     */
+    @WorkerThread
+    fun remindedTasks(): Map<String, List<String>> =
+        folder.all().associate { entry ->
+            entry.id to folder.read(entry, ACTION_ITEMS)?.actionItems.orEmpty()
+                .filter { it.remindAtMs != null }.map { it.task }
         }
-    }
 
     /**
      * Read once per instance; see [newestKnownMs]. One instance serves one
@@ -291,6 +313,15 @@ class MeetingTrash(private val context: Context) {
 
         /** The member of a meeting's file that holds its reminders. */
         private val ACTION_ITEMS = setOf("actionItems")
+
+        /**
+         * Whether a meeting with action items [items] (null: its file could
+         * not be read) needs its reminders armed again when it comes back:
+         * one not done has a reminder, or that is not known. Pure —
+         * unit-tested.
+         */
+        fun hadReminders(items: List<ActionItem>?): Boolean =
+            items == null || items.any { it.remindAtMs != null && !it.done }
 
         /**
          * One move, restore or erase at a time, process-wide: a restore must

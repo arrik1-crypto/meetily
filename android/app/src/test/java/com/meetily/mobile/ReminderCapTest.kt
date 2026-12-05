@@ -1,5 +1,8 @@
 package com.meetily.mobile
 
+import com.meetily.mobile.data.ActionItem
+import com.meetily.mobile.data.MeetingTrash
+import com.meetily.mobile.data.Trash
 import com.meetily.mobile.reminders.ReminderReceiver
 import com.meetily.mobile.reminders.Reminders
 import com.meetily.mobile.reminders.Reminders.Cap
@@ -7,6 +10,7 @@ import com.meetily.mobile.reminders.Reminders.Cap.Due
 import com.meetily.mobile.reminders.Reminders.ReArm
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,6 +22,10 @@ import org.junit.Test
  * caught. Android refuses an app's 501st alarm with an exception, so a
  * restored backup (or a large library) with that many reminders ended the
  * process at every start, at boot and on Settings Save.
+ *
+ * Then: a reminder set from a screen while every place was taken waited for
+ * a pass on a sleeping thread, which ended with the process; and the alarm
+ * carried the task's text, kept by Android for as long as it was armed.
  */
 class ReminderCapTest {
 
@@ -156,6 +164,22 @@ class ReminderCapTest {
             record = done.armed
             waiting = plan.waiting || done.failed
         }
+
+        /** What Reminders.scheduleActionItem does for a reminder a screen sets. */
+        fun screenSet(item: Due, nowMs: Long) {
+            val out = Cap.displace(record, item.code, item.atMs, nowMs, Reminders.MAX_ARMED)
+            if (out != null || Cap.fits(record, item.code, nowMs, Reminders.MAX_ARMED)) {
+                set.add(item.code)
+                record = record + (item.code to item.atMs)
+                if (out != null) {
+                    set.remove(out)
+                    record = record - out
+                }
+                waiting = waiting || out != null
+            } else {
+                waiting = true
+            }
+        }
     }
 
     @Test
@@ -266,6 +290,53 @@ class ReminderCapTest {
         val spent = armed + (due(1).code to now - minute)
         assertTrue(Cap.fits(spent, due(99).code, now, Reminders.MAX_ARMED))
         assertTrue(Cap.fits(emptyMap(), due(1).code, now, Reminders.MAX_ARMED))
+    }
+
+    @Test
+    fun aNearerReminderSetWhileEveryPlaceIsTakenTakesTheLatestOnesPlace() {
+        val armed = (1..Reminders.MAX_ARMED).associate { due(it).code to due(it).atMs }
+        val nearer = due(7, meeting = "m2")
+        assertEquals(due(50).code, Cap.displace(armed, nearer.code, nearer.atMs, now, Reminders.MAX_ARMED))
+        // Later than every armed one, or at the latest one's time: it waits,
+        // and an armed one fires first.
+        assertNull(Cap.displace(armed, due(99).code, due(99).atMs, now, Reminders.MAX_ARMED))
+        val tie = due(50, meeting = "m2")
+        assertNull(Cap.displace(armed, tie.code, tie.atMs, now, Reminders.MAX_ARMED))
+    }
+
+    @Test
+    fun nothingIsPushedOutWhileAPlaceIsFree() {
+        val armed = (1..Reminders.MAX_ARMED).associate { due(it).code to due(it).atMs }
+        val nearer = due(7, meeting = "m2")
+        assertNull(Cap.displace(armed - due(9).code, nearer.code, nearer.atMs, now, Reminders.MAX_ARMED))
+        // One that already holds a place (a new time, an Approach step).
+        assertNull(Cap.displace(armed, due(30).code, now + minute, now, Reminders.MAX_ARMED))
+        // An alarm whose time has passed holds no place.
+        val spent = armed - due(9).code + (due(9).code to now - minute)
+        assertNull(Cap.displace(spent, nearer.code, nearer.atMs, now, Reminders.MAX_ARMED))
+    }
+
+    @Test
+    fun aReminderSetWhileEveryPlaceIsTakenIsOnTimeWithNoPassToWaitFor() {
+        // More than the cap still to come, the nearest armed.
+        val library = (11..70).map { due(it) }
+        val alarms = Alarms()
+        alarms.pass(library, now, sweep = false)
+        // Set from a meeting, nearer than every armed one. The pass it asks
+        // for runs half a minute later; the process ends first and takes it.
+        val fresh = due(5, meeting = "m2")
+        alarms.screenSet(fresh, now)
+        assertTrue(fresh.code in alarms.set)
+        assertEquals(Reminders.MAX_ARMED, alarms.set.size)
+        // Each firing tops up, and nothing else runs a pass.
+        val items = (library + fresh).sortedBy { it.atMs }
+        for (item in items) {
+            assertTrue("armed before due: ${item.meetingId} ${item.task}", item.code in alarms.set)
+            alarms.set.remove(item.code)
+            alarms.record = alarms.record - item.code
+            if (alarms.waiting) alarms.pass(items, item.atMs, sweep = false)
+        }
+        assertTrue(alarms.set.isEmpty())
     }
 
     @Test
@@ -381,5 +452,64 @@ class ReminderCapTest {
     fun theAlarmAndTheNotificationOfAnItemShareOneStableCode() {
         assertEquals(("m1" + "|" + "Send the deck").hashCode(), Reminders.itemCode("m1", "Send the deck"))
         assertEquals(Reminders.itemCode("m1", "Send the deck"), Due("m1", "Send the deck", now).code)
+    }
+
+    @Test
+    fun undoArmsRemindersAgainOnlyForAMeetingThatHadOne() {
+        // Its file could not be read: not known, so armed again.
+        assertTrue(MeetingTrash.hadReminders(null))
+        assertFalse(MeetingTrash.hadReminders(emptyList()))
+        assertFalse(
+            MeetingTrash.hadReminders(
+                listOf(ActionItem("Call the bank"), ActionItem("Send the deck", done = true, remindAtMs = now))
+            )
+        )
+        // One that came due while it was deleted is posted on its return.
+        assertTrue(
+            MeetingTrash.hadReminders(listOf(ActionItem("Call the bank"), ActionItem("Send", remindAtMs = now - minute)))
+        )
+        // A move that did not look is undone as before.
+        assertTrue(MeetingTrash.Moved(Trash.Entry("m1", now), emptyList()).hadReminders)
+    }
+
+    // --- What an alarm carries --------------------------------------------
+
+    private val actionItems = listOf(
+        ActionItem("Call the bank", remindAtMs = now + minute),
+        ActionItem("Send the deck", remindAtMs = now + 2 * minute)
+    )
+
+    @Test
+    fun anAlarmFindsItsItemByTheTasksDigest() {
+        val digest = Reminders.taskDigest("Send the deck")
+        assertFalse(digest.contains("deck"))
+        assertEquals(actionItems[1], ReminderReceiver.itemFor(actionItems, digest, null, now + 2 * minute))
+        // Its time no longer matters for finding it (changed since: the
+        // caller sees that).
+        assertEquals(actionItems[1], ReminderReceiver.itemFor(actionItems, digest, null, now + 9 * minute))
+        // Reworded or removed since: nothing.
+        assertNull(ReminderReceiver.itemFor(actionItems, Reminders.taskDigest("Send the slides"), null, now))
+        assertNull(ReminderReceiver.itemFor(emptyList(), digest, null, now))
+    }
+
+    @Test
+    fun anAlarmAnOlderBuildArmedWithTheTextStillFindsItsItem() {
+        assertEquals(actionItems[0], ReminderReceiver.itemFor(actionItems, null, "Call the bank", now + minute))
+        assertNull(ReminderReceiver.itemFor(actionItems, null, "Call the ban", now + minute))
+        // A digest, when the alarm has one, decides.
+        assertNull(ReminderReceiver.itemFor(actionItems, Reminders.taskDigest("x"), "Call the bank", now + minute))
+    }
+
+    @Test
+    fun ofTwoItemsWithOneTaskTheAlarmFindsTheOneItWasArmedFor() {
+        // They share one alarm, armed for the nearer (Cap.nearest).
+        val later = ActionItem("Follow up", remindAtMs = now + 600 * minute)
+        val sooner = ActionItem("Follow up", remindAtMs = now + 10 * minute)
+        val both = listOf(later, sooner)
+        val digest = Reminders.taskDigest("Follow up")
+        assertEquals(sooner, ReminderReceiver.itemFor(both, digest, null, now + 10 * minute))
+        assertEquals(later, ReminderReceiver.itemFor(both, digest, null, now + 600 * minute))
+        // An alarm with no time to go by: the first, as before.
+        assertEquals(later, ReminderReceiver.itemFor(both, digest, null, 0L))
     }
 }

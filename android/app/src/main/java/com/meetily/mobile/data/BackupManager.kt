@@ -242,7 +242,9 @@ object BackupManager {
         // (Reminders.markRestored). Marked before the meeting's file lands,
         // so a re-arm pass running beside the restore finds the mark with
         // the meeting, and once more when the restore ends, however it
-        // ends, for the reminders that fell due while it ran.
+        // ends, for the reminders that fell due while it ran
+        // (Reminders.restoreEnded). Each mark is one line added to a file,
+        // so marking costs the same for every meeting of a large restore.
         val reminding = ArrayList<String>()
         val restore = Restore(
             filesDir = filesDir,
@@ -266,7 +268,7 @@ object BackupManager {
             restore.run(zip)
         } finally {
             runCatching {
-                com.meetily.mobile.reminders.Reminders.markRestored(context, reminding)
+                com.meetily.mobile.reminders.Reminders.restoreEnded(context, reminding)
             }
         }
         Restored(
