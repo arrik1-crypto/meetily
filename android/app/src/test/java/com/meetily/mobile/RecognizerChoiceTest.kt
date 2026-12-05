@@ -1,5 +1,6 @@
 package com.meetily.mobile
 
+import android.speech.SpeechRecognizer
 import com.meetily.mobile.RecognizerChoice.Kind
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
@@ -131,6 +132,37 @@ class RecognizerChoiceTest {
         }
     }
 
+    // --- A recognizer with no offline model for the language ------------------
+
+    @Test
+    fun aMissingOfflineModelIsNamedWhenTheSwitchAskedForOne() {
+        val missing = listOf(
+            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
+        )
+        for (error in missing) {
+            assertTrue(RecognizerChoice.missingOfflineModel(Kind.ON_DEVICE, error))
+            assertTrue(RecognizerChoice.missingOfflineModel(Kind.DEFAULT_ASKED_OFFLINE, error))
+            // The switch was off: nothing offline was asked for, so the
+            // status says what it always said.
+            assertFalse(RecognizerChoice.missingOfflineModel(Kind.DEFAULT, error))
+        }
+    }
+
+    @Test
+    fun otherErrorsAreNotBlamedOnTheModel() {
+        val others = listOf(
+            SpeechRecognizer.ERROR_NETWORK,
+            SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+            SpeechRecognizer.ERROR_SERVER,
+            SpeechRecognizer.ERROR_CLIENT,
+            SpeechRecognizer.ERROR_AUDIO
+        )
+        for (kind in Kind.values()) {
+            for (error in others) assertFalse(RecognizerChoice.missingOfflineModel(kind, error))
+        }
+    }
+
     // --- The strings themselves, and the service's use of the decision -----
 
     /** Unit tests run from the module directory; the others are fallbacks. */
@@ -190,5 +222,18 @@ class RecognizerChoiceTest {
             .substringBefore("private fun muteSystemSounds()")
         assertTrue(intent, "RecognizerIntent.EXTRA_PREFER_OFFLINE" in intent)
         assertTrue(intent, "RecognizerChoice.asksOffline(sessionRecognizer)" in intent)
+    }
+
+    @Test
+    fun theStatusLineNamesAMissingOfflineModel() {
+        val service = moduleFile("src/main/java/com/meetily/mobile/RecordingService.kt").readText()
+        val onError = service.substringAfter("override fun onError(error: Int)")
+            .substringBefore("override fun onEvent(")
+        assertTrue(onError, "RecognizerChoice.missingOfflineModel(sessionRecognizer, error)" in onError)
+        assertTrue(onError, "R.string.status_no_offline_model" in onError)
+        // It points to both ways out.
+        val text = strings("strings.xml").getValue("status_no_offline_model")
+        assertTrue(text, "language pack" in text)
+        assertTrue(text, "Prefer on-device transcription" in text)
     }
 }

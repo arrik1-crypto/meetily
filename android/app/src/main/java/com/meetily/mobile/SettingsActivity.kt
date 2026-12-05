@@ -2545,6 +2545,10 @@ class SettingsActivity : AppCompatActivity() {
                 capture.finish() // second tap = "Done"
                 return@setOnClickListener
             }
+            // Fifteen seconds of reading aloud with no touch: a screen
+            // timeout as short as that would stop this screen and end the
+            // capture unsaved (onStop). On until the dialog closes.
+            content.keepScreenOn = true
             actionButton.text = getString(R.string.enroll_stop)
             countdown.visibility = View.VISIBLE
             val startedAt = android.os.SystemClock.elapsedRealtime()

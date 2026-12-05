@@ -1159,7 +1159,11 @@ class RecordingService : Service() {
                 else -> {
                     setStatus(
                         Status.ERROR,
-                        getString(R.string.status_error, getString(R.string.platform_status_code, error))
+                        if (RecognizerChoice.missingOfflineModel(sessionRecognizer, error)) {
+                            getString(R.string.status_no_offline_model)
+                        } else {
+                            getString(R.string.status_error, getString(R.string.platform_status_code, error))
+                        }
                     )
                     scheduleRestart(1200)
                 }
