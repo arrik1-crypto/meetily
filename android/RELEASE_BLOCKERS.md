@@ -62,12 +62,13 @@ built by CI, and nothing in 3.23.0-beta1 has run on a phone.
 | Class | Open checklist items | Prose steps (sections 1–10) | Not in the checklist |
 |---|---|---|---|
 | A. Blocks, owner only | 11 | 7 | 1, plus the device pass and its gates and release checks (A18) |
-| B. Blocks, Claude can do | 4 | 0 | 0 |
+| B. Blocks, Claude can do | 3 | 0 | 0 |
 | C. Can wait | 85 (C1: 30, C2: 55) | 0 | 5 known leftovers, plus the Accessibility checks in C1 |
 | D. Stale or done | 12 | 4 | 0 |
-| **Total** | **112** | **11** | |
+| **Total** | **111** | **11** | |
 
-3.23.0-beta1 adds 28 open items (4 in A, 2 in B, 11 in C1, 11 in C2),
+3.23.0-beta1 adds 28 items (4 in A, 2 in B, 11 in C1, 11 in C2; the
+version bump in B is already ticked, so 27 of them are open),
 three of them from the review of its fixes (the AI reply limit in C1;
 the review notes left as they are and the Android 12 launch follow-up
 in C2), and ticks 3 that were open (D, first table). D also lists two parts of items
@@ -81,9 +82,9 @@ Not triaged here:
   A18). Run [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md) instead (A18): it
   condenses them into one pass, and says which ones a step covers in
   full.
-- The 15 items already ticked in section 11 (the 3.22.0-beta1 version
-  bump among them, and the three that D lists as resolved for this
-  release).
+- The 16 items already ticked in section 11 (the 3.22.0-beta1 and
+  3.23.0-beta1 version bumps among them, and the three that D lists as
+  resolved for this release).
 
 ## A. Owner only, in the order to do them
 
@@ -396,9 +397,10 @@ Not triaged here:
 
 ## B. Claude can do (the maintainer, in the repository)
 
-1. **Version bump to 3.23.0-beta1 (118) and a green CI** (§11 Version and
-   build, "Bump `versionCode` to 118" and "Run CI on the release commit
-   of the security fixes")
+1. **A green CI on the 3.23.0-beta1 bump** (§11 Version and build, "Run
+   CI on the release commit of the security fixes"; the "Bump
+   `versionCode` to 118" item is done, in its own commit on top of
+   `fb1f738`)
    - Do: merge the app's security fixes, with the review round's fixes
      on top of them, into the Android branch, which already has the
      build pipeline's changes, and put the bump of `versionCode` and

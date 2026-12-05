@@ -1406,7 +1406,7 @@ Work through it before the first targetSdk 36 upload to any track.
 
 ### Version and build
 
-- [ ] Bump `versionCode` to 118 and `versionName` to `3.23.0-beta1` in
+- [x] Bump `versionCode` to 118 and `versionName` to `3.23.0-beta1` in
   `android/app/build.gradle.kts`, in its own commit on top of the
   security fixes, and push the fixes and the bump to the Android branch
   in one push: `Build Android APK` publishes every Android-branch build
