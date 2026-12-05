@@ -1,5 +1,6 @@
 package com.meetily.mobile
 
+import com.meetily.mobile.data.CalendarHelper
 import com.meetily.mobile.data.ImportBatch
 import com.meetily.mobile.data.ImportBatch.Kind
 import com.meetily.mobile.data.JobQueue
@@ -93,6 +94,16 @@ class ImportBatchTest {
         // The fallback is held to the same line and length.
         assertEquals("_".repeat(120), ImportBatch.titleFor("_".repeat(300) + ".mp3"))
         assertEquals("", ImportBatch.titleFor("\u0000\u0001"))
+    }
+
+    @Test
+    fun aFileNameReadsAsTheSameTitleFromTheCalendarWould() {
+        // The Arabic letter mark would show the title as "Budget25-2024".
+        val shared = "Budget\u061C 2024-25.mp3"
+        assertEquals("Budget 2024-25", ImportBatch.titleFor(shared))
+        assertEquals(CalendarHelper.cleanTitle("Budget\u061C 2024-25"), ImportBatch.titleFor(shared))
+        assertEquals("Budget 2024-25.mp3", ImportBatch.cleanName(shared))
+        assertEquals("Budget 2024-25.mp3", ImportBatch.cleanName("\u200BBudget\u2060 2024-25.mp3\uDB40\uDC41"))
     }
 
     // --- What each file is called --------------------------------------------

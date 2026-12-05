@@ -80,6 +80,56 @@ class PlainLineTest {
         // No space left hanging at the cut.
         assertEquals("abc", PlainLine.of("abc def", 4))
         assertEquals("", PlainLine.of("abc", 0))
+        // Joiners before the text take none of its room.
+        assertEquals("abcde", PlainLine.of("\u200D\u200C \u200Dabcdefgh", 5))
+    }
+
+    @Test(timeout = 10_000)
+    fun of_readsNoFurtherThanTheCut() {
+        // Twelve times "name " is the limit, less the space left at the end.
+        val huge = "name ".repeat(400_000)
+        repeat(20_000) { assertEquals(59, PlainLine.of(huge, 60).length) }
+        assertEquals(huge.trim(), PlainLine.of(huge, Int.MAX_VALUE))
+    }
+
+    /** The whole of [text] cleaned, then cut: what [PlainLine.of] gives. */
+    private fun cleanedThenCut(text: String, maxChars: Int): String {
+        val out = StringBuilder()
+        var i = 0
+        while (i < text.length) {
+            val point = text.codePointAt(i)
+            val size = Character.charCount(point)
+            i += size
+            when {
+                size == 1 && Character.isSurrogate(point.toChar()) -> Unit
+                Character.isWhitespace(point) || Character.isSpaceChar(point) ||
+                    Character.isISOControl(point) ->
+                    if (out.isNotEmpty() && out[out.length - 1] != ' ') out.append(' ')
+                point == 0x200C || point == 0x200D -> out.appendCodePoint(point)
+                Character.getType(point) == Character.FORMAT.toInt() -> Unit
+                else -> out.appendCodePoint(point)
+            }
+        }
+        val edge = { c: Char -> c == ' ' || c == '\u200C' || c == '\u200D' }
+        val line = out.trim(edge).toString()
+        if (line.length <= maxChars) return line
+        val cut = if (maxChars > 0 && Character.isHighSurrogate(line[maxChars - 1])) maxChars - 1 else maxChars
+        return line.substring(0, cut.coerceAtLeast(0)).trim(edge).toString()
+    }
+
+    @Test
+    fun of_givesWhatCleaningAllOfItThenCuttingGives() {
+        val parts = listOf(
+            "a", "b", " ", "\n", "\u0007", "\u200C", "\u200D", "\u202E", "\u061C", "\uFEFF", "\u00AD",
+            "\uD83D\uDE00", "\uD800", "\uDC00", "\uDB40\uDC41", "\u3000"
+        )
+        val random = java.util.Random(26)
+        repeat(50_000) {
+            val text = buildString { repeat(random.nextInt(24)) { append(parts[random.nextInt(parts.size)]) } }
+            val max = random.nextInt(14) - 1
+            assertEquals(cleanedThenCut(text, max), PlainLine.of(text, max))
+            assertEquals(cleanedThenCut(text, Int.MAX_VALUE), PlainLine.clean(text))
+        }
     }
 
     // --- Calendar -----------------------------------------------------------------
