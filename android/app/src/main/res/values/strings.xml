@@ -532,7 +532,7 @@
     <string name="restore_failed">Restore failed: %1$s</string>
     <!-- Reasons a restore failed, shown after "Restore failed: ". -->
     <string name="restore_unreadable">this backup can\'t be read. It may be damaged.</string>
-    <string name="restore_no_space">there is not enough free space on this phone. What was restored before it stopped is kept. Free up some space, then restore again for the rest.</string>
+    <string name="restore_no_space">there is not enough free space on this phone. Anything restored before it stopped is kept. Free up some space, then restore the same file again for the rest, and keep this phone\'s copies if asked.</string>
     <string name="restore_too_many">this file holds more items than a Recap backup can.</string>
     <string name="restore_changed">the backup file changed while it was being read. Nothing was restored. Choose the file again.</string>
     <string name="restore_reading">Reading backup…</string>

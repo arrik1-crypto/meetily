@@ -102,8 +102,8 @@ class LibraryStoreTest {
     private fun nested(key: String, arrays: Int): String =
         "{\"id\":\"m1\",\"$key\":" + "[".repeat(arrays) + "]".repeat(arrays) + ",\"title\":\"t\"}"
 
-    private fun parses(text: String, drop: Set<String> = emptySet()): Boolean = try {
-        LightJson.parse(text, null, drop)
+    private fun parses(text: String, drop: Set<String> = emptySet(), keep: Set<String>? = null): Boolean = try {
+        LightJson.parse(text, keep, drop)
         true
     } catch (_: org.json.JSONException) {
         false
@@ -140,6 +140,48 @@ class LibraryStoreTest {
         // A skipped string may hold brackets without counting as nesting.
         val brackets = "{\"id\":\"m1\",\"words\":[\"" + "[".repeat(500) + "\"]}"
         assertTrue(parses(brackets, drop = setOf("words")))
+    }
+
+    /** [text] read for the members that name files, as the library and Recently deleted read it. */
+    private fun names(text: String): Meeting =
+        Meeting.fromJson(LightJson.parse(text, com.meetily.mobile.data.Trash.ENTRY_FIELDS + "id", setOf("words")))
+
+    @Test
+    fun lightParse_aSkippedMemberReadsLikeAFullParse_orTheFileDoesNotRead() {
+        // A single-quoted string holding ']': a full parse reads it as one
+        // string, and a walk that knows only double quotes would end the
+        // array there and take what follows for the meeting's own members.
+        val quoted = "{\"id\":\"n1\",\"title\":\"t\",\"createdAtMs\":1," +
+            "\"x\":[ '], \"audioFile\":\"x1.aac\", \"photos\":[\"x1_1.jpg\"], \"y\":[ ' ]}"
+        val whole = Meeting.fromJson(LightJson.parse(quoted, null, emptySet()))
+        assertNull(whole.audioFile)
+        assertTrue(whole.photos.isEmpty())
+        assertFalse(parses(quoted, keep = com.meetily.mobile.data.Trash.ENTRY_FIELDS + "id"))
+        // Android's reader skips comments and reads a '"' inside an unquoted
+        // word as part of it: neither is walked, whichever reader runs.
+        val hidden = "\"audioFile\":\"x1.aac\", \"photos\":[\"x1_1.jpg\"], \"y\":["
+        for (member in listOf("[ /* ] , $hidden */ ]", "[ # ] , $hidden\n ]", "[ a\"b\" ]", "[ 1 \"b\" ]")) {
+            val text = "{\"id\":\"n1\",\"x\":$member}"
+            assertFalse(member, parses(text, keep = setOf("id", "audioFile", "photos")))
+            assertFalse(member, parses(text, drop = setOf("x")))
+        }
+        // Everything org.json writes still reads, whatever its strings hold.
+        val awkward = sample().apply {
+            notes = "it's /* not */ a # comment // at all, 'quoted' [x] {y} \"z\""
+            segments.add(
+                TranscriptSegment(
+                    timestampMs = 3L, text = "a'b", speaker = "/#'",
+                    words = listOf(WordStamp(0L, "'"), WordStamp(5L, "/*"), WordStamp(9L, "#\"]"))
+                )
+            )
+        }
+        val text = awkward.toJson().toString()
+        assertEquals(awkward.audioFile, names(text).audioFile)
+        val light = Meeting.fromJson(LightJson.parse(text, null, setOf("words")))
+        assertEquals(awkward.notes, light.notes)
+        assertEquals("/#'", light.segments.last().speaker)
+        // Indented output too.
+        assertEquals(awkward.audioFile, names(awkward.toJson().toString(2)).audioFile)
     }
 
     @Test
@@ -199,6 +241,30 @@ class LibraryStoreTest {
                 sample().apply { attachmentsList.add(Attachment("..", "x")) }, "m1.json"
             )
         )
+    }
+
+    @Test
+    fun restore_refusesNamesLongerThanAFileNameCanBe() {
+        val longest = "a".repeat(BackupManager.MAX_NAME_BYTES - 4) + ".jpg"
+        assertTrue(BackupManager.isFileName(longest))
+        assertFalse(BackupManager.isFileName("a$longest"))
+        assertFalse(BackupManager.isFileName(null))
+        // Counted in UTF-8 bytes, as the filesystem counts them.
+        assertTrue(BackupManager.isFileName("é".repeat(127) + "a"))
+        assertFalse(BackupManager.isFileName("é".repeat(128)))
+        val tooLong = "a$longest"
+        assertTrue(BackupManager.isRestorable(sample().apply { photos.add(longest) }, "m1.json"))
+        assertFalse(BackupManager.isRestorable(sample().apply { photos.add(tooLong) }, "m1.json"))
+        assertFalse(BackupManager.isRestorable(sample().apply { audioFile = tooLong }, "m1.json"))
+        assertFalse(BackupManager.isRestorable(sample().apply { clearVoiceFile = tooLong }, "m1.json"))
+        assertFalse(
+            BackupManager.isRestorable(sample().apply { attachmentsList.add(Attachment(tooLong, "x")) }, "m1.json")
+        )
+        // The id is held to its file's name, ".json" included.
+        val id = "i".repeat(BackupManager.MAX_NAME_BYTES - 5)
+        assertTrue(BackupManager.isRestorable(Meeting(id = id, title = "x", createdAtMs = 1L), "$id.json"))
+        assertFalse(BackupManager.isRestorable(Meeting(id = "i$id", title = "x", createdAtMs = 1L), "i$id.json"))
+        assertEquals(255, BackupManager.MAX_NAME_BYTES)
     }
 
     @Test

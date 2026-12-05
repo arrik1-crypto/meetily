@@ -26,6 +26,7 @@ import java.util.zip.ZipOutputStream
  *
  * A backup file is not trusted, whoever is said to have made it. A restore
  * writes a recording, photo or attachment only for a meeting it restores,
+ * or one it keeps that is missing it (never over a file that is there),
  * holds every entry to a size and the whole of it to the phone's free
  * space, and leaves nothing behind that no meeting refers to ([Restore]).
  *
@@ -129,8 +130,10 @@ object BackupManager {
      *
      * [skipped] is not noise: an entry is skipped when it would not parse,
      * was larger than an entry of its kind can be, named a file that another
-     * meeting on this phone names or more files than a meeting has, came a
-     * second time, or could not be moved into place. Saying "restored 12"
+     * meeting on this phone names or more files than a meeting has, had a
+     * name longer than a file name can be, came a second time, came once the
+     * restore held all the names it may (Restore.mayHold), or could not be
+     * moved into place. Saying "restored 12"
      * while silently dropping 3 is how a user comes to trust a backup that
      * is not whole.
      */
@@ -193,7 +196,8 @@ object BackupManager {
      *
      * A meeting that is on this phone too is replaced by the backup's copy,
      * with the files that copy names, only when [replaceExisting] is true.
-     * Otherwise the phone's copy and its files are left as they are: edits
+     * Otherwise the phone's copy and its files are left as they are (only
+     * a recording, photo or attachment it names and lacks is added): edits
      * made since the backup (notes, summaries, ticks, renames, transcript
      * fixes) would be lost for good, and a restore is often run only to get
      * back one meeting. The user chooses (SettingsActivity).
@@ -431,11 +435,18 @@ object BackupManager {
      *  - The files named by the backup's copy of a meeting that was kept,
      *    or left in Recently deleted, are not written whichever meeting
      *    names them ([PhoneCopies], Trash.RestoreGuard).
+     *  - One exception, which writes over nothing: a recording, photo or
+     *    attachment that a kept meeting's copy here names itself, and that
+     *    is missing here, is brought from the backup ([Library.ownerOf]).
+     *    So restoring again after a restore stopped part-way (for space, or
+     *    a stream that dropped) brings back what that one did not.
      *
      * Every byte written is counted against the phone's free space
      * ([SpaceBudget]): the restore stops with [OutOfSpaceException] rather
      * than fill the phone. An entry that is damaged, over its size limit or
-     * a repeat is counted as [skipped], and the restore goes on.
+     * a repeat is counted as [skipped], and the restore goes on. So is a
+     * meeting once the names held until the end ([mayHold]) reach
+     * [maxHeldChars].
      *
      * However it ends, the files named by the meetings restored so far are
      * moved into place, and everything else that was staged is deleted.
@@ -448,7 +459,8 @@ object BackupManager {
         private val beforeMove: (Meeting) -> Unit = {},
         private val mergeVoices: (profiles: File, audio: File) -> Int = { _, _ -> 0 },
         private val maxEntries: Int = MAX_ENTRIES,
-        private val maxMeetingBytes: Long = MAX_MEETING_BYTES
+        private val maxMeetingBytes: Long = MAX_MEETING_BYTES,
+        private val maxHeldChars: Long = MAX_HELD_CHARS
     ) {
         private val meetingsDir = File(filesDir, "meetings")
         private val staging = File(filesDir, STAGING_DIR)
@@ -468,6 +480,19 @@ object BackupManager {
         private var namedCount = 0
         /** Ids of the meeting entries read so far. */
         private val seen = HashSet<String>()
+        /** Ids of the meetings kept as they are here; see [PhoneCopies]. */
+        private val keptIds = HashSet<String>()
+        /**
+         * Staged files that a meeting here names and does not have, by kind,
+         * with that meeting's id: moved only if it was kept ([moveNamedFiles]).
+         */
+        private val missing = Kind.values().associateWith { HashMap<String, String>() }
+        /** What the names and ids held until the end cost so far; see [mayHold]. */
+        private var heldChars = 0L
+        /** Banked voice audio entries read so far; see [MAX_VOICE_AUDIO_FILES]. */
+        private var voiceAudio = 0
+        // One for the whole restore: an entry's copy allocates nothing.
+        private val buffer = ByteArray(IO_BUFFER)
 
         var restored = 0
             private set
@@ -527,8 +552,14 @@ object BackupManager {
             when {
                 isMeetingEntry(name) -> meeting(zip, plain)
                 kind != null -> file(zip, kind, plain)
+                // Banked audio is one file per voice profile, and the store
+                // lists what is staged here whole (VoiceProfileStore.mergeRestored).
                 name.startsWith(VOICE_AUDIO) ->
-                    stage(zip, stagedVoiceAudio, plain, VoiceProfileStore.MAX_AUDIO_BYTES)
+                    if (++voiceAudio > MAX_VOICE_AUDIO_FILES) {
+                        skipped++
+                    } else {
+                        stage(zip, stagedVoiceAudio, plain, VoiceProfileStore.MAX_AUDIO_BYTES)
+                    }
                 name == VOICES -> stage(zip, filesDir, stagedVoices.name, MAX_VOICES_BYTES)
             }
         }
@@ -536,11 +567,14 @@ object BackupManager {
         private fun meeting(zip: InputStream, plain: String) {
             val id = plain.removeSuffix(".json")
             // One entry per meeting counts, the first: a second one must not
-            // undo what the first was held to.
-            if (!SafeFiles.isPlainName(plain) || !seen.add(id)) {
+            // undo what the first was held to. The id is held until the end,
+            // so it is held to the length of a file name and to [mayHold].
+            if (!isFileName(plain) || id in seen || !mayHold(costOf(id))) {
                 skipped++
                 return
             }
+            seen.add(id)
+            heldChars += costOf(id)
             // Written aside whatever becomes of it: a copy that is not
             // restored is still read for the files it names.
             val part = File(stagedMeetings, plain)
@@ -548,8 +582,10 @@ object BackupManager {
                 val read = copy(zip, part, maxMeetingBytes)
                 when {
                     trash.isTrashed(plain) -> trash.skipped(if (read) namesOf(part) else null)
-                    phoneCopy(meetingsDir, plain) != null && id !in replace ->
+                    phoneCopy(meetingsDir, plain) != null && id !in replace -> {
+                        keptIds.add(id)
                         kept.kept(library.copyOf(id), if (read) namesOf(part) else null)
+                    }
                     read && restoreMeeting(part, plain) -> restored++
                     else -> skipped++
                 }
@@ -561,14 +597,46 @@ object BackupManager {
         /**
          * [readNames] for a copy of the backup that is not restored; null
          * as well when it names more files than a meeting can
-         * ([MAX_MEETING_FILES]), since every name is remembered until the
-         * restore ends.
+         * ([MAX_MEETING_FILES]), a name longer than a file name can be, or
+         * more than [mayHold] allows, since every name is remembered until
+         * the restore ends. A copy not remembered keeps nothing from being
+         * written: a file it names lands only if a restored meeting names it.
          */
-        private fun namesOf(part: File): Meeting? =
-            readNames(part)?.takeIf { count(Trash.heldBy(it)) <= MAX_MEETING_FILES }
+        private fun namesOf(part: File): Meeting? {
+            val copy = readNames(part)?.takeIf { mayNameAll(it) && namesFit(it) } ?: return null
+            val files = Trash.heldBy(copy)
+            if (!mayHold(costOf(files))) return null
+            heldChars += costOf(files)
+            return copy
+        }
 
         private fun count(files: Trash.Held): Int =
             files.audio.size + files.photos.size + files.attachments.size
+
+        /**
+         * Whether [meeting] names at most [MAX_MEETING_FILES] files, counted
+         * before Trash.heldBy makes a set of them: a meeting file of the
+         * largest size could name millions, and that set is made outside
+         * the read that may fail for want of memory (LightJson.orNull).
+         */
+        private fun mayNameAll(meeting: Meeting): Boolean =
+            (if (meeting.audioFile != null) 3 else 0) + (if (meeting.clearVoiceFile != null) 1 else 0) +
+                meeting.photos.size + meeting.attachmentsList.size <= MAX_MEETING_FILES
+
+        /**
+         * Whether names and ids costing [chars] more may be held until the
+         * restore ends: every id read, and every name of a meeting restored,
+         * kept or left in Recently deleted. The count limits alone ([mayName],
+         * [MAX_ENTRIES]) allow names of any length, so a small archive could
+         * hold more than the heap; [maxHeldChars] holds them to a few MB.
+         */
+        private fun mayHold(chars: Long): Boolean = heldChars + chars <= maxHeldChars
+
+        private fun costOf(name: String): Long = name.length.toLong() + NAME_COST
+
+        private fun costOf(files: Trash.Held): Long =
+            files.audio.sumOf { costOf(it) } + files.photos.sumOf { costOf(it) } +
+                files.attachments.sumOf { costOf(it) }
 
         /**
          * Whether a meeting naming [files] may be restored: the names of
@@ -600,16 +668,26 @@ object BackupManager {
          * later reader can parse without running out of stack. The meeting
          * is handed to [beforeMove] once it is known to be restorable.
          * Returns false when nothing was moved.
+         *
+         * The file is moved as it is, and most later readers leave members
+         * out (the library, Recently deleted, erasing, backups, the next
+         * restore: [readNames]). So it must name the same files read that
+         * way as read whole, or it could pass the checks below with names
+         * that those readers never see, and the other way round.
          */
         private fun restoreMeeting(part: File, plain: String): Boolean {
+            // First, so that only a few names are held while the whole
+            // file is parsed.
+            val names = readNames(part)?.takeIf { mayNameAll(it) } ?: return false
             // Parsed, not merely non-empty: a truncated JSON object is
             // perfectly plausible as bytes and useless as a meeting.
             val meeting = LightJson.orNull {
                 Meeting.fromJson(LightJson.parse(part.readText(), null, emptySet()))
             } ?: return false
-            if (!isRestorable(meeting, plain)) return false
+            if (!mayNameAll(meeting) || !isRestorable(meeting, plain)) return false
             val files = Trash.heldBy(meeting)
-            if (!mayName(files)) return false
+            if (names.id != meeting.id || Trash.heldBy(names) != files) return false
+            if (!mayName(files) || !mayHold(costOf(files))) return false
             if (library.othersName(meeting.id, files) || trash.holdsAny(files)) return false
             try {
                 // If this throws, the meeting is not restored.
@@ -622,6 +700,7 @@ object BackupManager {
             // it may be saved again.
             MeetingStore.forgetDeleted(meeting.id)
             namedCount += count(files)
+            heldChars += costOf(files)
             named.getValue(Kind.AUDIO).addAll(files.audio)
             named.getValue(Kind.PHOTO).addAll(files.photos)
             named.getValue(Kind.ATTACHMENT).addAll(files.attachments)
@@ -629,6 +708,14 @@ object BackupManager {
         }
 
         private fun file(zip: InputStream, kind: Kind, plain: String) {
+            // Missing here from a meeting that may be kept: staged, and moved
+            // at the end only if that meeting was kept ([moveNamedFiles]).
+            val owner = library.ownerOf(kind, plain, replace)
+            if (owner != null && !trashed(kind, plain) && !File(live(kind), plain).exists()) {
+                missing.getValue(kind)[plain] = owner
+                stage(zip, staged(kind), plain, Long.MAX_VALUE)
+                return
+            }
             // Never to be written, whatever the rest of the archive holds,
             // so not worth the space: a file of a meeting that stays as it
             // is on this phone, or one a copy that was not restored names.
@@ -639,10 +726,26 @@ object BackupManager {
             stage(zip, staged(kind), plain, Long.MAX_VALUE)
         }
 
-        private fun keptOrTrashed(kind: Kind, name: String): Boolean = when (kind) {
-            Kind.PHOTO -> trash.keepsPhoto(name) || kept.keepsPhoto(name)
-            Kind.AUDIO -> trash.keepsAudio(name) || kept.keepsAudio(name)
-            Kind.ATTACHMENT -> trash.keepsAttachment(name) || kept.keepsAttachment(name)
+        private fun keptOrTrashed(kind: Kind, name: String): Boolean = trashed(kind, name) || when (kind) {
+            Kind.PHOTO -> kept.keepsPhoto(name)
+            Kind.AUDIO -> kept.keepsAudio(name)
+            Kind.ATTACHMENT -> kept.keepsAttachment(name)
+        }
+
+        private fun trashed(kind: Kind, name: String): Boolean = when (kind) {
+            Kind.PHOTO -> trash.keepsPhoto(name)
+            Kind.AUDIO -> trash.keepsAudio(name)
+            Kind.ATTACHMENT -> trash.keepsAttachment(name)
+        }
+
+        /**
+         * True when the staged [name] is a file missing here that a meeting
+         * kept in this run names itself, and no meeting in Recently deleted
+         * names: see [Library.ownerOf].
+         */
+        private fun fills(kind: Kind, name: String): Boolean {
+            val owner = missing.getValue(kind)[name] ?: return false
+            return owner in keptIds && !trashed(kind, name)
         }
 
         /**
@@ -667,7 +770,6 @@ object BackupManager {
             var done = false
             try {
                 target.outputStream().use { out ->
-                    val buffer = ByteArray(IO_BUFFER)
                     var total = 0L
                     while (true) {
                         val n = zip.read(buffer)
@@ -693,24 +795,41 @@ object BackupManager {
 
         /**
          * Moves into place the staged files that a meeting restored in this
-         * run names; the rest go with the staging directory. Never throws:
-         * it also runs as a restore fails.
+         * run names, and those missing here that a kept meeting names
+         * ([fills]), never over a file that is there by now; the rest go
+         * with the staging directory. Never throws: it also runs as a
+         * restore fails.
          */
         private fun moveNamedFiles() {
+            // By the names wanted, never by listing the staging directory,
+            // which can hold as many files as the archive has entries: more
+            // names than the heap holds at once.
             for (kind in Kind.values()) {
-                val names = named.getValue(kind)
-                for (file in staged(kind).listFiles().orEmpty()) {
-                    val name = file.name
-                    if (name !in names || keptOrTrashed(kind, name)) continue
-                    val moved = try {
-                        val target = File(live(kind), name)
-                        isUnder(live(kind), target) && moveInto(file, target)
-                    } catch (_: Exception) {
-                        false
-                    }
-                    if (!moved) skipped++
+                for (name in named.getValue(kind)) {
+                    if (!fills(kind, name) && !keptOrTrashed(kind, name)) moveStaged(kind, name, fill = false)
+                }
+                for (name in missing.getValue(kind).keys) {
+                    if (fills(kind, name)) moveStaged(kind, name, fill = true)
                 }
             }
+        }
+
+        /** The staged file [name] of [kind], if one was staged, moved into place; see [moveNamedFiles]. */
+        private fun moveStaged(kind: Kind, name: String, fill: Boolean) {
+            val file = File(staged(kind), name)
+            if (!file.isFile) return
+            val moved = try {
+                val target = File(live(kind), name)
+                when {
+                    !isUnder(live(kind), target) -> false
+                    // There by now: nothing is missing any more.
+                    fill && target.exists() -> true
+                    else -> moveInto(file, target)
+                }
+            } catch (_: Exception) {
+                false
+            }
+            if (!moved) skipped++
         }
 
         /**
@@ -793,6 +912,27 @@ object BackupManager {
             return owner != null && owner !in replace
         }
 
+        /**
+         * The one meeting, not one of [replace], whose copy here names
+         * [name] itself: as its recording, a photo or an attachment, not as
+         * a file named after its recording (the waveform cache, the
+         * clear-voice copy), which is made again here and never backed up.
+         * Null otherwise. When that meeting is kept and the file is missing
+         * here, a restore brings it from the backup ([Restore]).
+         */
+        fun ownerOf(kind: Kind, name: String, replace: Set<String>): String? {
+            val owner = owners.getValue(kind)[name] ?: return null
+            // SHARED has no copy.
+            val copy = copies[owner] ?: return null
+            if (owner in replace) return null
+            val own = when (kind) {
+                Kind.AUDIO -> copy.audioFile == name
+                Kind.PHOTO -> name in copy.photos
+                Kind.ATTACHMENT -> copy.attachmentsList.any { it.file == name }
+            }
+            return owner.takeIf { own }
+        }
+
         private companion object {
             /** Stands for more than one meeting. Not a file name, so never an id. */
             const val SHARED = "/"
@@ -828,9 +968,31 @@ object BackupManager {
      * (what an earlier one left when its process died) and at its end.
      */
     internal fun clearStaging(filesDir: File) {
-        File(filesDir, STAGING_DIR).deleteRecursively()
+        deleteTree(File(filesDir, STAGING_DIR))
         File(filesDir, "$VOICES.restore").delete()
-        File(filesDir, "$VOICE_AUDIO_DIR.restore").deleteRecursively()
+        deleteTree(File(filesDir, "$VOICE_AUDIO_DIR.restore"))
+    }
+
+    /**
+     * Deletes [file] and, for a directory, everything in it, reading the
+     * directory one entry at a time: a restore's staging can hold as many
+     * files as an archive has entries, and their names at once could be
+     * more than the heap holds (File.deleteRecursively lists each directory
+     * whole). Never follows a link. What cannot be deleted stays for the
+     * next restore or the next start.
+     */
+    private fun deleteTree(file: File) {
+        try {
+            val path = file.toPath()
+            if (java.nio.file.Files.isDirectory(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                java.nio.file.Files.newDirectoryStream(path).use { entries ->
+                    for (entry in entries) deleteTree(entry.toFile())
+                }
+            }
+        } catch (_: Exception) {
+            // Left for the next try.
+        }
+        file.delete()
     }
 
     /**
@@ -845,7 +1007,8 @@ object BackupManager {
     /**
      * The meetings a restore without replaceExisting keeps as they are on
      * this phone, and the files they name: neither those the phone's copy
-     * names nor those the backup's copy names are written. So a kept
+     * names nor those the backup's copy names are written, apart from a
+     * file the phone's copy names that is missing here (Restore). So a kept
      * meeting's recording, photos and attachments stay the phone's, and
      * nothing lands that no meeting refers to. Asked again once every
      * entry has been read ([Restore]), so it holds whether a meeting's
@@ -898,16 +1061,40 @@ object BackupManager {
      * in a crafted backup would make deleting that meeting delete the
      * voiceprints, and an id like that would make saving it overwrite them.
      * The id must also match the file it arrives in, or the first save would
-     * write a second copy of the meeting under another name. A backup this
+     * write a second copy of the meeting under another name. Every name is
+     * at most as long as a file name can be ([isFileName]): no such file can
+     * exist, and a restore holds every name until it ends. A backup this
      * app wrote always passes; one that fails is counted as skipped.
      */
     internal fun isRestorable(meeting: Meeting, fileName: String): Boolean =
-        SafeFiles.isPlainName(fileName) &&
+        isFileName(fileName) &&
             fileName == "${meeting.id}.json" &&
-            (meeting.audioFile == null || SafeFiles.isPlainName(meeting.audioFile)) &&
-            (meeting.clearVoiceFile == null || SafeFiles.isPlainName(meeting.clearVoiceFile)) &&
-            meeting.photos.all { SafeFiles.isPlainName(it) } &&
-            meeting.attachmentsList.all { SafeFiles.isPlainName(it.file) }
+            (meeting.audioFile == null || isFileName(meeting.audioFile)) &&
+            (meeting.clearVoiceFile == null || isFileName(meeting.clearVoiceFile)) &&
+            meeting.photos.all { isFileName(it) } &&
+            meeting.attachmentsList.all { isFileName(it.file) }
+
+    /**
+     * True when no file [meeting] names is longer than a file name can be
+     * ([MAX_NAME_BYTES]); for a copy that is not restored, whose names that
+     * are not plain are left out of Trash.heldBy anyway.
+     */
+    private fun namesFit(meeting: Meeting): Boolean =
+        meeting.audioFile.let { it == null || fitsNameMax(it) } &&
+            meeting.clearVoiceFile.let { it == null || fitsNameMax(it) } &&
+            meeting.photos.all { fitsNameMax(it) } &&
+            meeting.attachmentsList.all { fitsNameMax(it.file) }
+
+    /**
+     * A plain name of at most [MAX_NAME_BYTES] bytes in UTF-8: one a file
+     * on the phone can have.
+     */
+    internal fun isFileName(name: String?): Boolean =
+        name != null && SafeFiles.isPlainName(name) && fitsNameMax(name)
+
+    private fun fitsNameMax(name: String): Boolean =
+        // A character is at least one byte, so a longer name is never encoded.
+        name.length <= MAX_NAME_BYTES && name.toByteArray(Charsets.UTF_8).size <= MAX_NAME_BYTES
 
     private fun addDir(
         zip: ZipOutputStream,
@@ -963,6 +1150,25 @@ object BackupManager {
      * of a restore.
      */
     internal const val MAX_MEETING_FILES = 10_000
+
+    /** The longest file name the phone's filesystems allow, in bytes (NAME_MAX). */
+    internal const val MAX_NAME_BYTES = 255
+
+    /**
+     * What the names and ids one restore holds until it ends may cost in
+     * all, counted as their characters plus [NAME_COST] each: a few MB of
+     * heap, and room for well over ten thousand meetings with their files.
+     */
+    internal const val MAX_HELD_CHARS = 8_000_000L
+
+    /** What holding one more name costs beside its characters (the string and its place in a set). */
+    private const val NAME_COST = 32
+
+    /**
+     * The most banked voice audio files one restore stages: one per voice
+     * profile, far more than anyone enrols, and few enough to list.
+     */
+    internal const val MAX_VOICE_AUDIO_FILES = 1_000
 
     /** The longest list of voice profiles restored; it too is parsed whole. */
     private const val MAX_VOICES_BYTES = 16L * 1024 * 1024
