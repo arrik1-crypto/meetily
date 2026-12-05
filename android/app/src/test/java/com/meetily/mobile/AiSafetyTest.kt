@@ -10,6 +10,8 @@ import com.meetily.mobile.summarize.AiProvenance
 import com.meetily.mobile.summarize.SummaryTemplates
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -178,6 +180,35 @@ class AiSafetyTest {
     fun noNoticesLeaveTheTextAlone() {
         assertEquals("  text  ", AiDisclaimers.appendTo("  text  ", emptyList()))
         assertEquals("  text  ", AiDisclaimers.prependTo("  text  ", emptyList()))
+    }
+
+    @Test
+    fun copyIsTheAppsOwnEvenWithoutNoticesSoItsClipIsMarkedSensitive() {
+        // A standup summary has no notice; its copy is still the app's own,
+        // the selection as it is (formatting kept, as the system's Copy).
+        val selected: CharSequence = StringBuilder("Standup: ship on Friday")
+        assertSame(selected, DisclaimerViews.selectionText(true, selected, emptyList()))
+        // Share without notices is left to the system.
+        assertNull(DisclaimerViews.selectionText(false, selected, emptyList()))
+        // With a notice, both carry it once, as plain text.
+        assertEquals(
+            "Standup: ship on Friday\n\n$clinical",
+            DisclaimerViews.selectionText(true, selected, listOf(clinical))
+        )
+        assertEquals(
+            "Standup: ship on Friday\n\n$legal",
+            DisclaimerViews.selectionText(false, selected, listOf(legal))
+        )
+        // And the selection's Copy asks it, with no way out for a text without notices.
+        val source = listOf("src/main/java", "app/src/main/java", "android/app/src/main/java")
+            .map { java.io.File(it, "com/meetily/mobile/DisclaimerViews.kt") }
+            .firstOrNull { it.isFile }
+        assertTrue("DisclaimerViews.kt not found", source != null)
+        val click = source!!.readText()
+            .substringAfter("override fun onActionItemClicked(")
+            .substringBefore("override fun onDestroyActionMode(")
+        assertTrue(click, "selectionText(id == android.R.id.copy," in click)
+        assertFalse(click, "isEmpty()) return false" in click)
     }
 
     @Test
