@@ -4,6 +4,7 @@ import com.meetily.mobile.data.ActionItem
 import com.meetily.mobile.data.AtomicJson
 import com.meetily.mobile.data.Attachment
 import com.meetily.mobile.data.BackupManager
+import com.meetily.mobile.data.CopyAside
 import com.meetily.mobile.data.LightJson
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.SafeFiles
@@ -239,6 +240,31 @@ class LibraryStoreTest {
         assertFalse(
             BackupManager.isRestorable(
                 sample().apply { attachmentsList.add(Attachment("..", "x")) }, "m1.json"
+            )
+        )
+    }
+
+    @Test
+    fun restore_refusesAPhotoOrAttachmentNamedLikeTheFolderCopiesGoIn() {
+        // A file of that name in photos or attachments would stop every
+        // later photo or file being added from a meeting page.
+        assertEquals(".copying", CopyAside.DIR)
+        assertFalse(
+            BackupManager.isRestorable(sample().apply { photos.add(CopyAside.DIR) }, "m1.json")
+        )
+        assertFalse(
+            BackupManager.isRestorable(
+                sample().apply { attachmentsList.add(Attachment(CopyAside.DIR, "x")) }, "m1.json"
+            )
+        )
+        // Names the app gives its own files still pass.
+        assertTrue(
+            BackupManager.isRestorable(
+                sample().apply {
+                    photos.add("m1_1732000000000.jpg")
+                    attachmentsList.add(Attachment("m1_1732000000000_.copying", ".copying"))
+                },
+                "m1.json"
             )
         )
     }

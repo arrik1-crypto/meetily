@@ -1063,16 +1063,19 @@ object BackupManager {
      * The id must also match the file it arrives in, or the first save would
      * write a second copy of the meeting under another name. Every name is
      * at most as long as a file name can be ([isFileName]): no such file can
-     * exist, and a restore holds every name until it ends. A backup this
-     * app wrote always passes; one that fails is counted as skipped.
+     * exist, and a restore holds every name until it ends. No photo or
+     * attachment takes the name of the folder copies are written in
+     * (CopyAside.DIR): a file there would stop every later one being added.
+     * A backup this app wrote always passes; one that fails is counted as
+     * skipped.
      */
     internal fun isRestorable(meeting: Meeting, fileName: String): Boolean =
         isFileName(fileName) &&
             fileName == "${meeting.id}.json" &&
             (meeting.audioFile == null || isFileName(meeting.audioFile)) &&
             (meeting.clearVoiceFile == null || isFileName(meeting.clearVoiceFile)) &&
-            meeting.photos.all { isFileName(it) } &&
-            meeting.attachmentsList.all { isFileName(it.file) }
+            meeting.photos.all { isFileName(it) && it != CopyAside.DIR } &&
+            meeting.attachmentsList.all { isFileName(it.file) && it.file != CopyAside.DIR }
 
     /**
      * True when no file [meeting] names is longer than a file name can be
