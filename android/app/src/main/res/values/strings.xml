@@ -832,7 +832,7 @@
          approved certificate, whose certificate Android does not accept. -->
     <string name="endpoint_tls_unverified">Nothing was sent to %1$s: Recap could not make a verified https connection. If this is your own server with a certificate of its own, open Settings and tap Save to check it.</string>
     <!-- The server could not be reached (not on the local network). -->
-    <string name="endpoint_failed_unreachable">Couldn't reach the AI endpoint at %1$s.</string>
+    <string name="endpoint_failed_unreachable">Couldn\'t reach the AI endpoint at %1$s.</string>
     <!-- %2$d is the HTTP status code. -->
     <string name="endpoint_failed_status">The AI endpoint at %1$s answered with an error (HTTP %2$d).</string>
     <!-- HTTP 401 or 403 while a saved key was held back because it was
