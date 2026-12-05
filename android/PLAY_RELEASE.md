@@ -1329,9 +1329,10 @@ strongest conversion line this app has.
   when a report is stored ("Attach the last crash report?", with the
   date it was saved: Attach, Don't attach or Cancel); without the
   report the draft holds only the app version, Android version, phone
-  model and time. So a user's bug report carries a crash trace only when
-  they chose to attach it, and a crash older than 30 days cannot be
-  asked for any more: ask for the report soon after the crash.
+  maker and model, the ABI and the time. So a user's bug report
+  carries a crash trace only when they chose to attach it, and a crash
+  older than 30 days cannot be asked for any more: ask for the report
+  soon after the crash.
 - **Bundled SDKs that send data to Google**: only ML Kit text recognition
   (diagnostics, as declared in section 4). AndroidX emoji2, which
   appcompat pulls in, asks Google Play services on the phone for an emoji
@@ -2739,7 +2740,9 @@ says what it costs.
   own certificate can be approved, the first approval is trust on first
   use, and the feature ships untested on a phone until the
   approved-certificate checks 1 to 5 pass (Device checks below; if they
-  fail, its three commits can be reverted cleanly).
+  fail, its three commits can be reverted, with the conflicts that the
+  review fixes e0bea14 and 6774fb2 left in SettingsActivity, LlmClient
+  and EndpointApprovalTest resolved by hand).
 - [ ] *Decision* (3.23.0-beta1, notification buttons): Pause/Resume and
   Finish on the recording notification, Cancel and Cancel all on
   imports, Stop on clear voice, passage removal and re-timing, and
@@ -4452,10 +4455,12 @@ a file to Recap, tap Add.
   are refused ("Recap adds at most 40 files at a time"); a web link, or
   one of Recap's own files shared back to it, is refused ("Nothing was
   added. Recap could not open what was shared this way.") and nothing
-  is fetched; rotating with the question up brings it back once; Add is
-  greyed out again briefly after Home and a return through Recents, or
-  a rotation, and a tap within half a second of the question appearing
-  adds nothing.
+  is fetched; a change that re-creates the screen with the question up
+  (a dark-theme switch, or a rotation on a tablet or unfolded foldable
+  on Android 16; phones keep this screen in portrait) brings it back
+  once; Add is greyed out again briefly after Home and a return through
+  Recents, or such a re-creation, and a tap within half a second of the
+  question appearing adds nothing.
 - [ ] Sharing on Android 9 to 12 (release check): the malformed-share
   cases in DEVICE_TEST_PLAN.md (P1-14), each during a recording, on
   Android 9 and, if available, 8.1, including a launch that carries one

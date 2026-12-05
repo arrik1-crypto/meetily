@@ -384,9 +384,10 @@ From Android 10, other apps cannot capture the audio Recap plays, for
 example with a screen recorder that records sound; Android's own features
 such as Live Caption still work. On Android 13 and later, text you copy with
 the selection toolbar's Copy from a meeting's summary, an Ask your library
-answer, the weekly digest or the pre-meeting brief is marked as sensitive,
-so the clipboard preview hides it; other text, and text copied with a
-keyboard shortcut, is not marked. Every AI
+answer, the weekly digest or the pre-meeting brief, and a Report AI output
+report that Recap copies because no email app could open it, is marked as
+sensitive, so the clipboard preview hides it; other text you copy, and text
+copied with a keyboard shortcut, is not marked. Every AI
 endpoint is checked against your Local-only AI setting before anything is
 sent, a plain http address is used only once you have confirmed it (see AI
 summaries and questions), and model files are only accepted over https.

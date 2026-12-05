@@ -327,7 +327,9 @@ Not triaged here:
         one with Android 8 to 10. They gate the feature's description:
         until they pass, nothing may say that approving a server's
         certificate works. If any fails, tell Claude: the feature's three
-        commits can be reverted cleanly.
+        commits can be reverted, with the conflicts that the review fixes
+        left in SettingsActivity, LlmClient and EndpointApprovalTest
+        resolved by hand.
     - The release checks, which DEVICE_TEST_PLAN.md runs first with the
       gates (its header lists them):
       - **Installing over the previous build** (S1.3 and S1.4, counted as

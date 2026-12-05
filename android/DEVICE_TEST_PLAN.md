@@ -1453,7 +1453,8 @@ Android 8 to 10. Checks 6 to 18 are 5.F15.
   the front and start it with `cert3.pem` and `key3.pem`. Tap **Forget
   certificate** (confirm), then **Save settings**. Summarise.
   **Expect:** no approval question; after saving, "Settings saved, but
-  Recap cannot use the certificate that <IP> presented. … The usual
+  Recap cannot use the certificate that https://<IP>:8443 presented. …
+  The usual
   reason is that it does not list <IP> as a subject alternative name. …".
   The summary is made on the phone, headed "Nothing was sent to <IP>:
   Recap could not make a verified https connection. …".
@@ -1473,9 +1474,9 @@ When P1-15 is done, stop the front and set Settings → Summaries back to
   cancel the prompt that appears; switch it off again, unlock, and tap
   **Save settings**. Leave Recap for 40 s and reopen it. Put the
   lock-screen notification setting back.
-  **Expect:** Android's prompt "Unlock to turn this off" before the
-  switch moves (3.23.0-beta1); cancelling puts the switch back on. After
-  the unlock and Save, Recap opens with no lock.
+  **Expect:** as soon as the switch moves off, Android's prompt "Unlock
+  to turn this off" (3.23.0-beta1); cancelling puts the switch back
+  on. After the unlock and Save, Recap opens with no lock.
   Covers: SEC 12 (partial: switching app lock off).
 
 ## 4. P2 platform specifics (8 min core)
@@ -1772,8 +1773,10 @@ and 200,000 lines, and one share or pick to 20 caption files, 16 MB and
 
 - [ ] **5.A8 (+)** (3 min) The Add button's wait. In Files share
   `share_test.vtt` to Recap. With "Add 1 file to Recap?" up, press Home
-  and come back through Recents within 30 s; then rotate the phone (with
-  auto-rotate on). Last, with the test app of P1-14, have it open the
+  and come back through Recents within 30 s; then switch Android's dark
+  theme in Quick Settings (a rotation re-creates this screen only on a
+  tablet or unfolded foldable on Android 16; phones keep it in
+  portrait). Last, with the test app of P1-14, have it open the
   share entry with a file of its own when you tap one of its buttons, and
   tap again at the same spot within half a second.
   **Expect:** each time the question comes back into view, **Add** is
@@ -2235,13 +2238,14 @@ to **On-device**.
   contents shown, the reason shows (3.23.0-beta1).
   Covers: SEC 7 (partial).
 - [ ] **5.F3** Still on the hotspot, change an unrelated setting ("Mute
-  recognizer chime while recording", say) and tap **Save settings**.
-  Summarise (refused, as in 5.F2), then open Settings, tap **Save
-  settings** and answer **Not now**. Summarise again, then tap **Save
-  settings** once more. Put the unrelated setting back.
-  **Expect:** the first Save asks nothing: "Settings saved". After the
-  refusal, Save asks "Use this address on this network?"; Not now saves
-  the rest, and summaries stay refused. The last Save asks nothing.
+  recognizer chime while recording", say), tap **Save settings** and
+  answer **Not now**; then tap **Save settings** again. Summarise
+  (refused, as in 5.F2), then open Settings, tap **Save settings** once
+  more and answer **Not now**. Put the unrelated setting back.
+  **Expect:** the first Save asks "Use this address on this network?",
+  because the refusals of 5.F2 on this network were noted; Not now saves
+  the rest, and summaries stay refused. The second Save asks nothing:
+  "Settings saved". After the refused summary, Save asks again.
   Covers: SEC 7 (partial).
 - [ ] **5.F4** Back on the home Wi-Fi, summarise. (+) Turn Wi-Fi off and on,
   then reboot, and summarise after each.
@@ -2274,7 +2278,8 @@ to **On-device**.
   plain-http question. After **Remove key** the key field is empty when
   Settings is reopened, and the request `nc` printed has no
   `Authorization:` line; after **Send** it has one.
-  Covers: SEC 7 (full, with S1.5 (+), 5.F1 to 5.F5).
+  Covers: SEC 7 (full, with S1.5 (+), 5.F1 to 5.F5, 5.F10, check 8 of
+  5.F15 and 5.F16 to 5.F18).
 - [ ] **5.F7 (+)** (2 min) Paste a key with a line break in the middle
   (copy two lines from a note) and tap **Save settings**. Then switch to
   **On-device** and Save.
@@ -2372,7 +2377,8 @@ to **On-device**.
      the front on 8444 and Save. **Expect:** while the first Save checks
      (up to 12 s), Save and the address, key and model fields are greyed
      out; then "Settings saved. Recap could not check the certificate of
-     <IP>, because it could not reach that address over https. …"; the
+     https://<IP>:8444, because it could not reach that address over
+     https. …"; the
      second Save shows no notice; the third shows the approval question.
   9. On the phone, in Termux (`pkg install socat openssl-tool`): make a
      certificate as in S0.4 but with `-addext
@@ -2456,7 +2462,7 @@ to **On-device**.
   **Expect:** the meeting nudge arrives at the event's start without
   another Save or a restart. Put the address of 5.F1 back and turn the
   nudges off again if you do not use them.
-  Covers: SEC 10 (partial: Save re-arms reminders and nudges).
+  Covers: SEC 7 (partial: Save re-arms reminders and nudges).
 
 ### 5.G Exports, copying and AI text (3 min core)
 
