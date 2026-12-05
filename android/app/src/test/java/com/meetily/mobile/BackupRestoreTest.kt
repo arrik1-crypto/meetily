@@ -718,8 +718,10 @@ class BackupRestoreTest {
                 )
             )
         )
-        assertEquals(1, result.restored)
-        assertEquals(1, result.skipped)
+        // A recording named like the clips folder is refused before anything
+        // is written (BackupManager.isRestorable), so the folder stays.
+        assertEquals(0, result.restored)
+        assertFalse("meetings/n1.json" in phone.files())
         assertEquals("a clip", phone.read("audio/clips/recap-clip-x1-1.wav"))
     }
 

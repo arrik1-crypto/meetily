@@ -7,6 +7,7 @@ import com.meetily.mobile.data.BackupManager
 import com.meetily.mobile.data.CopyAside
 import com.meetily.mobile.data.LightJson
 import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.data.PassageSwap
 import com.meetily.mobile.data.SafeFiles
 import com.meetily.mobile.data.TranscriptSegment
 import com.meetily.mobile.data.WordStamp
@@ -240,6 +241,26 @@ class LibraryStoreTest {
         assertFalse(
             BackupManager.isRestorable(
                 sample().apply { attachmentsList.add(Attachment("..", "x")) }, "m1.json"
+            )
+        )
+    }
+
+    @Test
+    fun restore_refusesARecordingNamedLikeAFolderInTheAudioFolder() {
+        // A file of that name in the audio folder, restored before the
+        // folder exists, would stop clips or passage removal working.
+        for (folder in listOf(com.meetily.mobile.export.ClipExporter.CLIPS_DIR, PassageSwap.WORK_DIR)) {
+            assertFalse(BackupManager.isRestorable(sample().apply { audioFile = folder }, "m1.json"))
+            assertFalse(BackupManager.isRestorable(sample().apply { clearVoiceFile = folder }, "m1.json"))
+        }
+        // Names the app gives its own recordings still pass.
+        assertTrue(
+            BackupManager.isRestorable(
+                sample().apply {
+                    audioFile = "m1.m4a"
+                    clearVoiceFile = "m1_clear.wav"
+                },
+                "m1.json"
             )
         )
     }

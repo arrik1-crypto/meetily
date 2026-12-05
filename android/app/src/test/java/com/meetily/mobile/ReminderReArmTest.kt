@@ -212,6 +212,26 @@ class ReminderReArmTest {
     }
 
     @Test
+    fun aWriteCutShortDoesNotTakeTheNextMarkWithIt() {
+        val log = File(folder.root, "reminder_restored")
+        Reminders.appendRestoreMarks(log, listOf("a"), now)
+        // A later write that failed part way: a line without its end.
+        log.appendText("$now meeting-trunc")
+        Reminders.appendRestoreMarks(log, listOf("b"), now + 1)
+        val marks = Reminders.readRestoreMarks(log)
+        // The next mark keeps its own line; the cut line stays on its own
+        // (at most it marks a name no meeting has).
+        assertEquals(now, marks[Reminders.restoredKey("a")])
+        assertEquals(now + 1, marks[Reminders.restoredKey("b")])
+        assertFalse(marks.keys.any { it.contains("meeting-truncb") || it.endsWith("b") && it != Reminders.restoredKey("b") })
+        // A log whose last line has no end yet: that line is left out.
+        log.appendText("${now + 2} c")
+        assertFalse(Reminders.restoredKey("c") in Reminders.readRestoreMarks(log))
+        // Read from the file or from its text, the marks are the same.
+        assertEquals(Reminders.restoreMarks(log.readText()), Reminders.readRestoreMarks(log))
+    }
+
+    @Test
     fun aMarkCutShortOrUnreadableIsLeftOutAndTheLaterOfTwoCounts() {
         val text = "$now a\n${now + 5} a\n${now - 5} b\njunk\n$now %zz\n $now c\n$now \nx d\n$now e"
         assertEquals(

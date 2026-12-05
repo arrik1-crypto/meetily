@@ -1066,16 +1066,27 @@ object BackupManager {
      * exist, and a restore holds every name until it ends. No photo or
      * attachment takes the name of the folder copies are written in
      * (CopyAside.DIR): a file there would stop every later one being added.
-     * A backup this app wrote always passes; one that fails is counted as
-     * skipped.
+     * Likewise no recording takes the name of a folder kept inside the audio
+     * folder ([AUDIO_FOLDERS]). A backup this app wrote always passes; one
+     * that fails is counted as skipped.
      */
     internal fun isRestorable(meeting: Meeting, fileName: String): Boolean =
         isFileName(fileName) &&
             fileName == "${meeting.id}.json" &&
-            (meeting.audioFile == null || isFileName(meeting.audioFile)) &&
-            (meeting.clearVoiceFile == null || isFileName(meeting.clearVoiceFile)) &&
+            (meeting.audioFile == null ||
+                (isFileName(meeting.audioFile) && meeting.audioFile !in AUDIO_FOLDERS)) &&
+            (meeting.clearVoiceFile == null ||
+                (isFileName(meeting.clearVoiceFile) && meeting.clearVoiceFile !in AUDIO_FOLDERS)) &&
             meeting.photos.all { isFileName(it) && it != CopyAside.DIR } &&
             meeting.attachmentsList.all { isFileName(it.file) && it.file != CopyAside.DIR }
+
+    /**
+     * Folders kept inside the audio folder: clips (ClipExporter) and the
+     * passage removal's work folder (PassageSwap). A restored recording of
+     * that name, written before the folder exists, would stop clips or
+     * passage removal working until its meeting is erased.
+     */
+    private val AUDIO_FOLDERS = setOf(com.meetily.mobile.export.ClipExporter.CLIPS_DIR, PassageSwap.WORK_DIR)
 
     /**
      * True when no file [meeting] names is longer than a file name can be

@@ -996,16 +996,56 @@ object Reminders {
             require(java.net.URLDecoder.decode(encoded, "UTF-8") == id) { "unmarkable meeting id" }
             lines.append(atMs).append(' ').append(encoded).append('\n')
         }
+        // Begin on a line of its own: a write cut short before this one
+        // left a line without its end, which must not take this mark with it.
+        lines.insert(0, '\n')
         java.io.FileOutputStream(file, true).use { it.write(lines.toString().toByteArray(Charsets.UTF_8)) }
     }
 
-    /** The marks in [file] as record entries ([restoredKey] to time); none when it cannot be read. */
+    /**
+     * The marks in [file] as record entries ([restoredKey] to time); none
+     * when it cannot be read. Read line by line, so memory is the marks, not
+     * the text. A log too large to hold even so is deleted: a mark only keeps
+     * a restored meeting's past reminders from being posted, and an
+     * unreadable log would otherwise stop every reminder from firing.
+     */
     internal fun readRestoreMarks(file: java.io.File): Map<String, Long> =
         try {
-            restoreMarks(file.readText())
+            if (!file.exists()) {
+                emptyMap()
+            } else {
+                val complete = endsWithLineEnd(file)
+                file.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                    restoreMarks(if (complete) lines else lines.withoutLast())
+                }
+            }
         } catch (_: java.io.IOException) {
             emptyMap()
+        } catch (_: OutOfMemoryError) {
+            runCatching { file.delete() }
+            emptyMap()
         }
+
+    /** True when [file] is empty or its last byte ends a line. */
+    private fun endsWithLineEnd(file: java.io.File): Boolean =
+        java.io.RandomAccessFile(file, "r").use { raf ->
+            val length = raf.length()
+            if (length == 0L) return@use true
+            raf.seek(length - 1)
+            raf.read() == '\n'.code
+        }
+
+    /** This sequence without its last element. */
+    private fun <T> Sequence<T>.withoutLast(): Sequence<T> = sequence {
+        val each = this@withoutLast.iterator()
+        if (!each.hasNext()) return@sequence
+        var held = each.next()
+        while (each.hasNext()) {
+            val next = each.next()
+            yield(held)
+            held = next
+        }
+    }
 
     /**
      * The marks a restore log's [text] holds, as record entries. A line
@@ -1013,9 +1053,13 @@ object Reminders {
      * not read are left out; of two marks for one meeting the later
      * counts. Pure — unit-tested.
      */
-    fun restoreMarks(text: String): Map<String, Long> {
+    fun restoreMarks(text: String): Map<String, Long> =
+        restoreMarks(text.substringBeforeLast('\n', "").splitToSequence('\n'))
+
+    /** The marks in [lines], each a whole line without its end, as record entries. Pure — unit-tested. */
+    fun restoreMarks(lines: Sequence<String>): Map<String, Long> {
         val out = LinkedHashMap<String, Long>()
-        for (line in text.substringBeforeLast('\n', "").split('\n')) {
+        for (line in lines) {
             val space = line.indexOf(' ')
             if (space <= 0) continue
             val at = line.substring(0, space).toLongOrNull() ?: continue
