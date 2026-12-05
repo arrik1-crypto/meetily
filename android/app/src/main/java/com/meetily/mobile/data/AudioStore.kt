@@ -50,18 +50,23 @@ object AudioStore {
     fun uriFor(context: Context, file: File): Uri =
         FileProvider.getUriForFile(context, authority(context), file)
 
-    fun delete(context: Context, name: String?) {
-        if (name.isNullOrBlank()) return
+    /**
+     * Deletes the recording [name] with the files named after it, apart
+     * from any name [keep] says another meeting names too
+     * (MeetingAssets.Shared); a kept clear-voice copy keeps its part file.
+     */
+    fun delete(context: Context, name: String?, keep: (String) -> Boolean = { false }) {
+        if (name.isNullOrBlank() || keep(name)) return
         val file = fileFor(context, name)
         file.delete()
         // Waveform caches the computed bars beside the audio; without this it
         // outlives the recording it describes, with nothing left to reach it.
-        File(file.absolutePath + ".peaks").delete()
+        if (!keep("$name.peaks")) File(file.absolutePath + ".peaks").delete()
         // The clear-voice copy is named after the recording it was made from
         // (ClearVoice), so it goes with it: finished, or still being written
         // (the writer then finds its file gone and keeps nothing). Every
         // path that deletes a meeting or its audio comes through here.
-        if (!ClearVoice.isCopyName(name)) {
+        if (!ClearVoice.isCopyName(name) && !keep(ClearVoice.copyNameFor(name))) {
             fileFor(context, ClearVoice.copyNameFor(name)).delete()
             fileFor(context, ClearVoice.partNameFor(name)).delete()
         }

@@ -26,7 +26,8 @@ import java.io.File
  *
  * Erasing goes through one function ([erase]) for the daily purge, "Delete
  * permanently" and "Empty", and that removes the same files as deleting a
- * meeting always has (MeetingAssets.deleteAll). Everything here touches
+ * meeting always has (MeetingAssets.deleteAll), apart from one another
+ * meeting names too. Everything here touches
  * files, so worker threads only, apart from [hasAny] and [ids], which only
  * list a small directory.
  */
@@ -184,7 +185,17 @@ class MeetingTrash(private val context: Context) {
     /** Erases [entries] for good; how many went. */
     @WorkerThread
     fun deleteForever(entries: Collection<Trash.Entry>): Int = synchronized(LOCK) {
-        entries.count { erase(it) }
+        val namers = namers()
+        entries.count { erase(it, namers) }
+    }
+
+    /**
+     * Who names what in the library and here (OrphanFiles.Namers), read
+     * once per batch of erases and only when one needs it. Caller holds
+     * [LOCK].
+     */
+    private fun namers(): Lazy<OrphanFiles.Namers> = lazy(LazyThreadSafetyMode.NONE) {
+        OrphanFiles.Namers(File(context.filesDir, "meetings"), folder.dir)
     }
 
     /**
@@ -199,6 +210,7 @@ class MeetingTrash(private val context: Context) {
         // file goes, since the files it names are the newer copy's too.
         for (copy in folder.stale()) folder.fileOf(copy).delete()
         var erased = 0
+        val namers = namers()
         for (entry in folder.entries()) {
             // The library is listed only when an entry needs a date.
             val date = if (entry.deletedAtMs < Trash.PLAUSIBLE_FROM_MS) {
@@ -211,7 +223,7 @@ class MeetingTrash(private val context: Context) {
                 continue
             }
             val savedAt = folder.fileOf(entry).lastModified()
-            if (Trash.isDue(entry.deletedAtMs, savedAt, nowMs) && erase(entry)) erased++
+            if (Trash.isDue(entry.deletedAtMs, savedAt, nowMs) && erase(entry, namers)) erased++
         }
         erased
     }
@@ -226,23 +238,28 @@ class MeetingTrash(private val context: Context) {
      * (MeetingAssets.deleteById) and the reminders showing for it, and the
      * files it named are left to OrphanSweep, which can tell once it is gone
      * that nothing names them. Should the same meeting be back in the
-     * library (never expected), those files are its files and stay. Caller
+     * library (never expected), those files are its files and stay. So does
+     * a file that another meeting, here or in the library, names too and
+     * that can be read ([namers]): it is that meeting's as well. Caller
      * holds [LOCK].
      */
-    private fun erase(entry: Trash.Entry): Boolean {
+    private fun erase(entry: Trash.Entry, namers: Lazy<OrphanFiles.Namers>): Boolean {
         val file = folder.fileOf(entry)
         if (!file.isFile) return false
         val meeting = folder.read(entry, MeetingAssets.FIELDS)
         val store = MeetingStore(context)
         if (meeting != null && !store.exists(entry.id) && !store.exists(meeting.id)) {
-            MeetingAssets.deleteAll(context, meeting)
+            MeetingAssets.deleteAll(context, meeting, namers.value.others(entry.id))
         } else if (meeting == null && !store.exists(entry.id)) {
             runCatching { MeetingAssets.deleteById(context, entry.id) }
             runCatching {
                 com.meetily.mobile.reminders.Reminders.forgetMeeting(context, entry.id, emptyList())
             }
         }
-        return file.delete()
+        val erased = file.delete()
+        // What it named is no longer kept for it by the erases after it.
+        if (erased && namers.isInitialized()) namers.value.forget(entry.id)
+        return erased
     }
 
     /**
@@ -278,7 +295,11 @@ class MeetingTrash(private val context: Context) {
     /**
      * The files the meetings here name, which a backup leaves out with
      * them. Not those of a meeting whose id is in the library too (never
-     * expected): they are that meeting's files.
+     * expected): they are that meeting's files. Nor a file that a meeting
+     * in the library names as well (one restored by an older build from a
+     * crafted backup could name another meeting's): it is backed up with
+     * that meeting. The library is read only when something here names a
+     * file.
      */
     @WorkerThread
     fun held(): Trash.Held {
@@ -290,7 +311,11 @@ class MeetingTrash(private val context: Context) {
             if (store.exists(meeting.id)) continue
             held += Trash.heldBy(meeting)
         }
-        return held
+        if (held == Trash.Held()) return held
+        val library = OrphanFiles.namedIn(File(context.filesDir, "meetings"))
+        return Trash.Held(
+            held.audio - library.audio, held.photos - library.photos, held.attachments - library.attachments
+        )
     }
 
     /**

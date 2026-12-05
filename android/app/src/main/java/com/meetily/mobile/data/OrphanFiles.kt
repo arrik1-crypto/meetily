@@ -106,6 +106,80 @@ object OrphanFiles {
     }
 
     /**
+     * The files the meetings in [meetingsDir] name, of those that can be
+     * read: what a backup must not leave out with Recently deleted
+     * (MeetingTrash.held), whatever a meeting there names as well.
+     */
+    fun namedIn(meetingsDir: File): Trash.Held {
+        val audio = HashSet<String>()
+        val photos = HashSet<String>()
+        val attachments = HashSet<String>()
+        for (file in meetingsDir.listFiles().orEmpty()) {
+            if (!file.isFile || !file.name.endsWith(MEETING_SUFFIX)) continue
+            val held = Trash.heldBy(read(file) ?: continue)
+            audio.addAll(held.audio)
+            photos.addAll(held.photos)
+            attachments.addAll(held.attachments)
+        }
+        return Trash.Held(audio, photos, attachments)
+    }
+
+    /**
+     * The meetings in [meetingsDir] (the library) and [trashDir] (Recently
+     * deleted) that can be read, each with its ids and the files it names,
+     * for erasing one of them for good (MeetingTrash.erase): a file another
+     * of them names is that meeting's too, and stays ([others]). A meeting
+     * is known by its file: a library file's name or a trash entry's id, so
+     * copies of one meeting in Recently deleted count as one meeting. One
+     * that cannot be read names nothing here: erasing goes on as before
+     * while one file is damaged, and OrphanSweep, which fails closed,
+     * judges what is left.
+     */
+    class Namers(meetingsDir: File, trashDir: File) {
+        private val meetings = HashMap<String, MutableList<Pair<String, Trash.Held>>>()
+
+        init {
+            for (file in meetingsDir.listFiles().orEmpty()) {
+                if (!file.isFile || !file.name.endsWith(MEETING_SUFFIX)) continue
+                add(file.name.removeSuffix(MEETING_SUFFIX), file)
+            }
+            for (file in trashDir.listFiles().orEmpty()) {
+                val entry = Trash.parse(file.name) ?: continue
+                if (file.isFile) add(entry.id, file)
+            }
+        }
+
+        private fun add(id: String, file: File) {
+            val meeting = read(file) ?: return
+            meetings.getOrPut(id) { ArrayList() }.add(meeting.id to Trash.heldBy(meeting))
+        }
+
+        /** The ids and files of every meeting here other than the one known as [id]. */
+        fun others(id: String): References {
+            val ids = HashSet<String>()
+            val audio = HashSet<String>()
+            val photos = HashSet<String>()
+            val attachments = HashSet<String>()
+            for ((known, copies) in meetings) {
+                if (known == id) continue
+                ids.add(known)
+                for ((own, held) in copies) {
+                    ids.add(own)
+                    audio.addAll(held.audio)
+                    photos.addAll(held.photos)
+                    attachments.addAll(held.attachments)
+                }
+            }
+            return References(ids, Trash.Held(audio, photos, attachments))
+        }
+
+        /** The meeting known as [id] is gone, and with it what it named. */
+        fun forget(id: String) {
+            meetings.remove(id)
+        }
+    }
+
+    /**
      * What [jobs] and the passage markers in [passageDir] hold: every
      * meeting id they name, and every staged file, direct import copy and
      * recording a passage removal swaps. Null when a marker cannot be read.
