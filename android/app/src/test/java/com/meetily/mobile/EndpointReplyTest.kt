@@ -368,8 +368,21 @@ class EndpointReplyTest {
         assertEquals(1024 * 1024, LlmClient.MAX_REPLY_CHARS)
         assertEquals(16 * 1024, LlmClient.MAX_ERROR_CHARS)
         assertEquals(100_000, LlmClient.MAX_ANSWER_CHARS)
-        assertEquals(20, LlmClient.PRIVATE_DEADLINE_MIN)
-        assertEquals(10, LlmClient.PUBLIC_DEADLINE_MIN)
+        // One overall limit for every endpoint, cloud ones included.
+        assertEquals(20, LlmClient.DEADLINE_MIN)
+    }
+
+    @Test
+    fun everyRequestHasAConnectionOfItsOwnAndAnUncompressedReply() {
+        val headers = LlmClient.REQUEST_HEADERS.toMap()
+        // Not kept for a later request, so the platform never sends this
+        // one again on a new connection after a kept one failed.
+        assertEquals("close", headers["Connection"])
+        // No gzip for the platform to inflate on its own.
+        assertEquals("identity", headers["Accept-Encoding"])
+        assertEquals("application/json", headers["Content-Type"])
+        // The key is added on its own, only when it may be sent.
+        assertFalse(headers.keys.any { it.equals("Authorization", ignoreCase = true) })
     }
 
     // --- A certificate approved in Settings (EndpointCertificate) -------------

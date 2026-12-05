@@ -457,8 +457,10 @@ class SummaryService : Service() {
             }
             if (llmFailure != null) {
                 // Whichever way this ends, kept or written as the on-device
-                // fallback, the screens and the notification say a local
-                // server was out of reach, with the way to the permission.
+                // fallback, the screens and the notification give the
+                // endpoint's failure sentence (localNetworkText, set for any
+                // failure of the endpoint), and the way to the permission
+                // when a local server was out of reach for want of it.
                 lastLocalNetworkText = localNetworkText
                 lastFailureHint = localNetworkHint
                 // A failed regeneration must not cost the user what they had.

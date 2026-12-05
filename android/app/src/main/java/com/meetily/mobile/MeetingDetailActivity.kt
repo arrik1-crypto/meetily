@@ -164,10 +164,12 @@ class MeetingDetailActivity : AppCompatActivity() {
                     // The summarizing UI comes down whatever the run saved.
                     requestSync(summaryDone = true)
                     // A failed run left the meeting as it was; say why nothing
-                    // changed. A local AI server out of reach is said either
-                    // way, also when the on-device fallback was written
-                    // instead. Its hint is a whole sentence, so it gets its
-                    // own wording rather than summary_failed_kept's brackets.
+                    // changed. The endpoint's failure sentence, which any
+                    // failure of the endpoint sets, not only a local server
+                    // out of reach, is said either way, also when the
+                    // on-device fallback was written instead. It is a whole
+                    // sentence, so it gets its own wording rather than
+                    // summary_failed_kept's brackets.
                     val lan = SummaryService.lastLocalNetworkText
                     val why = when {
                         lan != null && failed -> getString(R.string.platform_lan_summary_kept, lan)

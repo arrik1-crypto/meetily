@@ -822,34 +822,25 @@ object LlmClient {
     ): String {
         val vetted = EndpointGuard.vet(baseUrl, localOnly)
         val host = vetted.host
-        // A constrained endpoint (http, or https with Local-only on) was
-        // vetted as private, so it is connected to DIRECTLY. Through the
-        // system or Wi-Fi proxy, a cleartext request — transcript and API key
-        // — went to the proxy host, which the guard never looked at; and
-        // https failed outright, because the pin saw the proxy's address.
-        // Cloud endpoints keep the proxy: corporate networks may need it.
-        //
+        // What the handlers below need is declared here, before the try.
         // An https address on this phone or at a private IP literal can
         // carry a server certificate approved in Settings
-        // (EndpointCertificate). A request with one is always constrained,
-        // also with Local-only AI off. What the catch below needs is
-        // declared here, before the try.
+        // (EndpointCertificate).
         val approvable = vetted.scheme == "https" && EndpointCertificate.approvable(host)
         var approved: X509Certificate? = null
         var pinned = vetted.pinned
         var constrained = pinned.isNotEmpty()
-        var minutes = if (constrained) PRIVATE_DEADLINE_MIN else PUBLIC_DEADLINE_MIN
-        // The handshake, and for an approved certificate the check that it
-        // is the one presented, passed: from here a failure no longer means
-        // that nothing was sent.
-        var verified = false
-        var connection: HttpURLConnection? = null
-        var deadline: RequestDeadline? = null
+        val progress = Progress()
+        // Made before the try, not in the handlers below: an
+        // OutOfMemoryError is caught with the heap nearly full, and a
+        // handler that allocates can throw a second one, which no caller's
+        // catch stops.
+        val tooLarge = EndpointTrust.text(R.string.endpoint_failed_too_large, host)
+            .let { LlmEndpointException(it, it) }
+        val unusable = EndpointTrust.text(R.string.endpoint_failed_other, host)
+            .let { LlmEndpointException(it, it) }
         try {
-            val origin = EndpointOrigin.parse(baseUrl) ?: run {
-                val text = EndpointTrust.text(R.string.endpoint_failed_other, host)
-                throw LlmEndpointException(text, text)
-            }
+            val origin = EndpointOrigin.parse(baseUrl) ?: throw unusable
             // Refusals leave here, before any socket.
             val admission = EndpointTrust.admit(origin, vetted, apiKey)
             // Null for any host but localhost or a private IP literal;
@@ -861,7 +852,6 @@ object LlmClient {
                 // addresses come from the host's text, with no lookup.
                 pinned = EndpointCertificate.addressesOf(host)
                 constrained = true
-                minutes = PRIVATE_DEADLINE_MIN
             }
             val bearer = if (admission.sendKey) apiKey else ""
             if (!EndpointApproval.isValidKey(bearer)) throw keyFailure()
@@ -870,18 +860,84 @@ object LlmClient {
                 .put("model", model)
                 .put("messages", messages)
                 .put("temperature", 0.3)
-            val conn = (
-                if (constrained) URL(endpoint).openConnection(java.net.Proxy.NO_PROXY)
-                else URL(endpoint).openConnection()
-                ) as HttpURLConnection
-            connection = conn
-            val watch = RequestDeadline(minutes * 60_000L) {
-                try {
-                    conn.disconnect()
-                } catch (_: Exception) {
-                }
+            return exchange(endpoint, body, bearer, constrained, pinned, approved, vetted, admission, progress)
+        } catch (e: Exception) {
+            val expired = progress.expired
+            val refused = if (expired || progress.verified) {
+                null
+            } else {
+                certificateFailure(e, host, approvable, approved != null)
             }
-            deadline = watch
+            throw refused ?: typedFailure(e, host, expired, DEADLINE_MIN)
+        } catch (_: OutOfMemoryError) {
+            // An Error passes every caller's catch, and the process with a
+            // recording in it would end with it. The connection, and with it
+            // every buffer of the reply, was only in exchange's frame, gone
+            // by now (see RequestDeadline.cancel). What this cannot stop:
+            // the platform reads the status line, the headers and each
+            // chunk-size line of a reply into one buffer with no limit of
+            // its own, before any of this code sees a character, and while
+            // that buffer grows another thread can be the one that runs out.
+            throw tooLarge
+        } catch (_: StackOverflowError) {
+            throw unusable
+        }
+    }
+
+    /** What [exchange] leaves for [endpointChat]'s handlers. */
+    private class Progress {
+        /**
+         * The handshake, and for an approved certificate the check that it
+         * is the one presented, passed: from here a failure no longer means
+         * that nothing was sent.
+         */
+        @Volatile
+        var verified = false
+
+        /** The deadline ended the request. */
+        @Volatile
+        var expired = false
+    }
+
+    /**
+     * Sends [body] to [endpoint] on a connection of its own and reads the
+     * answer. The connection exists only in this frame and is disconnected
+     * here, whatever happens, so once a failure has left nothing still
+     * reaches the platform's buffers for it, the reply's included.
+     */
+    private fun exchange(
+        endpoint: String,
+        body: JSONObject,
+        bearer: String,
+        constrained: Boolean,
+        pinned: List<java.net.InetAddress>,
+        approved: X509Certificate?,
+        vetted: EndpointGuard.Vetted,
+        admission: EndpointTrust.Admission,
+        progress: Progress
+    ): String {
+        // A constrained endpoint (http, or https with Local-only on) was
+        // vetted as private, so it is connected to DIRECTLY. Through the
+        // system or Wi-Fi proxy, a cleartext request — transcript and API key
+        // — went to the proxy host, which the guard never looked at; and
+        // https failed outright, because the pin saw the proxy's address.
+        // Cloud endpoints keep the proxy: corporate networks may need it.
+        //
+        // An https address on this phone or at a private IP literal can
+        // carry a server certificate approved in Settings
+        // (EndpointCertificate). A request with one is always constrained,
+        // also with Local-only AI off.
+        val conn = (
+            if (constrained) URL(endpoint).openConnection(java.net.Proxy.NO_PROXY)
+            else URL(endpoint).openConnection()
+            ) as HttpURLConnection
+        val watch = RequestDeadline(DEADLINE_MIN * 60_000L) {
+            try {
+                conn.disconnect()
+            } catch (_: Exception) {
+            }
+        }
+        try {
             // Send to the address the guard approved, not to whatever the name
             // resolves to a second time on the way to the socket. Hostname
             // verification is untouched, and so is certificate validation
@@ -919,7 +975,7 @@ object LlmClient {
             // It limits each read; the deadline above limits the request.
             conn.readTimeout = if (constrained) PRIVATE_READ_TIMEOUT_MS else 180_000
             conn.doOutput = true
-            conn.setRequestProperty("Content-Type", "application/json")
+            for ((name, value) in REQUEST_HEADERS) conn.setRequestProperty(name, value)
             if (bearer.isNotEmpty()) {
                 try {
                     conn.setRequestProperty("Authorization", "Bearer $bearer")
@@ -947,37 +1003,17 @@ object LlmClient {
             approved?.let {
                 EndpointCertificate.requireApproved(conn as javax.net.ssl.HttpsURLConnection, it)
             }
-            verified = true
+            progress.verified = true
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            return readAnswer(conn, host, admission, watch)
-        } catch (e: Exception) {
-            val expired = deadline?.expired == true
-            val refused = if (expired || verified) {
-                null
-            } else {
-                certificateFailure(e, host, approvable, approved != null)
-            }
-            throw refused ?: typedFailure(e, host, expired, minutes)
-        } catch (_: OutOfMemoryError) {
-            // The reply's buffers belong to readAnswer's frame, gone by now.
-            // An Error passes every caller's catch, and the process with a
-            // recording in it would end with it.
-            val text = EndpointTrust.text(R.string.endpoint_failed_too_large, host)
-            throw LlmEndpointException(text, text)
-        } catch (_: StackOverflowError) {
-            val text = EndpointTrust.text(R.string.endpoint_failed_other, host)
-            throw LlmEndpointException(text, text)
+            return readAnswer(conn, vetted.host, admission, watch)
         } finally {
-            deadline?.cancel()
-            connection?.disconnect()
+            progress.expired = watch.expired
+            watch.cancel()
+            conn.disconnect()
         }
     }
 
-    /**
-     * The answer in [connection]'s reply, read within [MAX_REPLY_CHARS].
-     * Its own function, so the reply's buffers are out of reach once a
-     * failure is caught above.
-     */
+    /** The answer in [connection]'s reply, read within [MAX_REPLY_CHARS]. */
     private fun readAnswer(
         connection: HttpURLConnection,
         host: String,
@@ -1127,11 +1163,34 @@ object LlmClient {
     private const val PRIVATE_READ_TIMEOUT_MS = 15 * 60 * 1000
 
     /**
+     * What every request asks for besides its body and key.
+     *
+     * No compression: without this header the platform asks for gzip and
+     * inflates the reply itself, and reads the gzip header's file name and
+     * comment fields with no limit. Uncompressed, the character limit of
+     * [ReplyReader] also limits the bytes of the body.
+     *
+     * A connection for this request only: the platform keeps a connection
+     * for the next request to the same server, and when a kept connection
+     * fails after the request was written it sends the request again on a
+     * new one, opened on whatever network is current then, without the
+     * check (EndpointTrust.admit) this request passed. On a connection used
+     * once there is nothing it sends again.
+     */
+    internal val REQUEST_HEADERS = listOf(
+        "Content-Type" to "application/json",
+        "Accept-Encoding" to "identity",
+        "Connection" to "close"
+    )
+
+    /**
      * Decoded characters read from a reply. The parsed tree, not the text,
      * is what costs memory: measured with the platform's parser at 15 to 37
      * bytes of heap per character of JSON, so roughly 20 to 45 MB for a
      * moment at this limit, text and builder included. A real reply is a
-     * fraction of [MAX_ANSWER_CHARS].
+     * fraction of [MAX_ANSWER_CHARS]. It limits the body only: the status
+     * line, the headers and chunk-size lines are read by the platform,
+     * with no limit of its own (see endpointChat's OutOfMemoryError).
      */
     internal const val MAX_REPLY_CHARS = 1024 * 1024
 
@@ -1142,10 +1201,10 @@ object LlmClient {
     internal const val MAX_ANSWER_CHARS = 100_000
 
     /**
-     * Minutes one request may take in all. A private endpoint has a 15
-     * minute idle limit per read and gets that with a margin; a cloud one
-     * has three minutes per read.
+     * Minutes one request may take in all, for every endpoint. A private
+     * endpoint has a 15 minute idle limit per read and gets that with a
+     * margin; a cloud one has three minutes per read, and a slow provider
+     * on a long meeting gets the same time in all.
      */
-    internal const val PRIVATE_DEADLINE_MIN = 20
-    internal const val PUBLIC_DEADLINE_MIN = 10
+    internal const val DEADLINE_MIN = 20
 }

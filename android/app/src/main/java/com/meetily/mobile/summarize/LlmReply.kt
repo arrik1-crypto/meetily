@@ -67,11 +67,18 @@ internal object ReplyReader {
  * caller's [onExpire] disconnects, which ends a blocked read; the reader
  * also asks [expired] between reads, for a platform where it does not.
  */
-internal class RequestDeadline(private val millis: Long, private val onExpire: () -> Unit) {
+internal class RequestDeadline(private val millis: Long, onExpire: () -> Unit) {
 
     @Volatile
     var expired = false
         private set
+
+    /**
+     * Dropped at [cancel]: a watcher not yet gone then reaches nothing of
+     * the caller's, the connection and the buffers of its reply included.
+     */
+    @Volatile
+    private var onExpire: (() -> Unit)? = onExpire
 
     @Volatile
     private var cancelled = false
@@ -88,7 +95,7 @@ internal class RequestDeadline(private val millis: Long, private val onExpire: (
             if (cancelled) return@Thread
             expired = true
             try {
-                onExpire()
+                onExpire?.invoke()
             } catch (_: Throwable) {
             }
         }
@@ -101,6 +108,7 @@ internal class RequestDeadline(private val millis: Long, private val onExpire: (
     /** Safe to call twice, before [start] and after expiry. */
     fun cancel() {
         cancelled = true
+        onExpire = null
         thread?.interrupt()
     }
 }
