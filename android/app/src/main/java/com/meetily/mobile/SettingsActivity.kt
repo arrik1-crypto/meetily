@@ -714,7 +714,8 @@ class SettingsActivity : AppCompatActivity() {
      * while it is the endpoint in use; an address saved otherwise stays
      * unconfirmed and is refused until a Save with it in use. A name is
      * looked up off the main thread, for at most [PROBE_TIMEOUT_MS], with
-     * Save disabled meanwhile; "localhost" and an IP literal need no lookup.
+     * the endpoint's fields held meanwhile ([holdEndpointFields]);
+     * "localhost" and an IP literal need no lookup.
      * Any other address goes on to the certificate step ([checkCertificate]).
      */
     private fun checkPlainHttp(plan: SavePlan) {
@@ -730,14 +731,13 @@ class SettingsActivity : AppCompatActivity() {
             onProbe(plan, origin, it)
             return
         }
-        val saveButton = findViewById<View>(R.id.saveButton)
-        saveButton.isEnabled = false
+        holdEndpointFields(true)
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
         var answered = false
         fun deliver(probe: EndpointTrust.Probe) {
             if (answered) return
             answered = true
-            saveButton.isEnabled = true
+            holdEndpointFields(false)
             if (isFinishing || isDestroyed) return
             onProbe(plan, origin, probe)
         }
@@ -820,7 +820,8 @@ class SettingsActivity : AppCompatActivity() {
      * (EndpointApproval.shouldCheckCertificate); any other address, a name
      * included, goes straight on, with no lookup and no connection. The
      * check is up to three handshakes and no request, off the main thread,
-     * for at most [CERT_CHECK_TIMEOUT_MS], with Save disabled meanwhile.
+     * for at most [CERT_CHECK_TIMEOUT_MS], with the endpoint's fields held
+     * meanwhile ([holdEndpointFields]).
      */
     private fun checkCertificate(plan: SavePlan) {
         if (isFinishing || isDestroyed) return
@@ -835,8 +836,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         // "Could not check" is said only for an address changed in this Save.
         val changed = origin.key != settings.llmOriginKey
-        val saveButton = findViewById<View>(R.id.saveButton)
-        saveButton.isEnabled = false
+        holdEndpointFields(true)
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
         var answered = false
         val slow = Runnable {
@@ -850,7 +850,7 @@ class SettingsActivity : AppCompatActivity() {
             answered = true
             handler.removeCallbacks(slow)
             handler.removeCallbacks(timeout)
-            saveButton.isEnabled = true
+            holdEndpointFields(false)
             if (isFinishing || isDestroyed) return
             onCertificate(plan, origin, found, changed)
         }
@@ -861,6 +861,19 @@ class SettingsActivity : AppCompatActivity() {
             val found = EndpointCertificate.checkAt(origin.host, origin.port)
             runOnUiThread { deliver(found) }
         }.start()
+    }
+
+    /**
+     * Save and the fields its plan was read from, held while a check of the
+     * address runs off the main thread. The plan already holds the address
+     * and key; an edit made meanwhile would be overwritten when the check
+     * answers, or not saved, with nothing said.
+     */
+    private fun holdEndpointFields(hold: Boolean) {
+        findViewById<View>(R.id.saveButton).isEnabled = !hold
+        urlInput.isEnabled = !hold
+        keyInput.isEnabled = !hold
+        modelInput.isEnabled = !hold
     }
 
     private fun onCertificate(
@@ -1033,6 +1046,11 @@ class SettingsActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         if (keyInput.text.toString().trim() != plan.key) keyInput.setText(plan.key)
         persistAll(plan)
+        // Nudge/reminder alarms depend on the just-saved settings: re-armed
+        // now, not when a notice below is closed, which a screen re-created
+        // meanwhile never does. Best effort: nothing else catches on this
+        // thread.
+        Thread { runCatching { Reminders.rescheduleAll(applicationContext) } }.start()
         renderCertificateStatus()
         // Each begins by saying the settings were saved, so no toast follows.
         val notice = plan.unresolvedHost?.let { getString(R.string.endpoint_saved_unconfirmed, it) }
@@ -1054,9 +1072,6 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun finishSave(toast: Boolean = true) {
-        // Nudge/reminder alarms depend on the just-saved settings. Best
-        // effort: nothing else catches on this thread.
-        Thread { runCatching { Reminders.rescheduleAll(applicationContext) } }.start()
         if (toast) Toast.makeText(this, R.string.settings_saved, Toast.LENGTH_SHORT).show()
         if (!askLocalNetworkAfterSave()) finish()
     }
@@ -1406,14 +1421,20 @@ class SettingsActivity : AppCompatActivity() {
      * An automatic summary against an endpoint would send the full text of
      * every meeting to it with the user never pressing anything. That needs
      * saying out loud once for each address, naming it, and re-saying if
-     * the engine or the address changes. With no usable address in the
-     * field there is no host to consent to: nothing is asked or granted, and
-     * the Save that stores an address asks (askAutoSend).
+     * the engine or the address changes. Asked here only for the saved
+     * address (EndpointApproval.switchAsks): with no usable address in the
+     * field, or one not saved yet, nothing is asked or granted, and the Save
+     * that stores the address asks (askAutoSend).
      */
     private fun confirmEndpointSummaries(): Boolean {
         if (settings.llmEngine == "local") return true
         val origin = fieldOrigin() ?: return true
-        if (settings.autoSendConsentFor(origin.key)) return true
+        if (!EndpointApproval.switchAsks(
+                origin.key, settings.llmOriginKey, settings.autoSendConsentFor(origin.key)
+            )
+        ) {
+            return true
+        }
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.auto_summary_endpoint_title, origin.host))
             .setMessage(getString(R.string.auto_summary_endpoint_body, origin.host))
@@ -1430,14 +1451,19 @@ class SettingsActivity : AppCompatActivity() {
     /**
      * The endpoint half of "name meetings from the transcript": it sends the
      * transcript to the endpoint unprompted, so it asks like the
-     * auto-summary does, for the address in the field. Declining keeps the
-     * switch on — titles are then taken on the device only — and is
+     * auto-summary does, and only for the saved address. Declining keeps
+     * the switch on — titles are then taken on the device only — and is
      * remembered for that address, so Save does not ask again.
      */
     private fun confirmEndpointTitles() {
         if (settings.llmEngine == "local") return
         val origin = fieldOrigin() ?: return
-        if (settings.autoSendConsentFor(origin.key)) return
+        if (!EndpointApproval.switchAsks(
+                origin.key, settings.llmOriginKey, settings.autoSendConsentFor(origin.key)
+            )
+        ) {
+            return
+        }
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.auto_title_endpoint_title, origin.host))
             .setMessage(getString(R.string.auto_title_endpoint_body, origin.host))

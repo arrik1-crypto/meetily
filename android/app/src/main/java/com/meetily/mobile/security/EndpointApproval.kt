@@ -310,6 +310,18 @@ object EndpointApproval {
         return AutoSendQuestion.NONE
     }
 
+    /**
+     * Whether turning on an automatic-send switch asks at once about
+     * [fieldOrigin], the address in the field (null when it has none). Its
+     * answer is written at once, into the one consent there is, so it is
+     * asked only for the saved address ([savedOrigin]) without a consent
+     * ([consented]). For an address not saved yet, an answer would replace
+     * the saved address's consent while Back keeps that address; the Save
+     * that stores the new one asks instead ([autoSendQuestion]).
+     */
+    fun switchAsks(fieldOrigin: String?, savedOrigin: String, consented: Boolean): Boolean =
+        fieldOrigin != null && fieldOrigin == savedOrigin && !consented
+
     /** What the one-time upgrade step binds; see [upgradeBindings]. */
     class Upgrade(
         /** The stored key's origin, or null to leave it unset. */

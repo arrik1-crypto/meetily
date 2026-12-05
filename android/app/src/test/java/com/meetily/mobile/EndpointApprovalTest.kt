@@ -313,6 +313,25 @@ class EndpointApprovalTest {
         )
     }
 
+    @Test
+    fun aSwitchAsksAtOnceOnlyAboutTheSavedAddress() {
+        // The saved address without a consent: asked, and written at once.
+        assertTrue(EndpointApproval.switchAsks(cloud, cloud, consented = false))
+        assertFalse(EndpointApproval.switchAsks(cloud, cloud, consented = true))
+        // Another address typed but not saved: an answer written now would
+        // replace the saved address's consent, and Back keeps that address.
+        // Nothing is asked or written; the Save that stores it asks.
+        assertFalse(EndpointApproval.switchAsks(lan, cloud, consented = false))
+        assertEquals(
+            AutoSendQuestion.SUMMARIES,
+            question(summaries = true, granted = true, consentOrigin = cloud, plan = lan)
+        )
+        // No address saved yet, or none in the field.
+        assertFalse(EndpointApproval.switchAsks(lan, "", consented = false))
+        assertFalse(EndpointApproval.switchAsks(null, cloud, consented = false))
+        assertFalse(EndpointApproval.switchAsks(null, "", consented = false))
+    }
+
     // --- The upgrade --------------------------------------------------------
 
     @Test
