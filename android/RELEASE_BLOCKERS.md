@@ -1,34 +1,41 @@
-# Release blockers: Recap 3.22.0-beta1
+# Release blockers: Recap 3.23.0-beta1
 
-Dated 2026-11-25. This file sorts the owner checklist in
+Dated 2026-12-05. This file sorts the owner checklist in
 [PLAY_RELEASE.md](PLAY_RELEASE.md) section 11 by what blocks the first
-Google Play submission. It reflects **3.22.0-beta1** (versionCode 117), the
-pre-release review fixes on `r1/integration`: five merged fix chains
-(merge tip `d3ddc47`), the docs commit that adds this file (`6891a73`),
-and the commits after it, all listed under D, up to the closing commit
-of the review series: the last commit of this series, which also brings
-this file and PLAY_RELEASE.md up to date. The version bump to
-3.22.0-beta1 (versionCode 117) is its own commit on top of this series,
-pushed together with it. It is a snapshot:
+Google Play submission. It reflects **3.23.0-beta1** (versionCode 118),
+the security fixes made on top of 3.22.0-beta1: ten fix chains in the
+app (reminders, restore, sharing to Recap, leftover files, the app lock,
+recording privacy, the AI endpoint, approved server certificates,
+exports and AI text, model files), merged at `26ed3dc`, and the build
+pipeline's changes, already on the Android branch up to `55ec8f5`. The
+version bump to 3.23.0-beta1 (versionCode 118) is its own commit on top
+of the fixes, pushed together with them (B1). It is a snapshot:
 PLAY_RELEASE.md remains the source of truth.
 
 **Where the items come from.** Sections 1 to 10 of PLAY_RELEASE.md have no
 checkboxes, so every open item is in section 11. Some prose steps in
 sections 1 to 10 also block the first upload; they are added here and
 marked *prose*. Items are named by their PLAY_RELEASE.md section and first
-words, not by line number: the file grew by about 700 lines in this
-release, and line numbers move with every edit.
+words, not by line number: line numbers move with every edit.
 
 **How each item was checked.** Against:
-- the code at the last commit of this series, the closing commit of the
-  review series (3.21.0-beta1 at `818d523` plus every review fix);
-- the APK that `818d523` published (`android/dist/meetily-android.apk`,
-  arm64-v8a only, libraries compressed);
-- the log of the CI run that built it (Build Android APK, run 45216817663,
-  on `9476ee2`).
+- the app code at `26ed3dc` (3.22.0-beta1 plus the app's security
+  fixes), and its JVM tests, compiled and run locally against Android's
+  implementation jar and hand-written AndroidX stubs (2,026 tests
+  passed);
+- the build pipeline at `55ec8f5` and its two CI runs, Build Android APK
+  runs 47442402247 and 47444367777, both green. The first was the first
+  run with the separate sign job: it printed both engine digests, showed
+  the certificate check on for all six engine downloads, built native
+  libraries of the same size as before, signed the APK with the upload
+  key in the sign job and published it through the new gate. The second
+  showed both recorded digests matching. Both built 3.22.0-beta1's app
+  code;
+- the APK and CI log of 3.22.0-beta1, for everything this release did
+  not change.
 
-No CI run has built the review fixes yet, and no AAB has ever been built
-by CI.
+No CI run has built the app's security fixes yet, no AAB has ever been
+built by CI, and nothing in 3.23.0-beta1 has run on a phone.
 
 **What the classes mean**
 
@@ -42,29 +49,34 @@ by CI.
     test), treat C1 as A. With a personal account, the health scope (A1)
     can make one C1 item blocking.
   - **C2:** after the first upload, or later.
-- **D. Stale or already done**, with the evidence. Items the review fixes
-  resolved are at the top of D, with their commit.
+- **D. Stale or already done**, with the evidence. Items resolved for
+  3.23.0-beta1 are at the top of D, with their commit, then those the
+  3.22.0-beta1 review fixes resolved.
 
 ## Counts
 
 | Class | Open checklist items | Prose steps (sections 1–10) | Not in the checklist |
 |---|---|---|---|
-| A. Blocks, owner only | 7 | 7 | 1, plus the device pass (A14) |
-| B. Blocks, Claude can do | 3 | 0 | 0 |
-| C. Can wait | 65 (C1: 20, C2: 45) | 0 | 5 known leftovers, plus the Accessibility checks in C1 |
+| A. Blocks, owner only | 11 | 7 | 1, plus the device pass and its gates (A18) |
+| B. Blocks, Claude can do | 4 | 0 | 0 |
+| C. Can wait | 82 (C1: 29, C2: 53) | 0 | 5 known leftovers, plus the Accessibility checks in C1 |
 | D. Stale or done | 12 | 4 | 0 |
-| **Total** | **87** | **11** | |
+| **Total** | **109** | **11** | |
 
-D also lists two parts of items that stay open (the nlohmann/json half of
-a licence item, the backup-name half of a product decision).
+3.23.0-beta1 adds 25 open items (4 in A, 2 in B, 10 in C1, 9 in C2) and
+ticks 3 that were open (D, first table). D also lists two parts of items
+that stay open (the nlohmann/json half of a licence item, the
+backup-name half of a product decision).
 
 Not triaged here:
-- The 316 open **Device checks** under section 11, 49 of them new for
-  3.22.0-beta1. Run [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md) instead
-  (A14): it condenses them into one 60 to 90 minute pass, and says which
-  ones a step covers in full.
-- The 12 items already ticked in section 11 (the version bump among
-  them).
+- The 333 open **Device checks** under section 11, 17 of them new for
+  3.23.0-beta1 (its "Security fixes" group, three of them gates: see
+  A18). Run [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md) instead (A18): it
+  condenses them into one pass, and says which ones a step covers in
+  full.
+- The 15 items already ticked in section 11 (the 3.22.0-beta1 version
+  bump among them, and the three that D lists as resolved for this
+  release).
 
 ## A. Owner only, in the order to do them
 
@@ -74,11 +86,11 @@ Not triaged here:
      organization, and that `com.recap.mobile` does not exist in Play
      Console yet (or, if it does, that it is Paid).
    - Why: a personal account created after November 2023 needs the
-     12-tester, 14-day closed test before production (A15). Play Console
+     12-tester, 14-day closed test before production (A19). Play Console
      Help, "Choose a developer account type" (answer 13634885), requires an
      organization account for "Health apps, such as medical apps and human
      subjects research apps", so on a personal account the Medical answer
-     in A9 can bring an "Organization account required" rejection. Either
+     in A12 can bring an "Organization account required" rejection. Either
      get an organization account (it needs a D-U-N-S number, which takes
      time) or settle the health scope first, which makes the C1 item on
      distributing Gemma 3, MedGemma and Llama (and HAI-DEF terms 3.1.3 and
@@ -93,14 +105,52 @@ Not triaged here:
    - Do: Play Console → Create app. Name it Recap, choose App, and choose
      **Paid**. Keep Play App Signing, which is the default.
    - Why: a free app can never become paid, and every App content page
-     below (A7 to A12) exists only once the app does.
+     below (A11 to A15) exists only once the app does.
 4. **Upload key backup** (§1, *prose*)
    - Do: confirm that a private, offline copy of `recap-upload.keystore`
      and its password exists (a password manager, say).
    - Why: CI and the APK prove the secrets work (D), but not that a backup
      exists. Losing the key breaks in-place sideload updates, and resetting
-     the Play upload key needs Play support.
-5. **Support email** (§11 Placeholders, "Replace `support@example.com`")
+     the Play upload key needs Play support. A5 also needs the values
+     from it.
+5. **Signing secrets in the `android-signing` environment** (§11
+   Version and build, "Move the four signing secrets"; §1 step 1)
+   - Do, after the first green run of the 3.23.0-beta1 pipeline (B1): in
+     GitHub → Settings → Environments → `android-signing`, add
+     `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+     `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` as environment
+     secrets, with the values from the backup (A4). Run a branch build:
+     its Sign job must print "Keystore present" and Publish APK must
+     pass. Then delete the four repository secrets and run a branch
+     build again, with the same two checks.
+   - Why: the new workflows keep the key out of every job that builds,
+     but while the secrets are repository secrets, an older workflow
+     file, started by an `android-v*` tag or a manual run on a commit
+     from before 3.23.0-beta1, still decodes the key in a job that runs
+     Gradle and fetched engine code. Deleting the repository copies is
+     what closes that. On a private repository on GitHub Free,
+     environment secrets are not offered (as far as was known when this
+     was written; not checked against GitHub's current plans), so this
+     step cannot be done there; this repository is a public fork, where
+     they are.
+6. **Deployment branches and tags for `android-signing`** (§11 Version
+   and build, "In the same environment, allow only"; §1 step 2)
+   - Do: in the environment, under Deployment branches and tags, choose
+     Selected branches and tags and add the Android branch
+     `claude/meeting-summarizer-android-apk-41ewdo` and the tag pattern
+     `android-v*`. A required reviewer is optional (§1 step 4: every
+     sign job then waits for you, an approval later than 3 days fails,
+     and a waiting run holds back newer pushes).
+   - Why: runs from any other branch then cannot reach the secrets. If
+     the Android branch is left out, every branch build fails in its
+     sign job.
+7. **Tag ruleset for `android-v*`** (§11 Version and build, "Add a tag
+   ruleset"; §1 step 3)
+   - Do: Settings → Rules → Rulesets → New tag ruleset, targeting
+     `android-v*`, restricting creation, updates and deletion to you
+     (and any maintainer you trust).
+   - Why: a release tag is what A6 lets through to the key.
+8. **Support email** (§11 Placeholders, "Replace `support@example.com`")
    - Do: create the address you will put on the Play listing. Send it to
      Claude, or replace it yourself in two places:
      - `support_email` in `android/app/src/main/res/values/strings_support.xml`
@@ -108,49 +158,50 @@ Not triaged here:
      - the Contact placeholder at the end of `docs/privacy-policy.md`.
    - Why: the in-app privacy policy, the Report AI output emails and the
      listing's required contact email all use it. It is compiled into the
-     app, so it has to be in the build that is uploaded (A15).
-6. **Effective date** (§11 Placeholders, "Set the effective date")
+     app, so it has to be in the build that is uploaded (A19).
+9. **Effective date** (§11 Placeholders, "Set the effective date")
    - Do: choose the date. It goes in `privacy_policy_effective_date` in
      `strings_privacy.xml` (still `[effective date]`) and at the top of
      `docs/privacy-policy.md`. Claude can make both edits once you send the
      date.
    - Why: otherwise the published policy and Settings → Privacy policy
-     both show a placeholder. 3.22.0-beta1 changed the policy text (two
-     sentences, the same in both copies), so pick the date after this
+     both show a placeholder. 3.23.0-beta1 changed the policy text in
+     many places (the same in both copies), so pick the date after this
      release's text.
-7. **Host the privacy policy and Terms of Use** (§11 Placeholders, "Host
-   the privacy policy"; after A5 and A6)
-   - Do: follow §3: GitHub Pages from the Android branch,
-     `claude/meeting-summarizer-android-apk-41ewdo`, folder `/docs`. Check
-     `…/privacy-policy` and `…/terms-of-use` in a private window, then
-     enter the policy URL under Policy → App content → Privacy policy and
-     link the terms from the listing's website or description.
-   - Why: Play Console requires a privacy policy URL. The repository side
-     is done (D: `docs/terms-of-use.md` and the corrected §3); only the
-     Pages setting, which needs the repository owner, is left.
-8. **App content basics** (§3, *prose*). Play needs these answers before
-   it reviews a release.
-   - Do, in Play Console → Policy → App content:
-     - App access: "All functionality is available without special access".
-     - Ads: No.
-     - Content rating questionnaire: Utility/Productivity. Answer each
-       question on its merits (including any about AI-generated content);
-       expect an "Everyone" rating, as §3 says.
-     - Target audience: 18+ (or 13+), not children.
-     - News: No. COVID-19: No. Government: No.
-     - Financial features: no financial features. This form is required
-       for every app, test tracks included, and §3 does not list it.
-     - Advertising ID: No. The manifest declares no
-       `com.google.android.gms.permission.AD_ID`, and the 818d523 APK's
-       merged manifest has none either; 3.22.0-beta1 adds no permission.
-9. **Health apps declaration** (§11 Play Console declarations; see also §3)
-   - Do: App content → Health apps → Medical → Healthcare Services and
-     Management. Do not choose Clinical Decision Support or Medical Device.
-     Describe the fixed, non-AI disclaimers. Settle A1 first.
-   - Why: every app must complete this form, test tracks included. With
-     the clinical templates and MedGemma in the app, "no health features"
-     is hard to defend.
-10. **Data safety** (§11 Play Console declarations; the answers are in §4)
+10. **Host the privacy policy and Terms of Use** (§11 Placeholders, "Host
+    the privacy policy"; after A8 and A9)
+    - Do: follow §3: GitHub Pages from the Android branch,
+      `claude/meeting-summarizer-android-apk-41ewdo`, folder `/docs`. Check
+      `…/privacy-policy` and `…/terms-of-use` in a private window, then
+      enter the policy URL under Policy → App content → Privacy policy and
+      link the terms from the listing's website or description.
+    - Why: Play Console requires a privacy policy URL. The repository side
+      is done (D: `docs/terms-of-use.md` and the corrected §3); only the
+      Pages setting, which needs the repository owner, is left.
+11. **App content basics** (§3, *prose*). Play needs these answers before
+    it reviews a release.
+    - Do, in Play Console → Policy → App content:
+      - App access: "All functionality is available without special access".
+      - Ads: No.
+      - Content rating questionnaire: Utility/Productivity. Answer each
+        question on its merits (including any about AI-generated content);
+        expect an "Everyone" rating, as §3 says.
+      - Target audience: 18+ (or 13+), not children.
+      - News: No. COVID-19: No. Government: No.
+      - Financial features: no financial features. This form is required
+        for every app, test tracks included, and §3 does not list it.
+      - Advertising ID: No. The manifest declares no
+        `com.google.android.gms.permission.AD_ID`, and the 818d523 APK's
+        merged manifest has none either; 3.22.0-beta1 and 3.23.0-beta1
+        add no permission.
+12. **Health apps declaration** (§11 Play Console declarations; see also §3)
+    - Do: App content → Health apps → Medical → Healthcare Services and
+      Management. Do not choose Clinical Decision Support or Medical Device.
+      Describe the fixed, non-AI disclaimers. Settle A1 first.
+    - Why: every app must complete this form, test tracks included. With
+      the clinical templates and MedGemma in the app, "no health features"
+      is hard to defend.
+13. **Data safety** (§11 Play Console declarations; the answers are in §4)
     - Do, in App content → Data safety:
       - Does the app collect or share user data: Yes.
       - Declare App info and performance → Diagnostics, and Device or other
@@ -161,9 +212,12 @@ Not triaged here:
     - Why: ML Kit text recognition sends Google diagnostics, so "No data
       collected" would be false.
     - Checked: the 818d523 APK's permission list matches §5, with no
-      `ACCESS_LOCAL_NETWORK`. §4 was re-checked for 3.22.0-beta1: no
-      permission, data type or network path was added.
-11. **AI-generated content: the reporting flow** (§11 Play Console
+      `ACCESS_LOCAL_NETWORK`. §4 was re-checked for 3.22.0-beta1 and for
+      3.23.0-beta1: no permission, data type or network path was added,
+      and the security fixes send nothing new off the phone (the network
+      fingerprints and an approved certificate stay in the phone's
+      settings).
+14. **AI-generated content: the reporting flow** (§11 Play Console
     declarations)
     - Do: decide whether Report AI output meets Play's requirement that
       users can report "without needing to exit the app". The reason and
@@ -172,7 +226,7 @@ Not triaged here:
       or copies the report to the clipboard if there is no email app.
     - Why: if Play decides this counts as leaving the app, review fails,
       and an in-app reporting channel has to be built first.
-12. **Foreground service declarations and demo videos** (§11 Play Console
+15. **Foreground service declarations and demo videos** (§11 Play Console
     declarations; the wording is in §5)
     - Do, in App content → Foreground service permissions. Nothing exists
       in Play Console yet, so every declaration is a first one:
@@ -198,7 +252,11 @@ Not triaged here:
         check or summary. In device-audio mode the media projection
         (and Android's capture indicator) also stays until then;
         capture itself stops at Finish. Say so in the mediaProjection
-        declaration too.
+        declaration too, and, from 3.23.0-beta1, that a device-audio
+        capture that ends by itself releases the projection at once.
+      - 3.23.0-beta1 adds no type. Pause, Finish, Cancel and Stop on
+        Recap's notifications now ask for the unlock on a locked phone
+        (Android 12+), which a video recorded on a lock screen will show.
     - Then record the videos (unlisted YouTube is fine). Only the
       mediaProcessing videos need an Android 15+ phone; plan the
       mediaProjection and dataSync ones too. DEVICE_TEST_PLAN.md walks
@@ -206,42 +264,82 @@ Not triaged here:
       `adb shell screenrecord`.
     - Why: Play requires a declaration for every foreground service type an
       app targeting Android 14+ uses.
-13. **Store listing** (§6, *prose*). Required before a release can be
+16. **Store listing** (§6, *prose*). Required before a release can be
     reviewed.
     - Do, in Main store listing:
       - name and short description (§6);
       - full description from `PLAY_LISTING.txt` (3,993 characters, under
-        the 4,000 limit; unchanged by 3.22.0-beta1);
+        the 4,000 limit; unchanged by 3.22.0-beta1 and 3.23.0-beta1);
       - 512×512 icon and 1024×500 feature graphic: §6 says they are
         "delivered separately", and neither `play-icon-512.png` nor
         `play-feature-1024x500.png` is in the repository, so supply or
         locate them;
       - at least 2 phone screenshots from this build;
       - category Productivity;
-      - contact email from A5.
+      - contact email from A8.
     - Also decide what backs the listing's last line, "Recap is open
       source.": the repository is a public fork of Zackriya-Solutions/meetily,
       whose root `LICENSE.md` is "MIT License, Copyright (c) 2024 Zackriya
       Solutions", and `android/` has no licence or copyright statement of
       its own. For a paid app, decide (with the lawyer of the C1 terms
       review) which licence the Android code is under, or drop the line.
-14. **Device pass** (§11 Device checks, through DEVICE_TEST_PLAN.md)
-    - Do: run DEVICE_TEST_PLAN.md on the 3.22.0-beta1 build on one arm64
-      Android 15 or 16 phone (60 to 90 minutes for the core), and decide on
-      every failure. Then, on the build with A5 and A6 filled in, the
-      plan's short final-build re-smoke.
-    - Why: nothing in 3.22.0-beta1 has run on a device; every expectation
-      comes from the code.
-15. **First upload** (§2 and §7, *prose*; after A5, A6, B1 and B2)
+17. **The 15 on-device AI model architectures** (§11 Version and build,
+    "Confirm, once, the architecture recorded")
+    - Do, once: read `general.architecture` from the exact file each of
+      the 15 `LocalLlmModels` entries downloads (any GGUF reader, for
+      example the `gguf` Python package's `gguf-dump`) and check it
+      against the value recorded there: `qwen2`, `llama` (Mistral 7B
+      v0.3 included), `gemma3`, `gemma4` or `qwen35`, as §11 lists. Send
+      Claude any difference.
+    - Why: from 3.23.0-beta1 a model file whose declared architecture
+      differs from its entry's is deleted after download and refused
+      before loading. The values were read from Hugging Face's summary of
+      each file, not from the files (a direct read was refused from the
+      build environment), so a wrong one would make that model
+      impossible to download.
+18. **Device pass and the release gates** (§11 Device checks, through
+    DEVICE_TEST_PLAN.md)
+    - Do: run DEVICE_TEST_PLAN.md on the 3.23.0-beta1 build on one arm64
+      Android 15 or 16 phone, and decide on every failure. Three checks
+      of §11's "Security fixes (3.23.0-beta1)" group are gates:
+      - **The share question** (its first item): a file shared to Recap
+        from Files must ask "Add 1 file to Recap?" before anything is
+        added. If no question appears, stop the release: the new share
+        alias is not recognised, and Claude has a fallback to apply.
+      - **The import screen closed to other apps** (its second item):
+        starting the import screen itself from adb must fail with a
+        permission denial, and the share alias with nothing to share must
+        refuse with "Recap could not read what was shared. Nothing was
+        added." A failure here also stops the release.
+      - **The approved-certificate checks 1 to 5** (its fifth item: approve
+        and use, another server at the same address refused, replacing an
+        approval, a certificate without the address refused, nothing sent
+        on refusal), on the newest phone available and, if possible, on
+        one with Android 8 to 10. They gate the feature's description:
+        until they pass, nothing may say that approving a server's
+        certificate works. If any fails, tell Claude: the feature's three
+        commits can be reverted cleanly.
+    - Also on the phone that has the previous branch build: install the
+      new APK over it without uninstalling (it must update in place, with
+      meetings, models and settings), then play a meeting, record, let
+      on-device transcription finish and make an on-device summary.
+      Then, on the build with A8 and A9 filled in, the plan's short
+      final-build re-smoke.
+    - Why: nothing in 3.23.0-beta1 has run on a device; every expectation
+      comes from the code and its JVM tests.
+19. **First upload** (§2 and §7, *prose*; after A8, A9, B1 and B2)
     - Do:
       1. Push the `android-v<versionName>` tag on the commit that carries
-         A5, A6 and the version bump, once CI is green on it (§2). B2's
+         A8, A9 and the version bump, once CI is green on it (§2). B2's
          dry run used its own tag, so this name is still free; if a tag
          of this name exists anyway, delete it first (§2).
       2. Upload `app-release.aab` to Internal testing, downloaded from
-         the run of that tag whose commit is the A5/A6 commit (the run
-         page shows it), never from B2's dry run, whose bundle still has
-         the placeholders compiled in.
+         the `meetily-android-release` artifact of the run of that tag
+         whose commit is the A8/A9 commit (the run page shows it), never
+         from B2's dry run, whose bundle still has the placeholders
+         compiled in, and never from `meetily-android-release-debug-signed`.
+         This upload is also the first proof that Play accepts a bundle
+         signed by the sign job.
       3. Install from the internal track (or with bundletool from the AAB)
          on an Android 8 to 14 phone and an Android 15 or 16 phone, and
          smoke-test the build Play delivers: the engines load (including
@@ -250,7 +348,8 @@ Not triaged here:
          The AAB stores native libraries uncompressed, while every APK
          tested so far compressed and extracted them.
       4. Read the pre-launch report, including tablets and its
-         accessibility findings.
+         accessibility findings, and that it shows no warning about an
+         unsafe trust manager or host name verifier.
       5. Add your testers under Settings → License testing.
       6. Before promoting past internal testing, run Accessibility Scanner
          and a short TalkBack pass (§7, §8 step 6).
@@ -259,7 +358,7 @@ Not triaged here:
       8. Archive the release artifact's `native-debug-symbols.zip`.
     - Why: this is the submission itself. Personal accounts get production
       access only after the closed test.
-16. **Pricing** (§9 steps 2–3, *prose*)
+20. **Pricing** (§9 steps 2–3, *prose*)
     - Do: Monetization setup → join the 15% service-fee tier. Then
       Monetization → App pricing → $7.99. Leave the $4.99 sale until
       production.
@@ -268,60 +367,71 @@ Not triaged here:
 
 ## B. Claude can do (the maintainer, in the repository)
 
-1. **Version bump to 3.22.0-beta1 (117) and a green CI** (§11 Version and
-   build, "Bump `versionCode` to 117" and "Run CI on the release commit")
-   - Done: the bump of `versionCode` and `versionName` in
-     `android/app/build.gradle.kts`, in its own commit on top of this
-     series (after the closing commit of the review series, its last
-     commit), pushed to the Android branch together with the review-fix
-     merge, in one push (the §11 bump item is ticked).
-   - Do: get `Build Android APK` green on that push: unit tests,
+1. **Version bump to 3.23.0-beta1 (118) and a green CI** (§11 Version and
+   build, "Bump `versionCode` to 118" and "Run CI on the release commit
+   of the security fixes")
+   - Do: merge the app's security fixes, with the review round's fixes
+     on top of them, into the Android branch, which already has the
+     build pipeline's changes, and put the bump of `versionCode` and
+     `versionName` in `android/app/build.gradle.kts` in its own commit
+     on top. Push both in one push: CI publishes every Android-branch
+     build to the release named after its versionName, so the fixes
+     pushed alone would replace the 3.22.0-beta1 download with an
+     unbumped build. Then get `Build Android APK` green: unit tests,
      `assembleRelease` with `lintVital`, the export and baseline profile
-     checks. The item lists the calls the local check could not verify.
-     (CI publishes every Android-branch build to the release named after
-     its versionName, replacing that release's APK. That is why the merge
-     and the bump went in one push: the merge alone would have overwritten
-     the real 3.21.0-beta1 download with unbumped review-fix code.)
-   - Why: Play rejects a versionCode it has seen, and none of the review
-     fixes has been through Gradle, lint or R8.
+     checks, the sign job ("Keystore present", "self-test passed", the
+     APKs' "v2 signature, one signer, upload certificate, aligned"
+     lines) and the publish gate. The §11 item lists the calls the
+     local check could not verify.
+   - Why: Play rejects a versionCode it has seen, and none of the app's
+     security fixes has been through Gradle, lint, aapt or R8. The
+     pipeline itself has run green twice, on 3.22.0-beta1's app code.
 2. **Dry-run the release workflow and inspect the first AAB** (§11 Version
    and build, "Dry-run the release workflow", and the 16 KB item)
-   - Do: push a dry-run tag, `android-v3.22.0-beta1-dryrun`, on the
+   - Do: push a dry-run tag, `android-v3.23.0-beta1-dryrun`, on the
      bumped commit, once the owner agrees to a signed build with the
-     stored key. Not `android-v3.22.0-beta1`: that is A15's tag, on the
-     later A5/A6 commit, and both runs upload an artifact of the same
-     name. The run warns that the tag does not match versionName, which
-     is expected here. Its bundle still has the placeholder support
-     address and effective date compiled in and must never be uploaded
-     to Play; delete the tag when done (`git push --delete origin
-     android-v3.22.0-beta1-dryrun` and `git tag -d
-     android-v3.22.0-beta1-dryrun`). Read the whole log, then
-     check: both ABIs pass `check_16kb_alignment.py`; the uncompressed
-     `.so` entries of the APKs generated from the AAB (bundletool
-     `build-apks`) pass `zipalign -c -P 16 -v 4`; the native debug symbols
-     in BUNDLE-METADATA include `libmeetily_native_v82.so`; keep the
-     `check_jni_exports.py` output for the `.aab` and record the AAB size
-     under Notes and gotchas.
-   - Why: `bundleRelease -PuncompressedNativeLibs` and the `.aab` checks
-     have never run, and the 16 KB evidence so far covers only the arm64
-     sideload APK, whose libraries are compressed (so zip alignment did
-     not apply to it).
-3. **Fill the placeholders once the owner sends them** (A5, A6)
+     stored key, and preferably after A5 to A7, so that the run also
+     shows that the environment lets a release tag through. Not
+     `android-v3.23.0-beta1`: that is A19's tag, on the later A8/A9
+     commit, and both runs upload an artifact of the same name. The run
+     warns that the tag does not match versionName, which is expected
+     here; both engine digests are recorded, so it gets past its first
+     check. Its bundle still has the placeholder support address and
+     effective date compiled in and must never be uploaded to Play;
+     delete the tag when done (`git push --delete origin
+     android-v3.23.0-beta1-dryrun` and `git tag -d
+     android-v3.23.0-beta1-dryrun`). Read the whole log, then check:
+     both ABIs pass `check_16kb_alignment.py`; the uncompressed `.so`
+     entries of the APKs generated from the AAB (bundletool
+     `build-apks`) pass `zipalign -c -P 16 -v 4`; the native debug
+     symbols in BUNDLE-METADATA include `libmeetily_native_v82.so`; keep
+     the `check_jni_exports.py` output for the `.aab` and record the AAB
+     size under Notes and gotchas. In the sign job: "1 App Bundle(s)
+     signed" with one "…app-release.aab: one signer, certificate SHA-256
+     83:97:…" line. In the downloaded `meetily-android-release`,
+     `keytool -printcert -jarfile bundle/release/app-release.aab` shows
+     exactly one signer with the upload certificate, and `apk_cert.py`
+     shows the same on both APKs.
+   - Why: `bundleRelease -PuncompressedNativeLibs`, the `.aab` checks and
+     the sign job's bundle signing have never run, and the 16 KB evidence
+     so far covers only the arm64 sideload APK, whose libraries are
+     compressed (so zip alignment did not apply to it).
+3. **Fill the placeholders once the owner sends them** (A8, A9)
    - Do: put the support address and the effective date into
      `strings_support.xml`, `strings_privacy.xml` and
      `docs/privacy-policy.md` (both places for each), run the local checks
-     and CI. That commit, not an earlier one, is the one to tag for A15.
+     and CI. That commit, not an earlier one, is the one to tag for A19.
    - Why: both values are compiled into the app.
 
 ## C. Can wait
 
-### C1. Before the production (paid) rollout (20, plus the Accessibility checks)
+### C1. Before the production (paid) rollout (29, plus the Accessibility checks)
 
 | Item | Section | Why it can wait until production |
 |---|---|---|
 | Triage process for Report AI output emails | Placeholders | Reports arrive only once people use the app; have it working before paying users do. |
-| Lawyer review of the Terms of Use and licence-acceptance wording | Legal | The item itself says "before the paid launch"; the terms name no legal entity. Include the licence of Recap's own code (A13). |
-| Qualified review of the clinical and legal disclaimers | Legal | Needed per market before sale; the disclaimers already ship and are quoted in the Health form (A9). |
+| Lawyer review of the Terms of Use and licence-acceptance wording | Legal | The item itself says "before the paid launch"; the terms name no legal entity. Include the licence of Recap's own code (A16). |
+| Qualified review of the clinical and legal disclaimers | Legal | Needed per market before sale; the disclaimers already ship and are quoted in the Health form (A12). |
 | Advice on "distributing" Gemma 3, MedGemma and Llama, and HAI-DEF terms 3.1.3 and 3.2 | Legal | Decides whether MedGemma and the clinical templates stay in the paid app. Blocking on a personal account (A1). |
 | Confirm the "see model page" licences (Nemotron 3.5, Nemotron EN, TitaNet, Mistral 7B) | Legal | The labels are honest placeholders, not wrong; Claude can read the publisher pages and update `ModelLicences.kt` and `build_notices.py`. |
 | Re-check the Batch 3 licence labels (Gemma 4, Qwen 3.5, Parakeet Ultra, Silero, KleidiAI) | Legal | Checks labels already in the code; Claude can check the publisher pages. |
@@ -329,27 +439,39 @@ Not triaged here:
 | Check the Batch 5 licence and notices changes | Legal | Publisher pages, plus the Open-source licences screen on a phone. |
 | Approve the terms' GTCRN wording | Legal | Part of the terms review; set "Last updated" in both copies of the terms (`terms_of_use.txt` and `docs/terms-of-use.md`) when it is approved. |
 | Batch 7 licences: the MFA CC BY 4.0 credit, and a decision on the eSpeak NG phrase readings | Legal | The lexicon reaches the phone from sherpa-onnx's GitHub release, not from Recap; decide before paying users get Re-time words. |
-| Pin the engine sources (`URL_HASH` for llama.cpp v1.0.0 and whisper.cpp b5907) | Version and build | Supply-chain hardening of build inputs, and the only fix for the keystore being on disk while that unpinned CMake runs. Needs a machine that can reach GitHub's archive downloads; the review environment could not. |
+| Bump llama.cpp to v1.1.0 or later, with a whisper.cpp on the same ggml, for CVE-2026-133710 | Version and build | From 3.23.0-beta1 a downloaded model file cannot reach the affected loader (its declared architecture must match the catalogue's), so the CVE is out of reach of downloaded files; the bump needs the engine device checks run again on phones. Do it before paying users rely on the build. |
 | *Decision*: keep ML Kit or replace it | Product decisions | The build and the §4 answers assume it stays; decide before production if the public listing should say "No data collected". |
 | *Decision*: "Meetily app" in the Markdown export | Product decisions | An old product name visible to users. The backup file names, the other place it showed, are fixed (D). Claude can change it together with ExportTextTest. |
 | *Decision*: "Keep meeting audio" off now removes an audio-only recording's audio after its first complete transcript | Product decisions | Deletes user data automatically; the privacy policy now says so. Confirm before paying users rely on it. |
-| *Decision*: app lock and the Recents preview | Product decisions | With Hide content off, the Recents card shows meeting text until the lock covers it, and with it off or on, the screen being reopened can show for a moment first. Privacy-relevant, not a Play requirement. |
+| *Decision*: app lock and the Recents preview | Product decisions | With Hide content off, the Recents card shows meeting text until the lock covers it, and with it off or on, the screen being reopened can show for a moment first (3.23.0-beta1 left that by decision). Privacy-relevant, not a Play requirement. |
 | *Decision*: on-device AI beside transcription | Product decisions | Needs the 6 GB device check first; an ANR or low-memory kill there would need a gate before production. |
 | *Decision*: restore asks first, "Keep this phone's" by default | Product decisions | The safe default ships; confirm the wording. |
+| *Decision*: plain-http AI addresses stay allowed, behind a confirmation of the address and, on the LAN, a network check (3.23.0-beta1) | Product decisions | Already safer than 3.22.0-beta1, which used a plain-http private address without asking; confirm before production that plain http should stay at all, since it is neither encrypted nor authenticated. |
+| *Decision*: approved certificates for an https server at an IP address or `localhost` (3.23.0-beta1) | Product decisions | The feature ships in the beta untested; its gate is A18's checks 1 to 5, and its three commits can be reverted if they fail. |
+| *Decision*: notification buttons that end or pause work need the phone unlocked (3.23.0-beta1) | Product decisions | The safer behaviour ships; confirm the extra unlock is acceptable for recording Pause and Finish. |
+| *Decision*: with app lock on, Play, seek and skip from outside the app do nothing while the lock holds (3.23.0-beta1) | Product decisions | The safer behaviour ships; Pause and Stop always work. |
+| *Decision*: every share or Open with from another app asks "Add N files to Recap?" (3.23.0-beta1) | Product decisions | The safer behaviour ships; one tap more per share. |
+| *Decision*: calendar prefill keeps invitations the user has not answered, cleaned and capped (3.23.0-beta1) | Product decisions | Matches how people use invitations; the cost is that a short line from an invitation's author can reach an AI prompt as a name. |
+| *Decision*: 10-character minimum for new encrypted backups, key derivation unchanged (3.23.0-beta1) | Product decisions | Old backups still restore; a stronger key derivation would need a new file format. |
+| *Decision*: branch builds keep being signed with the upload key (3.23.0-beta1) | Product decisions | Lets each beta install over the previous one; who can push to the Android branch decides what gets signed, so keep that list short. |
+| Review the 3.23.0-beta1 strings on a phone | Product decisions | Wording only; many are new questions at Save and on sharing. |
 | Review the Batch 7 strings on a phone | Product decisions | Wording only. |
 | Review the Batch 6 strings on a phone | Product decisions | Wording only; LiveUpdatesTest already enforces the 6-character chip limit. |
 | Review the Batch 5 strings on a phone | Product decisions | Wording only. |
 | Accessibility Scanner and TalkBack pass (Device checks, Accessibility) | Device checks | Blocks promotion past internal testing (§7), so before the closed test and production; also before claiming screen-reader support. |
 
-### C2. After the first upload, or later (45)
+### C2. After the first upload, or later (53)
 
 | Item | Section | Why it can wait |
 |---|---|---|
+| Move the workflow actions to their newer major versions | Version and build | Every action is pinned to a commit id and works today; setup-java v4 is deprecated upstream, so plan a tested move. |
+| Regenerate the Gradle wrapper; consider dependency verification | Version and build | Needs a machine that can run Gradle. The 8.14.8 distribution is already checked against its SHA-256; the jar, the scripts and `verification-metadata.xml` are what remains. |
+| Guard against republishing an old build by re-running its run | Version and build | Accepted for now: only someone with access to the Actions page can re-run, and the release notes then name the old build's commit, digest and certificate. |
 | Watch sherpa-onnx v2.0.3 for regressions | Version and build | Ongoing; the fallback steps are written down. |
 | Measure what KleidiAI costs in size | Version and build | Only feeds `ACCELERATION_FINDINGS.md`. `gh` cannot authenticate in the review environment, but the public REST API (`api.github.com/repos/<owner>/<repo>/actions/jobs/<job_id>/logs`) returns job logs without it. Compare APK sizes only: no AAB has been built. |
-| Keep each release's native debug symbols | Version and build | A habit for every upload, starting with the first AAB (the artifact is kept 30 days); A15 step 8 covers the first. |
-| Target API 36: pre-launch report on tablets | Play Console declarations | targetSdk is already 36 (`app/build.gradle.kts`); what remains is reading the report after the first upload (A15). |
-| Target API 37 | Play Console declarations | Only when moving to targetSdk 37, which needs AGP 9.1.1+. |
+| Keep each release's native debug symbols | Version and build | A habit for every upload, starting with the first AAB (the artifact is kept 30 days); A19 step 8 covers the first. |
+| Target API 36: pre-launch report on tablets | Play Console declarations | targetSdk is already 36 (`app/build.gradle.kts`); what remains is reading the report after the first upload (A19). |
+| Target API 37 | Play Console declarations | Only when moving to targetSdk 37, which needs AGP 9.1.1+. From 3.23.0-beta1 it also covers Certificate Transparency and the order of the certificate check and the local network permission. |
 | POST_PROMOTED_NOTIFICATIONS | Play Console declarations | A normal permission; check the first upload's permission list; no declaration expected. |
 | Android developer verification and upload-key registration | Developer verification | Not a Play submission step. It keeps sideloaded GitHub APKs installable (select regions now, everywhere in 2027). |
 | Pin `mit_ort` to the v1.28.2 tag | Legal | Optional; matters only at the next notices regeneration. |
@@ -371,7 +493,6 @@ Not triaged here:
 | *Decision*: Clear voice is never queued for a charger | Product decisions | Confirm after the 2-hour battery check. |
 | *Decision*: Live Updates versus the lock-screen Mark button | Product decisions | A trade-off; users can turn Live Updates off. |
 | *Decision*: make the automatic transcription a Live Update | Product decisions | The current choice follows Android's user-initiated rule. |
-| *Decision*: give the summary notification a public version | Product decisions | Default private redaction already hides it on lock screens set to hide contents. |
 | Optional: Settings entry for the Live Updates toggle | Product decisions | Optional. |
 | *Decision*: model downloads promoted as Live Updates | Product decisions | Android's guide questions it. Undoing it is a small change: `LiveUpdates.kt`, `LiveUpdatesTest` (MODEL_DOWNLOAD is in its `promotable` list), the README bullets and the device check. |
 | *Decision*: Media3 not adopted | Product decisions | No stable Media3 1.12 yet; the current design works. |
@@ -390,6 +511,12 @@ Not triaged here:
 | *Decision*: the import changes (Cancel all deletes staged copies, a deleted model falls back to Settings, start-over keeps the stored language, the Import button always opens the picker) | Product decisions | Each is the safer of the two behaviours; confirm. |
 | *Decision*: line edits refused while a meeting is recorded or transcribed | Product decisions | Avoids edits a transcription's next save would undo; confirm. |
 | *Decision*: automatic summary waits for the charger on low battery | Product decisions | Avoids a meeting never getting its summary; confirm the Settings wording. |
+| *Decision*: model files: download pins stay empty and llama.cpp stays at v1.0.0, with an architecture check and a size ceiling instead (3.23.0-beta1) | Product decisions | Confirms the earlier decision on pins; the llama.cpp bump itself is in C1. |
+| *Decision*: only the nearest 50 reminders hold an alarm, and restored reminders already due are not posted (3.23.0-beta1) | Product decisions | Matters only past 50 pending reminders, or for a restore of overdue ones. |
+| *Decision*: the leftover-file sweep's limits, and the audio-removal retry only after a clean first transcript (3.23.0-beta1) | Product decisions | Conservative on purpose: it never deletes a file anything still refers to; what it leaves costs only space. |
+| *Decision*: hardening left as it is in 3.23.0-beta1 (listed below) | Product decisions | Each part needs a phone, a native change or a larger redesign. |
+| Follow-up: load transcripts lazily in the library listings | Product decisions | One share is now bounded; only many large transcript imports, or a large restore, can make the library slow. |
+| Follow-up: a camera photo that arrives after its recording session ended | Product decisions | Rare; the photo is kept, not lost, until its meeting is erased. |
 
 **Known leftovers from the pre-release review** (not in the checklist,
 none blocking; C2):
@@ -412,14 +539,88 @@ none blocking; C2):
 - Clear voice's timeline fix is covered by JVM tests of the trimming only;
   the project has no on-device test, so the device check is the proof.
 
+**Not done by decision in 3.23.0-beta1** (the C2 item "hardening left as
+it is"; one line each on why):
+
+- The brief sight of a screen before the app lock covers it: an existing
+  product decision (C1, app lock and the Recents preview).
+- Touch filtering on dialogs against apps drawing over them: it makes
+  dialogs unusable with screen-filter apps on Android 8 to 11, so only
+  the share question's Add button has it.
+- A plain-http request to a host name is looked up a second time by
+  Android after Recap's own check: closing it means connecting to the
+  checked address itself, a larger change to the request path.
+- The API key stays an app-private setting that Settings can show:
+  keeping it in the Android keystore was left for later.
+- Branch protection, pointer authentication and memory tagging for the
+  native libraries: a native build change that needs phones to test.
+- C++ errors from a few engine calls can still end the app instead of
+  failing the one request: a native change that needs phones to test.
+- Prompts reach native code in Java's modified UTF-8, so some emoji
+  reach the model as stray bytes: a fidelity issue, and a native change.
+- The microphone capture is not marked privacy-sensitive, and the
+  microphone stays open during Pause on the on-device engine: both
+  change the capture path, which needs a phone to test.
+- In Ask your library, the brief and the digest, meetings still travel in
+  the same message as the instructions; only their labels were made
+  unforgeable, as decided.
+- Gradle dependency verification: needs a machine that can run Gradle
+  (the C2 wrapper item).
+- On Android 8 to 10 another installed app can put its own screen in
+  Recap's place in the app switcher (fixed by Android 11): documented,
+  since changing minSdk or the task setup would affect the notification,
+  tile and widget launches.
+- Model download pins (`sha256`, `revision`): the owner's earlier
+  decision stands (C2, model files).
+
 ## D. Stale or already done
+
+### Resolved for 3.23.0-beta1 (ticked in section 11)
+
+These three were open in 3.22.0-beta1's count and are now ticked, so the
+Counts table takes them out of the open items.
+
+| Item | Evidence |
+|---|---|
+| *Was B1*: Run CI on the release commit of the pre-release review fixes (§11 Version and build) | The run on the 3.22.0-beta1 bump (`87e9593`) passed every step and published `cb0f186` on 2026-11-25. |
+| *Was C1*: Pin the engine sources (§11 Version and build) | `4feeeb4` and `55ec8f5` on the Android branch: both engines are fetched by full commit id with certificate checking on, and held against recorded SHA-256 digests. Build Android APK run 47442402247 printed both digests, showed the certificate check on for all six downloads and built native libraries of the same size as the previous build's (so the llama.cpp commit is the code the v1.0.0 tag named); run 47444367777 matched both recorded digests. The keystore is no longer in the job that runs this CMake (`4ce57fa`, `81456bd`), so the "only fix" this item was called is no longer what stands between the key and fetched code. |
+| *Was C2*: give the summary notification a public version (§11 Product decisions) | `dba813b`: on a lock screen that hides contents, the summary, notes and speaker progress shows its un-named title with the progress, and the "charger unplugged" notice its title only. |
+
+The 3.23.0-beta1 commits, for reference. Build pipeline, on the Android
+branch: `02fa599` (the key script refuses a checkout; Gradle wrapper
+8.14.8), `4feeeb4` (engine sources by commit id over checked TLS),
+`4ce57fa` (signing in a job of its own; publish only what it verified),
+`81456bd` (the sign job refuses App Bundles outside the release
+workflow), `55ec8f5` (the engine digests recorded). App, merged at
+`26ed3dc`:
+
+| Commit | Area |
+|---|---|
+| f021d2c | Reminders: only the nearest 50 hold an alarm, no alarm call throws, a deleted meeting's reminders go with it |
+| dce5496 | Meeting files: nesting depth limit; one bad file costs only itself |
+| 29242ad | Backups: 10-character passphrase for new ones, bounded legacy reader |
+| cfc0686 | Restore: writes only what a restored meeting names, within limits |
+| 9586066 | App lock: returns to the front with the screen, outside playback, its own switch |
+| dba813b | Notifications: ending or pausing work needs the phone unlocked; lock-screen versions |
+| b6d9066 | Speech service, voiceprints, playback: audio stays where the app says |
+| 9b71929 | Exports: meeting text written into Markdown as text |
+| 2831be7 | Calendar and AI text: names and titles kept to one plain line |
+| f4e2798 | Model archives: total size and entry count capped |
+| 3c3a211 | Models: GGUF files of another architecture refused; downloads bounded |
+| 54f7904, f947820, 9dce5a6, 999cef3 | Sharing and import: rules for what a share may bring, bounded caption files, descriptors and a space budget, the share question |
+| 6a0d95b | Crash reports expire, Report a bug asks, series styles keep no titles |
+| e6c021a | Leftover files closed at their source |
+| db24953 | Audio removal noted first, finished after a process death |
+| 9706746 | Orphan sweep |
+| 80a24c3, b9ebe5d, e8c422e | AI endpoint: bounded replies and fixed failure text; key and automatic sending follow the address; plain http confirmed, a LAN address tied to its networks |
+| f51e799, ba6f027, 963dba7 | Approved certificates for your own https server (revertible as a group) |
 
 ### Resolved by the pre-release review fixes (3.22.0-beta1)
 
 | Item | Evidence |
 |---|---|
 | *Was B1*: make the signed-AAB workflow runnable (§2 and §8 step 4, *prose*) | 3e9c9c8: `release-android.yml` runs on `push: tags: ["android-v*"]` (a tag push uses the tagged commit's workflow, so it works from the Android branch), warns when the tag does not match `versionName`, decodes the keystore only around the signing step, and gained the 16 KB check (`check_16kb_alignment.py`) and the baseline profile check that only `build-android.yml` had. §2 and §8 step 4 now say how to start it (the docs commit). Its first run is B2. |
-| *Was B2*: make the privacy policy and terms hostable (§3, *prose*) | The docs commit that adds this file: `docs/terms-of-use.md`, word for word the in-app `terms_of_use.txt`, beside `docs/privacy-policy.md`, and §3's hosting steps rewritten for GitHub Pages from the Android branch's `/docs` (`main` has no policy). The Pages setting is A7. |
+| *Was B2*: make the privacy policy and terms hostable (§3, *prose*) | The docs commit that adds this file: `docs/terms-of-use.md`, word for word the in-app `terms_of_use.txt`, beside `docs/privacy-policy.md`, and §3's hosting steps rewritten for GitHub Pages from the Android branch's `/docs` (`main` has no policy). The Pages setting is A10. |
 | *Was B3*: credit nlohmann/json in the open-source notices (§11 Legal, "Pre-existing licence gap") | 3e9c9c8: nlohmann/json 3.12.0 (MIT) has its entry and licence text in `notices.txt` and `build_notices.py`, produced by the script with the committed ONNX Runtime text substituted. cpp-httplib stays in C2. |
 | The Markdown "Meetily" item's backup-name half (§11 Product decisions) | 83c44b0 (N24): the default backup names are `recap-backup.zip` and `recap-backup.recapbak`. The Markdown export line stays in C1. |
 | The AAB size in Notes and gotchas (*prose*) | The docs commit: the untraceable "~26 MB at 3.16.0-beta1" is gone, replaced by recording the size from the first release run (B2). |
@@ -462,13 +663,13 @@ the version bump comes after it.
 | efe8127 | Simplification review round 1, mostly docs: how a Finish during a live-model load behaves, and that the media projection stays until the meeting is saved; the audio-close wait's guard against an endless join moved into its unit-tested helper |
 | 31f014f | Simplification review round 2: a failed live load's audio file is saved to the meeting at once, so recovery after a process death finds and transcribes it; the final save keeps a language learnt during Finish |
 | db0c8c8 | Simplification review round 3: the screen keeps naming a live model that failed to load; the recording screen disables Finish, Pause and the star during a Finish from the notification or a swipe |
-| Closing commit | The closing commit of the review series: the recording screen also disables the camera during a Finish (a photo taken then never reached the meeting, and its file was left behind); docs for a live load that fails during a pause and for the RF 16 test steps; comments that still described mechanisms `3ae6dd0` removed |
+| 2a19ff4 | The closing commit of the review series: the recording screen also disables the camera during a Finish (a photo taken then never reached the meeting, and its file was left behind); docs for a live load that fails during a pause and for the RF 16 test steps; comments that still described mechanisms `3ae6dd0` removed |
 
-### Done or stale before this release (12 checklist items, 1 prose step)
+### Done or stale before 3.22.0-beta1 (12 checklist items, 1 prose step)
 
 | Item | Evidence |
 |---|---|
-| §1 upload key and GitHub secrets (*prose*) | The 818d523 APK is signed with `83:97:D1:…:0C:9B:F0:34` (`scripts/apk_cert.py`), and the CI log says "Signed with the stored keystore: updates install in place." That proves the secrets work; the offline backup is A4. |
+| §1 upload key and GitHub secrets (*prose*) | The 818d523 APK is signed with `83:97:D1:…:0C:9B:F0:34` (`scripts/apk_cert.py`), and the CI log says "Signed with the stored keystore: updates install in place." That proves the secrets work. From 3.23.0-beta1 the sign job signs instead: in run 47442402247 it printed "Keystore present", verified the APK against the upload certificate, and the publish gate matched its SHA-256. The offline backup is A4; moving the secrets into the environment is A5. |
 | Run CI on the merged Batch 7 branch | Run 45216817663 passed every step: `testReleaseUnitTest`, `assembleRelease` with `lintVitalRelease` and R8, "Check native library exports" and "Check baseline profile". It then published 818d523. |
 | Read the "Check baseline profile" log | Both APKs report "ok": 606 classes (225 of them the app's) and 2,123 hot methods (688 the app's). |
 | Per-app language list on the built APK | The APK manifest has `localeConfig`, and the compiled config (`res/YN.xml` after AGP's resource path shortening, `isShrinkResources = true`) lists only `en-US`, with no `defaultLocale`. `generateLocaleConfig` is not used, and LocaleConfigTest passed. The Settings → Language step is in the device test plan. |
@@ -476,11 +677,11 @@ the version bump comes after it.
 | Run CI on `b4/integration` | Superseded: every build from 3.18.0-beta1 to 3.21.0-beta1 contains Batch 4 and built green. |
 | Watch Batch 3's first KleidiAI CI run | Run 45216817663 restored KleidiAI v1.32.0 from the cache, its MD5 check printed "OK", and neither configure downloaded it. |
 | The 5 new JNI exports pass NativeExportsTest and `check_jni_exports.py` | All five are in `cpp/jni_exports.txt`; the check printed "OK" with 18 `Java_` exports per library. |
-| Run CI on the branch you merge | Done for 818d523. For 3.22.0-beta1 it is B1. |
+| Run CI on the branch you merge | Done for 818d523 and for 3.22.0-beta1 (`cb0f186`). For 3.23.0-beta1 it is B1. |
 | Record the export after-figures | Superseded, not recorded: Batch 5 merged those libraries, and `ACCELERATION_FINDINGS.md` records the merged library's file sizes only, not the `.dynsym`, `.dynstr` or relocation figures. Run 45216817663 has them if wanted (arm64: 18 exports; `.dynsym` 4,824; `.dynstr` 2,807 or 2,811; `.gnu.hash` 136). |
-| Network state permission | Nothing to do: the network-state line is in both copies of the policy (`docs/privacy-policy.md` and `privacy_policy_body`). |
-| Republish the privacy policy with a new date | Does not apply yet: the policy has never been published (the GitHub API reports `has_pages=false`, and the placeholders are still there). Both copies carry every change from 3.16 to 3.22.0-beta1, checked word by word (PrivacyPolicyDriftTest compares only the section headings and the two placeholders). |
-| Fill the model pins (B55) | Stale by the owner's decision: model downloads stay unpinned. Not a Play requirement; the item can be closed in PLAY_RELEASE.md. |
+| Network state permission | Nothing to do: the network-state line is in both copies of the policy (`docs/privacy-policy.md` and `privacy_policy_body`), and from 3.23.0-beta1 both also say it is read to recognise the networks confirmed for a plain-http AI address, with a fingerprint of each kept on the phone. Still no declaration and no Data safety change. |
+| Republish the privacy policy with a new date | Does not apply yet: the policy has never been published (the GitHub API reports `has_pages=false`, and the placeholders are still there). Both copies carried every change from 3.16 to 3.22.0-beta1, checked word by word (PrivacyPolicyDriftTest compares only the section headings and the two placeholders); 3.23.0-beta1's docs commit changed both together, under the same headings. |
+| Fill the model pins (B55) | Stale by the owner's decision: model downloads stay unpinned, confirmed again for 3.23.0-beta1 (C2, model files), which adds an architecture check and a size ceiling instead. Not a Play requirement; the item can be closed in PLAY_RELEASE.md. |
 
 **Moved out of D since the triage draft:** "Check 16 KB alignment of every
 `.so`". The arm64 ELF result stands (every library in the 818d523 APK has
