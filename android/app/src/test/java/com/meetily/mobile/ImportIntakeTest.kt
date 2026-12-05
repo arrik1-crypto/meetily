@@ -133,6 +133,55 @@ class ImportIntakeTest {
         }
     }
 
+    @Test
+    fun addWaitsAboutHalfASecond() {
+        assertTrue(ImportIntake.ADD_DELAY_MS in 400L..1000L)
+    }
+
+    // --- Extras the platform acts on -----------------------------------------
+
+    @Test
+    fun theAutofillRestoreExtrasAreTheOnesDropped() {
+        assertEquals(
+            listOf(
+                "android.view.autofill.extra.RESTORE_SESSION_TOKEN",
+                "android.view.autofill.extra.RESTORE_CROSS_ACTIVITY"
+            ),
+            ImportIntake.PLATFORM_EXTRAS
+        )
+    }
+
+    @Test
+    fun afterAGoodUnpackOnlyThoseExtrasGo() {
+        val dropped = mutableListOf<String>()
+        var all = 0
+        ImportIntake.dropPlatformExtras(true, dropAll = { all++ }, drop = { dropped.add(it) })
+        assertEquals(ImportIntake.PLATFORM_EXTRAS, dropped)
+        assertEquals(0, all)
+    }
+
+    @Test
+    fun afterAFailedUnpackAllExtrasGo() {
+        // What failed to unpack can hold a token in its half-read part, or
+        // fail again at the platform's own look: nothing of it stays.
+        val dropped = mutableListOf<String>()
+        var all = 0
+        ImportIntake.dropPlatformExtras(false, dropAll = { all++ }, drop = { dropped.add(it) })
+        assertEquals(1, all)
+        assertTrue(dropped.isEmpty())
+    }
+
+    @Test
+    fun droppingExtrasNeverThrows() {
+        for (unpacked in listOf(true, false)) {
+            ImportIntake.dropPlatformExtras(
+                unpacked,
+                dropAll = { throw NullPointerException() },
+                drop = { throw RuntimeException(it) }
+            )
+        }
+    }
+
     // --- Nothing thrown gets out ---------------------------------------------
 
     @Test

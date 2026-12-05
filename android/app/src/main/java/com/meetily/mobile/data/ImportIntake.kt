@@ -3,8 +3,9 @@ package com.meetily.mobile.data
 /**
  * The rules for what reaches the import screen from outside it: which
  * launches are Recap's own, which file addresses it takes, when a launch is
- * refused whole and when the user may be asked. Pure, so it is unit-tested;
- * ImportActivity acts on it.
+ * refused whole, when the user may be asked and which extras of a launch are
+ * dropped. Pure, so it is unit-tested; ImportActivity acts on it, and
+ * MainActivity on the last.
  */
 object ImportIntake {
 
@@ -77,6 +78,46 @@ object ImportIntake {
      */
     fun mayAsk(outside: Boolean, confirmed: Boolean, locked: Boolean): Boolean =
         outside && !confirmed && !locked
+
+    /**
+     * How long Add stays greyed out each time the question comes into view,
+     * in ms. The app that sent the files is the one in front when the
+     * question appears, and could time it so that a tap the user was about
+     * to make on that app lands on Add.
+     */
+    const val ADD_DELAY_MS = 500L
+
+    /**
+     * Extras Android itself acts on in a screen's launch intent when the
+     * screen finishes, stops or starts another one: an autofill service's
+     * token for bringing its Save prompt back. On Android 8.1 and 9, and up
+     * to 12L on a phone without an autofill service, a value there that is
+     * not such a token makes that step throw, outside any handler of
+     * Recap's, which ends the process and a recording running in it. Recap
+     * is never opened from an autofill Save prompt, so nothing is lost when
+     * they go. These are the platform's own names; its constants for them
+     * are not public.
+     */
+    val PLATFORM_EXTRAS = listOf(
+        "android.view.autofill.extra.RESTORE_SESSION_TOKEN",
+        "android.view.autofill.extra.RESTORE_CROSS_ACTIVITY"
+    )
+
+    /**
+     * What a screen another app can start does with its launch intent right
+     * after it has unpacked the extras under [guarded], as a step of its own
+     * so that it runs however the unpack ended. [unpacked]: whether that
+     * worked. When it did, [drop] removes each of [PLATFORM_EXTRAS]. When it
+     * did not, [dropAll] removes the extras whole: what failed to unpack is
+     * left half read, possibly with one of those in the half, or fails again
+     * each time it is looked at, the platform's own look included. A launch
+     * like that carries nothing the screen uses. Nothing thrown here leaves.
+     */
+    inline fun dropPlatformExtras(unpacked: Boolean, dropAll: () -> Unit, drop: (String) -> Unit) {
+        guarded(Unit) {
+            if (unpacked) PLATFORM_EXTRAS.forEach(drop) else dropAll()
+        }
+    }
 
     /**
      * [block]'s value, or [fallback] when it throws anything at all.

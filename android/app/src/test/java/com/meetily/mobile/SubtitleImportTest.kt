@@ -586,6 +586,25 @@ class SubtitleImportTest {
     }
 
     @Test
+    fun aFileWithMoreBytesThanTheCallerHasRoomForIsLeftOutOnlyIfItFitsByItself() {
+        val bytes = oneCue.toByteArray()
+        assertTrue(SubtitleImport.parse(bytes, maxBytes = bytes.size.toLong()) is Result.Ok)
+        assertEquals(Result.OverAllowance, SubtitleImport.parse(bytes, maxBytes = bytes.size - 1L))
+        assertEquals(Result.OverAllowance, SubtitleImport.parse(bytes, maxBytes = 0L))
+        // Too large for any launch is said as that, whatever room is left:
+        // added again on its own it would only be refused.
+        val tooBig = ByteArray(SubtitleImport.MAX_BYTES + 1)
+        assertEquals(Result.Failed(Problem.TOO_LARGE), SubtitleImport.parse(tooBig, maxBytes = 1L))
+        val tooManyLines = "\n".repeat(SubtitleImport.MAX_LINES).toByteArray()
+        assertEquals(Result.Failed(Problem.TOO_LARGE), SubtitleImport.parse(tooManyLines, maxBytes = 1L))
+        // Within both, but over the bytes left: left out, and the lines left
+        // change nothing about that.
+        val fits = "\n".repeat(SubtitleImport.MAX_LINES - 1).toByteArray()
+        assertEquals(Result.OverAllowance, SubtitleImport.parse(fits, maxBytes = 1L))
+        assertEquals(Result.OverAllowance, SubtitleImport.parse(fits, maxLines = 1, maxBytes = 1L))
+    }
+
+    @Test
     fun aFileMayHaveFourMegabytes() {
         assertEquals(4 * 1024 * 1024, SubtitleImport.MAX_BYTES)
     }

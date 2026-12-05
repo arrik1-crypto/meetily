@@ -389,7 +389,8 @@ class ImportActivity : AppCompatActivity() {
      * Shows "Add N files to Recap?" unless it is up already, and only while
      * the app is unlocked. It asks AppLock itself; it does not count on the
      * lock screen being in front of the question, which for a moment after a
-     * screen starts it is not.
+     * screen starts it is not. Either way Add is held off for a moment
+     * ([holdAdd]).
      */
     private fun showConfirmWhenAllowed() {
         val uris = awaitingConfirm ?: return
@@ -400,7 +401,12 @@ class ImportActivity : AppCompatActivity() {
             confirmDialog?.dismiss()
             return
         }
-        if (confirmDialog != null) return
+        confirmDialog?.let {
+            // Back on this screen with the question still up: it comes into
+            // view again, from under whatever was in front.
+            holdAdd(it)
+            return
+        }
         val n = uris.size
         confirmDialog = AlertDialog.Builder(this)
             .setTitle(resources.getQuantityString(R.plurals.import_confirm_title, n, n))
@@ -415,7 +421,23 @@ class ImportActivity : AppCompatActivity() {
                 // appears. A tap that reaches Add through a window drawn
                 // over it is not the user's answer.
                 it.getButton(AlertDialog.BUTTON_POSITIVE)?.filterTouchesWhenObscured = true
+                holdAdd(it)
             }
+    }
+
+    /** Counts [holdAdd]'s calls; a release meant for an earlier one does nothing. */
+    private var addHolds = 0
+
+    /**
+     * Greys out Add on [dialog] and lets it be tapped ImportIntake.ADD_DELAY_MS
+     * later. Done each time the question comes into view, so a tap the user
+     * was about to make on the screen that was in front does not land on Add.
+     */
+    private fun holdAdd(dialog: AlertDialog) {
+        val add = dialog.getButton(AlertDialog.BUTTON_POSITIVE) ?: return
+        val hold = ++addHolds
+        add.isEnabled = false
+        add.postDelayed({ if (hold == addHolds) add.isEnabled = true }, ImportIntake.ADD_DELAY_MS)
     }
 
     private fun onConfirmed(uris: List<Uri>) {
@@ -1269,8 +1291,10 @@ class ImportActivity : AppCompatActivity() {
      * whatever its action. Up to Android 12L the platform reads a launch
      * intent's extras itself, when the screen finishes, stops or starts
      * another one, and unpacking them then is what would throw, outside any
-     * handler of ours. After a first attempt, failed or not, they are not
-     * unpacked again.
+     * handler of ours. Once the read is over, however it ended, the extras
+     * the platform acts on are dropped, or all of them when the read failed
+     * (ImportIntake.dropPlatformExtras): a launch that could not be read is
+     * refused, and the refusal finishes this screen.
      */
     private fun readIncoming(): Incoming =
         ImportIntake.guarded(
@@ -1317,6 +1341,12 @@ class ImportActivity : AppCompatActivity() {
                 uris.map { ImportIntake.isAcceptable(it.scheme, it.authority, own) }
             }
             Incoming(outside, readable = true, uris, acceptable)
+        }.also { read ->
+            ImportIntake.dropPlatformExtras(
+                read.readable,
+                dropAll = { intent?.replaceExtras(Bundle()) },
+                drop = { intent?.removeExtra(it) }
+            )
         }
 
     /**

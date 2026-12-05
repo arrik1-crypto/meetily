@@ -83,17 +83,13 @@ object SubtitleFiles {
         if (MediaOpen.sourceOf(uri.scheme, uri.path, emptyList()) != MediaOpen.Source.CONTENT) {
             return null
         }
-        val limit = minOf(maxBytes, SubtitleImport.MAX_BYTES.toLong())
-        val bytes = read(app, uri, limit, cancelled) ?: return null
+        // Read up to what a file may have by itself, not only to what the
+        // launch has room for: one over that is too large, and is not to be
+        // added again on its own (SubtitleImport.parse tells them apart).
+        val bytes = read(app, uri, SubtitleImport.MAX_BYTES.toLong(), cancelled) ?: return null
         if (bytes === CANCELLED) return Outcome.Cancelled
-        if (bytes === TOO_LARGE) {
-            return if (limit < SubtitleImport.MAX_BYTES) {
-                Outcome.OverBatchLimit
-            } else {
-                Outcome.Failed(reasonFor(app, SubtitleImport.Problem.TOO_LARGE))
-            }
-        }
-        return when (val parsed = SubtitleImport.parse(bytes, maxLines, cancelled)) {
+        if (bytes === TOO_LARGE) return Outcome.Failed(reasonFor(app, SubtitleImport.Problem.TOO_LARGE))
+        return when (val parsed = SubtitleImport.parse(bytes, maxLines, maxBytes, cancelled)) {
             is SubtitleImport.Result.Cancelled -> Outcome.Cancelled
             is SubtitleImport.Result.OverAllowance -> Outcome.OverBatchLimit
             is SubtitleImport.Result.Failed -> Outcome.Failed(reasonFor(app, parsed.problem))

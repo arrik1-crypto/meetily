@@ -521,10 +521,18 @@ class MainActivity : AppCompatActivity() {
         // finishes, stops or starts another one, and unpacking them then
         // throws outside any handler and ends the process, with a recording
         // running in it. Unpacked here first, inside the guard, a failure
-        // costs nothing, and they are not unpacked again.
-        com.meetily.mobile.data.ImportIntake.guarded(false) {
-            intent?.hasExtra(Intent.EXTRA_STREAM) == true
+        // costs nothing. Then, however that went, the extras the platform
+        // acts on are dropped, or all of them when they could not be
+        // unpacked; this screen reads none.
+        val unpacked = com.meetily.mobile.data.ImportIntake.guarded(false) {
+            intent?.hasExtra(Intent.EXTRA_STREAM)
+            true
         }
+        com.meetily.mobile.data.ImportIntake.dropPlatformExtras(
+            unpacked,
+            dropAll = { intent?.replaceExtras(Bundle()) },
+            drop = { intent?.removeExtra(it) }
+        )
         super.onCreate(savedInstanceState)
         appliedAccent = ThemeManager.apply(this)
         if (FirstRunSetup.opensWelcome(

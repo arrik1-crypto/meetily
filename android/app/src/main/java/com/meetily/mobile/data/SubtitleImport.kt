@@ -77,8 +77,9 @@ object SubtitleImport {
         data class Failed(val problem: Problem) : Result()
 
         /**
-         * A file of a size that is fine by itself, with more lines than the
-         * caller allowed this time ([parse]'s maxLines). Nothing was read.
+         * A file of a size that is fine by itself, with more lines or bytes
+         * than the caller allowed this time ([parse]'s maxLines and
+         * maxBytes). Nothing was read.
          */
         object OverAllowance : Result()
 
@@ -131,15 +132,28 @@ object SubtitleImport {
 
     /**
      * [bytes] as read from the file, at most [MAX_BYTES] + 1 of them.
-     * [maxLines] and [cancelled] as for the text.
+     * [maxLines] and [cancelled] as for the text. [maxBytes] is what the
+     * caller still has room for in bytes, told apart from [MAX_BYTES] as
+     * maxLines is from [MAX_LINES]: a file over what a file may have by
+     * itself, in bytes or in lines, is [Problem.TOO_LARGE] whatever room is
+     * left, and only one within both is [Result.OverAllowance].
      */
     fun parse(
         bytes: ByteArray,
         maxLines: Int = MAX_LINES,
+        maxBytes: Long = MAX_BYTES.toLong(),
         cancelled: () -> Boolean = { false }
     ): Result {
         if (bytes.size > MAX_BYTES) return Result.Failed(Problem.TOO_LARGE)
-        return parse(decode(bytes), maxLines, cancelled)
+        val text = decode(bytes)
+        if (bytes.size > maxBytes) {
+            return if (lineCount(text) > MAX_LINES) {
+                Result.Failed(Problem.TOO_LARGE)
+            } else {
+                Result.OverAllowance
+            }
+        }
+        return parse(text, maxLines, cancelled)
     }
 
     /**

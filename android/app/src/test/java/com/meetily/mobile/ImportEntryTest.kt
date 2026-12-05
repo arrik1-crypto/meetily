@@ -202,6 +202,92 @@ class ImportEntryTest {
         }
     }
 
+    /** Index just past the block that opens at the first '{' from [from]. */
+    private fun blockEnd(text: String, from: Int): Int {
+        var depth = 0
+        var i = text.indexOf('{', from)
+        assertTrue("no block after $from", i >= 0)
+        while (i < text.length) {
+            when (text[i]) {
+                '{' -> depth++
+                '}' -> if (--depth == 0) return i + 1
+            }
+            i++
+        }
+        fail("the block from $from never closes")
+        throw IllegalStateException()
+    }
+
+    /**
+     * On Android 8.1 and 9 the platform hands an autofill extra of the launch
+     * intent to the autofill service when a screen finishes or stops, in a
+     * call that a made-up value makes throw outside any handler. Each screen
+     * another app can start drops those extras before super.onCreate, and all
+     * of them when the unpack failed. That is a step of its own after the
+     * unpack's guard: inside it, a throwing unpack would skip the step while
+     * the half-read extras keep what was read before the failure.
+     */
+    @Test
+    fun everyScreenAnotherAppCanStartDropsTheExtrasThePlatformActsOn() {
+        val call = "hasExtra(Intent.EXTRA_STREAM)"
+        val drop = "ImportIntake.dropPlatformExtras("
+        for (screen in exportedScreens()) {
+            val text = sourceOf(screen)
+            val at = text.indexOf(drop)
+            assertTrue("$screen never drops them", at >= 0)
+            assertEquals("$screen drops them in two places", at, text.lastIndexOf(drop))
+            val unpackAt = text.indexOf(call)
+            val guardEnd = blockEnd(text, text.lastIndexOf("ImportIntake.guarded(", unpackAt))
+            assertTrue("$screen drops them inside the unpack's guard or before it", at > guardEnd)
+            val args = text.substring(at, text.indexOf(")\n", at))
+            assertTrue(args, args.contains("dropAll = { intent?.replaceExtras(Bundle()) }"))
+            assertTrue(args, args.contains("drop = { intent?.removeExtra(it) }"))
+
+            val onCreate = text.substringAfter("override fun onCreate(savedInstanceState: Bundle?) {", "")
+            val beforeSuper = onCreate.substringBefore("super.onCreate(")
+            if (!beforeSuper.contains(drop)) {
+                // The import screen: in readIncoming, which onCreate calls
+                // before super.onCreate.
+                assertTrue("$screen drops them after super.onCreate", beforeSuper.contains("readIncoming()"))
+                val body = text.substringAfter("private fun readIncoming(): Incoming =", "")
+                    .substringBefore("\n    private fun ")
+                assertTrue("$screen drops them outside readIncoming", body.contains(drop))
+            }
+        }
+    }
+
+    /**
+     * Add is greyed out for a moment each time the question comes into view:
+     * when it is shown, and when the screen comes back with it still up. It
+     * becomes tappable only when that moment is over.
+     */
+    @Test
+    fun addIsHeldOffEachTimeTheQuestionComesIntoView() {
+        val text = sourceOf(real)
+        val show = text.substringAfter("private fun showConfirmWhenAllowed() {", "")
+            .substringBefore("\n    }\n")
+        assertTrue(show.isNotEmpty())
+        val build = show.indexOf("AlertDialog.Builder(")
+        assertTrue(build >= 0)
+        // Already up: held off again, and no second question.
+        val again = show.substring(0, build).substringAfter("confirmDialog?.let {", "")
+        assertTrue(again, again.contains("holdAdd(it)") && again.contains("return"))
+        // Just shown: held off.
+        val shown = show.substringAfter(".showSecure()", "")
+        assertTrue(shown, shown.contains("holdAdd(it)"))
+
+        val hold = text.substringAfter("private fun holdAdd(dialog: AlertDialog) {", "")
+            .substringBefore("\n    }\n")
+        val off = hold.indexOf("add.isEnabled = false")
+        val later = hold.indexOf("add.postDelayed(")
+        assertTrue(hold, off >= 0 && later > off)
+        assertTrue(hold, hold.indexOf("add.isEnabled = true") > later)
+        assertTrue(hold, hold.contains("ImportIntake.ADD_DELAY_MS)"))
+        // Nothing else turns Add back on.
+        assertEquals(1, Regex("""isEnabled = true""").findAll(hold).count())
+        assertEquals(2, Regex("""add\.isEnabled""").findAll(text).count())
+    }
+
     @Test
     fun theImportScreenReadsTheCallersExtrasInOnePlaceAfterUnpackingThem() {
         val text = sourceOf(real)
