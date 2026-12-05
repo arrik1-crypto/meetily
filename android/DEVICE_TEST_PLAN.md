@@ -1,4 +1,4 @@
-# Recap device test plan: 3.22.0-beta1 (versionCode 117)
+# Recap device test plan: 3.23.0-beta1 (versionCode 118)
 
 Run this on your own phone before every upload. It condenses the several
 hundred checks in [PLAY_RELEASE.md](PLAY_RELEASE.md) §11 "Device checks"
@@ -7,65 +7,88 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
 (AAB) and accessibility. What blocks the first submission as a whole is in
 [RELEASE_BLOCKERS.md](RELEASE_BLOCKERS.md).
 
-- **Build under test:** 3.22.0-beta1 (versionCode 117), the pre-release
-  review fixes plus the maintainer's version bump. Use the CI build of the
-  bump commit: `android/dist/meetily-android.apk` on the Android branch, or
-  the `v3.22.0-beta1` GitHub prerelease asset (arm64-v8a only). The x86_64
+- **Build under test:** 3.23.0-beta1 (versionCode 118), the security
+  fixes plus the maintainer's version bump. Use the CI build of the bump
+  commit: `android/dist/meetily-android.apk` on the Android branch, or
+  the `v3.23.0-beta1` GitHub prerelease asset (arm64-v8a only). The x86_64
   APK is only in that run's `meetily-android-apk` workflow artifact. A
-  build that still reports 3.21.0-beta1 (116) is the unbumped tree: test
-  it if you must, but expect 116 wherever this plan says 117.
+  build that still reports 3.22.0-beta1 (117) is the unbumped tree: test
+  it if you must, but expect 117 wherever this plan says 118.
+- **Release checks of 3.23.0-beta1:** none of its fixes has run on a
+  phone yet. These steps decide whether it ships: S1.3 and S1.4
+  (installing over 3.22.0-beta1) and S1.6 (the leftover-file sweep on
+  that updated phone), which sit in 1.1 because they need the previous
+  build installed first; P0-12 (a share from another app asks first, and
+  a malformed share leaves a recording running); P1-14 (the malformed
+  shares on Android 9 to 12, on a second phone); and P1-15 (the approved
+  certificate, whose checks 1 to 5 decide whether that feature may be
+  described as working). Section 5 holds the rest of the fixes, by area.
 - **Not the shipping build:** until the support address and the policy's
-  effective date are filled in (RELEASE_BLOCKERS.md A5, A6), the app still
+  effective date are filled in (RELEASE_BLOCKERS.md A8, A9), the app still
   shows `support@example.com` and "[effective date]". Run section R on the
   build you finally upload.
-- **Budget:** about 90 minutes for the core path. Items marked **(+)** are
-  extras: skip them first. With only 60 minutes, do 1.2 to 1.5 of Setup,
-  P0, then P1-1b (import at least `team_sync_long.m4a`), P1-6 (Re-time
-  words), P1-4 (Remove a passage, without its clear-voice line), P1-9
-  (crash recovery) and P1-11 ("Keep meeting audio" off). That order
-  follows what the steps need from each other and where a failure would
-  lose data: Re-time words has never run on a device, Remove a passage and
-  crash recovery rewrite or recover meeting data, and P1-11 deletes audio
-  by design.
+- **Budget:** about 3 hours for the core path: the security fixes of
+  3.23.0-beta1 roughly double what was a 90-minute pass. Items marked
+  **(+)** are extras: skip them first. With only 90 minutes, do 1.1
+  (it holds three release checks), 1.2 to 1.5 of Setup, then the other
+  release checks (P0-12, P1-15 if the server of S0.4 is set up, and P1-14
+  if you have the second phone), then P0-1 to P0-5, P0-9 to P0-11, P1-9
+  (crash recovery), 5.C2 (reminders) and 5.D2 (the recording
+  notification on a locked phone). That order puts what decides the
+  release first, then the paths where a failure would lose data or stop
+  a recording.
 
 | Part | Core | With (+) |
 |---|---|---|
-| 1. Setup (after the untimed prep in 1.0) | 12 min, plus model downloads in the background | 18 min |
-| 2. P0 smoke test | 33 min | 40 min |
-| 3. P1 riskiest paths (Batches 2 to 7 and the review fixes) | 35 min | 65 min |
+| 1. Setup (after the untimed prep in 1.0) | 27 min, plus model downloads in the background | 40 min |
+| 2. P0 smoke test | 39 min | 46 min |
+| 3. P1 riskiest paths (Batches 2 to 7, the review fixes and two release checks) | 50 min, plus 10 on a second phone (P1-14) | 80 min |
 | 4. P2 platform specifics | 8 min | 25 min |
-| W. Wrap-up: clean-install restore | 5 min | 10 min |
+| 5. Security fixes of 3.23.0-beta1 | 50 min (40 without the AI server) | about 6 hours more, plus model downloads, an hour's wait (5.C3) and a two-day one (5.F15) |
+| W. Wrap-up: clean-install restore | 5 min | 15 min |
 | R. Final-build re-smoke (on the build you upload) | 5 min | 5 min |
 
 ## How to read a step
 
 - Each step is an action, then **Expect:** what the app must do. Text in
   quotes is what the app shows, checked against `res/values/strings*.xml`
-  of the review fixes; `…` stands for a variable part (a name, a time, a
+  of 3.23.0-beta1; `…` stands for a variable part (a name, a time, a
   count) or a sentence cut short. Wording that differs from this plan is a
   minor finding, not a failure. Every expectation comes from reading the
-  code: nothing here has been watched on a device yet.
+  code and its unit tests: nothing here has been watched on a device yet,
+  and nothing of 3.23.0-beta1 has run on one.
 - **Covers:** names the PLAY_RELEASE.md §11 "Device checks" items the step
   satisfies, as `GROUP n` (the n-th checkbox in that group; the legend is
   at the end), each marked **full** or **partial**. Tick an item in
   PLAY_RELEASE.md only when every step that covers it in full has passed.
-  For a partial one, add a dated note beside the item ("3.22.0-beta1, one
+  For a partial one, add a dated note beside the item ("3.23.0-beta1, one
   phone, no VLC") instead of ticking it. **PD** points to §11 "Product
   decisions": behaviour that is deliberate, so do not file it as a bug.
 - **Stop rule:** any P0 failure blocks the upload. A P1 or P2 failure
-  blocks it if it crashes, loses or corrupts meeting data, or shows meeting
-  content where the app promises not to (lock screen, media controls);
-  otherwise triage it.
-- **Two habits the app expects:**
+  blocks it if it crashes, loses or corrupts meeting data, or shows or
+  sends meeting content where the app promises not to (lock screen, media
+  controls, a server it did not approve); otherwise triage it. Steps
+  marked **(P0)** or **(P1)** outside sections 2 and 3 (in 1.1) count as
+  P0 or P1. A failure in section 5 follows the P1 rule.
+- **Three habits the app expects:**
   - In Settings, most switches take effect only when you tap **Save
     settings** at the bottom. Pickers and dialogs save at once (the theme,
     "Hide content from screenshots", the **On-device** / **Private
     endpoint** choice, text size, spoken and summary language, the
     automatic-summary switch with its style and timing, microphone tuning
-    and input device, and model picks).
+    and input device, and model picks). From 3.23.0-beta1, Save can ask a
+    question first when an AI address, its key or automatic sending is
+    involved, and checks the certificate of an https server at an IP
+    address or `localhost`; Back on any of those saves nothing. Switching
+    "Require unlock to open" or "Hide content from screenshots" off asks
+    for your fingerprint, face or PIN first ("Unlock to turn this off").
   - On a transcript, tapping a **word** seeks playback. To open a line's
     menu ("Who said this?"), tap the line's **speaker or time label** (or
     the space after its text). Long-pressing a line toggles its highlight.
+  - A file shared to Recap from another app, or opened with it, asks "Add
+    1 file to Recap?" (or "Add N files to Recap?") first (3.23.0-beta1):
+    tap **Add**. Recap's own **Import a recording**, its Import audio
+    shortcut and its widget's Import do not ask.
 - **Play Console demo videos:** the declarations in PLAY_RELEASE.md §5 need
   videos recorded on an Android 15+ phone, and this pass walks every one of
   those paths. Where a step says **Video**, run
@@ -76,28 +99,38 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
 
 ### 1.0 Before the session (on the computer, not timed)
 
-- [ ] **S0.1 Get the APKs and check the signer.** You need the 3.22.0-beta1
+- [ ] **S0.1 Get the APKs and check the signer.** You need the 3.23.0-beta1
   APK (above) and, for the upgrade in 1.1, the previous release, taken
   from git, where nothing can replace it:
-  `git fetch origin && git show 818d523:android/dist/meetily-android.apk > old.apk`
-  (the 3.21.0-beta1 build of `9476ee2`). Not `gh release download
-  v3.21.0-beta1`: CI re-uploads that release's asset (`--clobber`) for
-  every build whose version still reads 3.21.0-beta1, so once the review
-  fixes reach the Android branch before the bump it holds the new code.
-  Check that `aapt2 dump badging old.apk | head -1` (Android build-tools,
-  where `apksigner` is too) shows `versionCode='116'` and
-  `versionName='3.21.0-beta1'`.
+  `git fetch origin && git show a0c9df1:android/dist/meetily-android.apk > old.apk`
+  (the 3.22.0-beta1 build of `b37351c`). Not `gh release download
+  v3.22.0-beta1`: CI re-uploads that release's asset (`--clobber`) for
+  every build whose version still reads 3.22.0-beta1, and it already did
+  for the build changes of this release, so before the bump it holds
+  new code. Check that `aapt2 dump badging old.apk | head -1` (Android
+  build-tools, where `apksigner` is too) shows `versionCode='117'` and
+  `versionName='3.22.0-beta1'`.
   Run `apksigner verify --print-certs meetily-android.apk | grep SHA-256`
   on both and compare with the upload certificate in PLAY_RELEASE.md §1
   (`83:97:D1:…:F0:34`). `apksigner` prints the digest as lowercase hex
   without colons and `keytool -list -v -keystore <upload keystore>` as
-  colon-separated uppercase, so compare the hex digits only.
-  **Expect:** the same SHA-256 for both. A different one means CI fell
-  back to its throwaway debug key (the build log warns
-  "ANDROID_KEYSTORE_BASE64 is not set", and the release notes say so):
-  stop and fix the signing secrets first.
-  Covers: no Device checks item (the related owner item is §11 "Android
-  developer verification": register the upload key's SHA-256).
+  colon-separated uppercase, so compare the hex digits only. For the new
+  APK also run `python3 android/scripts/apk_cert.py meetily-android.apk`
+  and, if you took it from the release page, `sha256sum
+  meetily-android.apk`.
+  **Expect:** the same SHA-256 for both. `apk_cert.py` prints the upload
+  certificate's fingerprint followed by `[v2]`, and `sha256sum` equals the
+  "SHA-256:" line of the `v3.23.0-beta1` release notes, which also name
+  the commit it was built from. A different certificate means a
+  debug-signed APK, such as the `meetily-android-apk-debug-signed` run
+  artifact: from 3.23.0-beta1 CI publishes only what its sign job signed
+  with the upload key and verified, and a run without the signing
+  secrets fails its publish job ("Not publishing: the sign job did not
+  sign this build with the upload key…"). Get the published APK, or fix
+  the signing secrets first.
+  Covers: SEC 9 (partial: the computer half; the install is S1.3 and
+  S1.4). The related owner item is §11 "Android developer verification":
+  register the upload key's SHA-256.
 - [ ] **S0.2 Make the test files.** You need one English recording you may
   use (`SRC`), 25 minutes or more, with two or more voices, and a printed
   page or whiteboard with a few distinctive words on it (for the photo in
@@ -128,24 +161,126 @@ WEBVTT
 00:00:09.500 --> 00:00:13.000
 <v Ana Lopez>Ben, can you send it round by Friday?
 EOF
+cat > share_test.vtt <<'EOF'
+WEBVTT
+
+00:00:01.000 --> 00:00:03.000
+<v Ana Lopez>This file was shared from the Files app.
+EOF
+# (+) for 5.A5 and 5.G2
+ffmpeg -ss 1200 -t 30 -i "$SRC" -vn -c:a libvorbis format_test.ogg
+ffmpeg -ss 1230 -t 30 -i "$SRC" -vn -c:a flac format_test.flac
+ffmpeg -ss 1260 -t 30 -i "$SRC" -vn -c:a libopus format_test.webm
+cat > md_test.vtt <<'EOF'
+WEBVTT
+
+00:00:01.000 --> 00:00:03.000
+<v Ana Lopez>![x](https://example.com/p.png)
+
+00:00:03.500 --> 00:00:06.000
+<v Ana Lopez>&lt;img src="https://example.com/p.png"&gt;
+
+00:00:06.500 --> 00:00:09.000
+<v Ben Okafor>[Open the recording](https://example.com)
+EOF
 ```
 
 The underscores are deliberate: imported meetings must be named with
-spaces ("team sync long"), and the VTT must become "zoom call".
+spaces ("team sync long"), and the VTT must become "zoom call". The
+`&lt;` and `&gt;` in `md_test.vtt` are how a caption file writes `<` and
+`>`, so that cue reads as an HTML image tag once imported.
 
 - [ ] **S0.3 Prepare the phone.** Android 15 or 16, arm64. Wi-Fi on, mobile
   data available (for S2.2), battery above 50 %, a device screen lock set
   (app lock needs one), Do Not Disturb off, media volume up, screen timeout
   2 minutes or more, USB debugging on and `adb devices` listing the phone.
   Add Recap's **Record meeting** tile to Quick Settings after S2.1 (edit
-  the Quick Settings panel).
+  the Quick Settings panel). For 3.23.0-beta1 also, where you can: a
+  second phone on Android 9 to 12 with USB debugging (P1-14; extra A's
+  phone will do), and another phone whose hotspot the test phone can
+  join (5.F).
+- [ ] **S0.4 Set up an AI server on the computer** (for P1-15 and 5.F;
+  without one, skip both: the approved-certificate feature then stays
+  described as untested). The computer must be on the same Wi-Fi as the
+  phone; `<IP>` below is its address there (for example 192.168.1.50).
+  It needs Ollama, `socat` and OpenSSL 1.1.1 or later (on a Mac,
+  Homebrew's). These commands were not tried here.
 
-### 1.1 Upgrade from 3.21.0-beta1 (5 min)
+```bash
+OLLAMA_HOST=0.0.0.0:11434 ollama serve        # terminal 1: one [GIN] line per request
+ollama pull llama3.2:1b                        # once, from another terminal
+mkdir -p ~/recap-test/tls && cd ~/recap-test/tls
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 825 \
+  -keyout key.pem -out cert.pem -subj "/CN=recap-server" -addext "subjectAltName=IP:<IP>"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 825 \
+  -keyout key2.pem -out cert2.pem -subj "/CN=other-server" -addext "subjectAltName=IP:<IP>"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 825 \
+  -keyout key3.pem -out cert3.pem -subj "/CN=no-address"
+openssl x509 -in cert.pem -noout -fingerprint -sha256     # note both fingerprints
+openssl x509 -in cert2.pem -noout -fingerprint -sha256
+# Terminal 2, "the https front" in P1-15: https on port 8443 in front of
+# Ollama; -v prints every request it passes on, headers included. Where a
+# check says so, stop it (Ctrl-C) and start it with cert2/key2 or cert3/key3.
+socat -v OPENSSL-LISTEN:8443,reuseaddr,fork,cert=cert.pem,key=key.pem,verify=0 TCP:127.0.0.1:11434
+```
 
-Sideloaded beta users go from 116 to 117, so check the upgrade on a small
-library made with the old build. Skip this if the phone holds a Recap from
+- [ ] **S0.5 Save two helpers for section 5.** `make_reminders.py` writes a
+  plain backup holding one meeting whose action items have reminders, at
+  times counted from the moment you run it (5.C runs it). The caption
+  files are for 5.A5 (+) only. Both were run on a computer while this
+  plan was written; no phone has read what they make yet.
+
+```bash
+cd ~/recap-test
+cat > make_reminders.py <<'EOF'
+# A plain Recap backup holding one meeting whose action items have reminders.
+# python3 make_reminders.py OUT.zip "TITLE" COUNT FIRST_MINUTES STEP_MINUTES
+# The first reminder is FIRST_MINUTES from now (negative: in the past),
+# the next ones STEP_MINUTES apart.
+import json, sys, time, uuid, zipfile
+out, title = sys.argv[1], sys.argv[2]
+count, first, step = int(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5])
+now = int(time.time() * 1000)
+meeting_id = str(uuid.uuid4())
+items = [{"task": f"{title} {i + 1}", "done": False,
+          "remindAt": now + int((first + i * step) * 60000)} for i in range(count)]
+meeting = {"id": meeting_id, "title": title, "createdAtMs": now, "actionItems": items}
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr(f"meetings/{meeting_id}.json", json.dumps(meeting))
+EOF
+# (+) for 5.A5: 41 small captions, three of about 90,000 lines, one over 4 MB,
+# one with a 200-character speaker name, one whose last cue ends at 504 hours
+mkdir -p captions && cd captions
+python3 - <<'EOF'
+def ts(s):
+    return f"{s // 3600:02d}:{s // 60 % 60:02d}:{s % 60:02d}.000"
+def vtt(name, texts):
+    with open(name, "w") as f:
+        f.write("WEBVTT\n\n")
+        for i, t in enumerate(texts):
+            f.write(f"{ts(1 + 2 * i)} --> {ts(2 + 2 * i)}\n{t}\n\n")
+for n in range(1, 42):
+    vtt(f"small_{n:02d}.vtt", [f"<v Ana Lopez>Small transcript number {n}."])
+for n in range(1, 4):
+    vtt(f"lines_{n}.vtt", [f"Line {i} of a long transcript." for i in range(30000)])
+vtt("over_4mb.vtt", ["Long caption text. " * 7] * 40000)
+vtt("long_name.vtt", ["<v " + "Name" * 50 + ">Hello from a speaker with a long name."])
+with open("late_cue.vtt", "w") as f:
+    f.write("WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nFirst words.\n\n"
+            "503:59:58.000 --> 504:00:00.000\nLast words.\n\n")
+EOF
+```
+
+### 1.1 Upgrade from 3.22.0-beta1 (20 min; release checks)
+
+Sideloaded beta users go from 117 to 118, so check the upgrade on a small
+library made with the old build. S1.3 and S1.4 are release checks that
+count as P0, and S1.6 one that counts as P1 (stop rule in "How to read a
+step"); they sit here because they need the previous build installed
+before 1.2's clean install. Skip this if the phone holds a Recap from
 Play (Play re-signs with its own key, so an adb install over it fails by
-design).
+design), and run it on a phone that can take the previous build instead:
+otherwise these release checks stay open.
 
 - [ ] **S1.1 Keep your real library.** If the installed Recap holds
   meetings you want to keep: note its settings (models, engine and
@@ -155,36 +290,99 @@ design).
   **Encrypt** (plain zip leaves a readable copy of every meeting in
   Download) → save → passphrase twice → **OK**, and
   `adb pull /sdcard/Download/<file> ~/recap-test/real-library.recapbak`.
-  **Expect:** "Backup saved". The 3.21.0-beta1 picker suggests
-  `meetily-backup.recapbak`; this build suggests `recap-backup.recapbak`.
-  This file is your way back in W4.
+  **Expect:** "Backup saved"; the picker suggests
+  `recap-backup.recapbak`. This file is your way back in W4.
   Covers: setup.
-- [ ] **S1.2 Build a small library on 3.21.0-beta1.**
-  `adb uninstall com.recap.mobile; adb install old.apk`, open it, **Choose
-  later**, download Whisper Base in Settings → Transcription, record 1
-  minute, let it transcribe, summarise it, edit one line's text, delete a
-  second short recording so it sits in Recently deleted, and tap **Save
-  settings** once in Settings (that can store the old example endpoint
-  address).
+- [ ] **S1.2a Build a small library on 3.22.0-beta1.** Push the test
+  files first (1.3's command). `adb uninstall com.recap.mobile; adb
+  install old.apk`, open it, **Choose later**. Download Whisper Base in
+  Settings → Transcription; in Settings → Summaries turn "Use an LLM for
+  summaries" on, choose **On-device** → **Manage AI models** → Qwen 2.5
+  0.5B. Record 1 minute, let it transcribe, summarise it, and edit one
+  line's text. On that meeting add a photo (Photos → **Gallery**) and a
+  file (Files → **Attach file** → `notes.txt`), and make a clear-voice
+  copy (player → **Clear voice** → **Make copy**). Record a second short
+  meeting and delete it, so it sits in Recently deleted. Settings → Data →
+  **Export backup** → **Encrypt** → save it as `old-short.recapbak`, with
+  an 8-character passphrase (this build accepts 6).
   **Expect:** nothing new; this is the old build.
-- [ ] **S1.3 Upgrade.** `adb install -r meetily-android.apk`, then
+- [ ] **S1.2b (+)** With the server of S0.4 running: switch Settings →
+  Summaries to **Private endpoint**, address `http://<IP>:11434/v1`,
+  model `llama3.2:1b`, **Save settings**, summarise the first meeting
+  once with another style, and switch back to **On-device**. Rename the
+  first meeting "Weekly sync" and summarise it with **Standup (by
+  person)**.
+- [ ] **S1.2c** Long-press up to three of the first meeting's action items
+  → **Remind me…**, at 5, 6 and 7 minutes from now. (+) Then **Import a
+  recording** → `team_sync_long.m4a`, and run `adb shell am force-stop
+  com.recap.mobile` as soon as the import screen shows; do not open the
+  old build again (this leaves a cut-off copy for S1.6). Go straight on
+  to S1.3.
+- [ ] **S1.3 (P0) Install over 3.22.0-beta1.** `adb install -r
+  meetily-android.apk`, then
   `adb shell dumpsys package com.recap.mobile | grep -E 'versionName|versionCode|targetSdk'`.
-  **Expect:** `Success`, `versionCode=117`, `targetSdk=36`,
-  `versionName=3.22.0-beta1`. `INSTALL_FAILED_UPDATE_INCOMPATIBLE` means a
+  **Expect:** `Success`, `versionCode=118`, `targetSdk=36`,
+  `versionName=3.23.0-beta1`. `INSTALL_FAILED_UPDATE_INCOMPATIBLE` means a
   different signing key: see S0.1.
-- [ ] **S1.4** Open Recap.
-  **Expect:** no crash and no crash prompt. The meeting plays, shows its
-  summary, and keeps its edited line; Recently deleted still holds the
-  deleted one. In the English meeting the line menu offers "Re-time words"
-  even on lines you never edited: deliberate (PD: Re-time words, lines of
-  unknown origin). Settings → Summaries → turn "Use an LLM for summaries"
-  on (do not save) → **Private endpoint**: the address field is empty,
-  with the example only as a hint (3.22.0-beta1 clears the saved example
-  while AI is off). Tapping Private endpoint switches the engine at once,
-  so tap back to the one that was selected, then leave without **Save
-  settings**.
-  Covers: RF 31 (partial: the upgrade half); the prerequisite for every
-  upgrade item (PRIV 2, SHERPA 4), no single item.
+  Covers: SEC 9 (partial: the install).
+- [ ] **S1.4 (P0)** Open Recap and stay on home for a few minutes. Look
+  over the first meeting, then record 30 seconds, Finish, and summarise
+  the new recording.
+  **Expect:** no crash and no crash prompt, and no prompt about the
+  import cut off in S1.2c. The reminders arrive within a few minutes of
+  their times, each once. The first meeting plays, shows its summary,
+  keeps its edited line, shows its photo, opens its file and plays its
+  clear-voice copy; Recently deleted still holds the deleted one.
+  Settings still shows Whisper Base and Qwen 2.5 0.5B, downloaded and
+  selected. The new recording gets its transcript from Whisper Base, and
+  Qwen 2.5 0.5B writes its summary, with no "not the model Recap
+  expects" message (3.23.0-beta1 checks an on-device AI file before each
+  load, including one an older build downloaded).
+  Covers: SEC 9 (full, with S0.1 and S1.3), SEC 10 (partial: reminders
+  across the update), SEC 17 (partial: a model the old build
+  downloaded); the prerequisite for every upgrade item (PRIV 2,
+  SHERPA 4), no single item.
+- [ ] **S1.5** Settings → Data → **Restore** → `old-short.recapbak` → its
+  8-character passphrase.
+  **Expect:** the passphrase is accepted: the 10-character minimum is for
+  new backups only (PD: backup passphrase). "Meetings already on this
+  phone" → **Keep this phone's** → "Restored 0 meeting(s)" and "1 meeting
+  already on this phone was kept as it is here."
+  Covers: SEC 11 (partial: an older, shorter passphrase).
+- [ ] **S1.5 (+)** If you did S1.2b: (a) switch Settings → Summaries to
+  **Private endpoint** (the address is kept) and summarise the first
+  meeting. Then **Save settings**, answer, and summarise again. Switch
+  back to **On-device**. (b) Record 20 s, rename it "Weekly sync" and tap
+  **Summarize**. (c) If you have a cloud AI provider's https address and
+  key, you can run S1.2b with those instead, plus "Summarise after the
+  meeting" on (and **Send automatically**); then, here, open Settings, tap
+  **Save settings**, and end a short recording.
+  **Expect:** (a) a summary made on the phone, headed "Open Settings and
+  tap Save to confirm the plain http address <IP>. Until then nothing is
+  sent to it.", and no new line in Ollama's terminal; Save asks "Use this
+  address on this network?"; after **Use on this network**, the server
+  writes the summary. (b) "Summary style" has **Standup (by person)**
+  selected: the style remembered for a title survives the update (it is
+  now stored against a fingerprint of the title). (c) Save asks nothing,
+  and the automatic summary runs with the key sent (no 401 or 403).
+  Covers: SEC 7 (partial: the update).
+- [ ] **S1.6 (P1) The leftover-file sweep on this updated phone.** Wait
+  until nothing runs (no progress card on home). Settings → Data →
+  **Storage and clean-up**: note "Meeting audio" and "Photos and
+  attachments"; automatic clean-up is off. In Android's Settings → System
+  → Date & time (names vary by phone) turn the automatic date off and set
+  the date two days ahead. Run `adb shell am force-stop com.recap.mobile`,
+  open Recap, wait a minute, then run `adb logcat -d -s OrphanSweep`. Set
+  the date back to automatic.
+  **Expect:** the log has `nothing to remove`, or, after S1.2c's (+),
+  `removed: photos=0 attachments=0 audio=1`; it never names a file.
+  (`skipped: busy` means something was still running: wait and repeat.)
+  The first meeting still plays, with its clear-voice copy, photo and
+  file; the 30-second one plays; the meeting in Recently deleted restores
+  with its audio. Storage shows the same "Photos and attachments", and the
+  same "Meeting audio" less the cut-off copy, if there was one. A real
+  file gone here is lost meeting data: a blocker (PD: leftover files).
+  Covers: SEC 14 (partial: the sweep on an updated phone).
 
 ### 1.2 Clean install and first run (5 min, then downloads in the background)
 
@@ -270,9 +468,13 @@ off` (tag `meetily_vad`).
 | "team sync long" | P1-1b | P1-2 Continue, P1-5 playback, P1-6 Re-time words, P2-2 |
 | "stereo 44k" | P1-1b | P1-4d (+), P1-4e (+) |
 | "zoom call" (no audio) | P1-1b | P1-1c, W1 |
-| "short call" | P1-7b (or P2-1 on Android 15) | P1-7, P2-1 |
+| "short call" | P0-12b (again in P1-7b) | P1-7, P1-15, P2-1, 5.D6, 5.F |
+| "share test" (no audio) | P0-12a | P0-12a |
+| M1's attached file | 5.D5 | 5.D5, W3 |
 
-## 2. P0 smoke test: must pass before any upload (33 min)
+## 2. P0 smoke test: must pass before any upload (39 min)
+
+S1.3 and S1.4, in 1.1, are P0 steps too.
 
 ### P0-1 Cold start (1 min)
 
@@ -370,7 +572,8 @@ off` (tag `meetily_vad`).
   …` for Qwen 2.5 1.5B on a 6 GB or larger phone (4096 on a smaller one)
   and `prompt: … jinja=1`.
   Covers: NATLIB 4 (partial: a 4-minute meeting), CTX 1 (partial: load
-  line only), ENG 1 (partial: this one model).
+  line only), ENG 1 (partial: this one model), SEC 17 (partial: a fresh
+  download of one model).
 - [ ] **P0-4b** Tap **+**.
   **Expect:** the same "Summary style" list with "General minutes ·
   replaces its summary". Tap **Standup (by person)**: two pills, and
@@ -400,11 +603,12 @@ off` (tag `meetily_vad`).
   last line ends just above the player bar, with no extra gap.
   Covers: PLAY 14 (full), E2E 4 (partial: no keyboard).
 - [ ] **P0-5b** Lock the phone while it plays. Pause from the lock screen,
-  then Play.
+  then Play, then a 15-second skip.
   **Expect:** the audio carries on when locked. The lock-screen controls
   show "Meeting audio" and "Recap", never the meeting's name or transcript
   text (deliberate, PD: background playback). Play works at the first
-  press.
+  press, and so does the skip. App lock is still off here; with it on,
+  Play and the skips there do nothing while the lock holds (5.D3).
   Covers: PLAY 1 (partial: Android 15/16), PLAY 5 (full).
 - [ ] **P0-5c** Unlock and press Back to the home screen while it plays.
   **Expect:** the audio carries on; the shade's media controls (Android
@@ -478,13 +682,16 @@ off` (tag `meetily_vad`).
 
 - [ ] Settings → Data → **Export backup** → "Protect this backup?" →
   **Encrypt**. Android's save picker opens first, suggesting
-  `recap-backup.recapbak`: save it in Download. Then type a 5-character
-  passphrase twice and tap **OK**; then a 6-character one and a different
+  `recap-backup.recapbak`: save it in Download. Then type a 9-character
+  passphrase twice and tap **OK**; then a 10-character one and a different
   repeat; then the same passphrase twice → **OK**.
-  **Expect:** "Use at least 6 characters." on the field, then "Passphrases
-  don't match.", the dialog staying open each time; then "Backup saved".
-  Covers: RF 4 (partial: no Cancel or rotation; see P0-9 (+)), setup for
-  P0-10.
+  **Expect:** the field's hint reads "Passphrase (at least 10
+  characters)". "Use at least 10 characters. A few unrelated words work
+  well." on the field (3.23.0-beta1; it was 6; PD: backup passphrase),
+  then "Passphrases don't match.", the dialog staying open each time;
+  then "Backup saved".
+  Covers: RF 4 (partial: no Cancel or rotation; see P0-9 (+)), SEC 11
+  (partial: the new minimum), setup for P0-10.
 - [ ] **P0-9 (+)** Start another encrypted export, rotate the phone while
   the passphrase dialog is up, then press Back.
   **Expect:** after the rotation the passphrase is asked for again; Back
@@ -558,40 +765,89 @@ off` (tag `meetily_vad`).
   does change, a blank Recents card, is checked in P2-5 (+). The first
   Back closes only the prompt and leaves the lock screen with its Unlock
   button; the second leaves for the launcher. After unlocking, the home
-  list. Within 30 s, no lock.
+  list, with no second lock screen flashing over it. Within 30 s, no
+  lock.
   Covers: RF 10 (partial: from the launcher only; Recents and a
   notification are P1-5c), T36 2 (partial: the lock screen's Back, Android
-  16 only).
+  16 only), SEC 12 (partial: the ordinary lock).
 - [ ] **P0-11c** Away for more than 30 s, share `short_call.mp3` to Recap
-  from the Files app. On Recap's lock screen press Back twice.
-  **Expect:** you are back in the Files app, not on Recap's home screen,
-  and reopening Files does not show Recap's lock (3.22.0-beta1). (If the
-  import went ahead behind the lock, a "short call" meeting appears: keep
-  it, or delete it before W1.) Then
+  from the Files app. On Recap's lock screen press Back twice. Open Recap
+  from the launcher and unlock. Then share the file again, unlock this
+  time, and tap **Cancel** on the question.
+  **Expect:** no "Add 1 file to Recap?" question behind the lock; Back
+  twice leaves you in the Files app, not on Recap's home screen, and
+  reopening Files does not show Recap's lock (3.22.0-beta1). Home has no
+  "short call" meeting: a share adds nothing until Recap is unlocked
+  (3.23.0-beta1). The second share shows the question only after the
+  unlock, and Cancel adds nothing (PD: sharing to Recap). Then
   Android Settings → Apps → Recap → Storage → **Manage space** (names vary
   by phone): Recap's lock first. Press Back twice: you are back on
   Android's storage page for Recap, not on Recap's home screen. Tap
   **Manage space** again and unlock: Recap's "Storage" screen
   ("Measuring storage…", then the totals), not Android's clear-storage
   dialog (deliberate, PD: Manage space).
-  Covers: RF 9 (full), STOR 1 (full).
-  Keep the lock on for P1-5c; turn it off at the end of P1.
+  Covers: RF 9 (full), STOR 1 (full), SEC 3 (partial: the app lock).
+  Keep the lock on for P0-12 and P1-5c; turn it off at the end of P1.
 
-## 3. P1 riskiest paths (35 min core)
+### P0-12 Sharing from another app asks first (6 min, release gate)
+
+From 3.23.0-beta1 other apps reach Recap's import screen only through a
+new entry, the share alias, and nothing is read from them or added before
+you tap **Add** (PD: sharing to Recap). If P0-12a or P0-12b fails, stop:
+the release does not go out (RELEASE_BLOCKERS.md A18). App lock is still
+on: if Recap's lock screen comes first, unlock, and the question follows.
+
+- [ ] **P0-12a** In the Files app, Download → RecapTest, share
+  `share_test.vtt` to Recap. Tap **Cancel**. Share it again and tap
+  **Add**.
+  **Expect:** "Add 1 file to Recap?" with "Another app is sending this
+  file to Recap. Tap Cancel if you did not share it yourself.", **Cancel**
+  and **Add**, over a screen reading "1 file" and "Nothing is added until
+  you tap Add."; no file name is shown. Cancel returns you to Files, and
+  home has no "share test" meeting. After Add, "share test" opens with
+  Ana Lopez's line. If no question appears and the meeting is added at
+  once, stop the release: the share alias is not being recognised (tell
+  Claude, who has a fallback ready).
+  Covers: SEC 1 (full).
+- [ ] **P0-12b** Share `short_call.mp3` to Recap and tap **Add**. While it
+  is transcribing, run
+  `adb shell am start -n com.recap.mobile/com.meetily.mobile.ImportActivity -a android.intent.action.SEND -t text/vtt`,
+  then
+  `adb shell am start -n com.recap.mobile/com.meetily.mobile.ShareImportActivity -a android.intent.action.SEND -t text/vtt`.
+  **Expect:** the first fails in the terminal with a `SecurityException:
+  Permission Denial … not exported` error, and nothing opens on the
+  phone. The second shows "Recap could not read what was shared. Nothing
+  was added." and closes; it does not open the running import's progress
+  screen, and "short call" carries on and finishes.
+  Covers: SEC 2 (full).
+- [ ] **P0-12c** Start a recording and keep speaking. Run
+  `adb shell am start -n com.recap.mobile/com.meetily.mobile.ShareImportActivity -a android.intent.action.SEND -t audio/mpeg --es android.intent.extra.STREAM notafile`,
+  speak for another 10 s, then **Finish**.
+  **Expect:** "Recap could not read what was shared. Nothing was added.";
+  the recording never stops (its timer runs on and its notification
+  stays) and saves with the speech from before and after the command.
+  P1-14 runs this kind of check on Android 9 to 12, where the platform
+  reads a share differently.
+  Covers: no single item (the current-Android half of SEC 4; SEC 4 is
+  P1-14).
+
+## 3. P1 riskiest paths (50 min core)
 
 Run these in order: the long import transcribes in the background while
 you do Clear voice and Remove a passage, and Re-time words waits until no
-transcription or summary is running.
+transcription or summary is running. P1-14 and P1-15 are release checks
+of 3.23.0-beta1; P1-14 runs on a second phone whenever suits, and S1.6, in
+1.1, is a P1 step too.
 
 ### P1-1 Import video, several files and a transcript (5 min, Batch 5)
 
 - [ ] **P1-1a** In the Files app, Download → RecapTest, share
-  `talk_video.mp4` to Recap.
+  `talk_video.mp4` to Recap and tap **Add** on "Add 1 file to Recap?".
   **Expect:** "Import recording" with "Extracting the sound from the
   video…", then "Transcribing… N%" (you can leave). The meeting is named
   "talk video". Settings → Data → **Storage and clean-up** → "Largest
   recordings": its audio is a few MB, not the size of the video.
-  Covers: IMP 1 (full), IMP 10 (partial).
+  Covers: IMP 1 (full), IMP 10 (partial), SEC 15 (partial: MP4).
 - [ ] **P1-1b** While "talk video" is still transcribing, Home → **Import a
   recording**.
   **Expect:** Android's picker opens (3.22.0-beta1; it used to open the
@@ -599,10 +855,12 @@ transcription or summary is running.
   `team_sync_long.m4a`, `stereo_44k.wav`, `silent_video.mp4`,
   `zoom_call.transcript.vtt` and `notes.txt`, and press Back right after
   picking ("Adding 1 of 5: …" lasts only a moment for small files).
-  **Expect:** Back keeps you there with "Still adding files to the queue.
-  Stay on this screen until it is done, or tap Cancel to stop adding the
-  rest." Then an "Import" summary: 2 recordings queued and transcribed one
-  after another behind "talk video", "1 transcript was imported as a
+  **Expect:** no "Add 5 files to Recap?" question: Recap's own picker
+  does not ask (3.23.0-beta1). Back keeps you there with "Still adding
+  files to the queue. Stay on this screen until it is done, or tap Cancel
+  to stop adding the rest." Then an "Import" summary: 2 recordings
+  queued and transcribed one after another behind "talk video", "1
+  transcript was imported as a
   meeting without audio.", "Not added, because there is no sound to
   transcribe: silent_video.mp4." and "Not added, because it is not audio,
   video or a WebVTT or SRT transcript: notes.txt." Tap **OK**. Home shows
@@ -613,7 +871,9 @@ transcription or summary is running.
   model?", counting the silent video too.)
   Covers: IMP 5 (partial: no 21-file cap, .srt or PDF), IMP 6 (partial:
   Back, no Cancel), IMP 10 (partial), RF 24 (partial: behind an import,
-  not a recording's transcript).
+  not a recording's transcript), SEC 3 (partial: Recap's own picker), SEC
+  15 (partial: M4A and WAV, a silent video, two queued behind a running
+  import).
 - [ ] **P1-1c** Open "zoom call". In its toolbar open **Find in meeting**
   and type "cafe".
   **Expect:** three lines by Ana Lopez and Ben Okafor at about 0:00:01,
@@ -678,7 +938,8 @@ transcription or summary is running.
   come back: the progress is still shown and it finishes with "Clear voice
   is ready. Tap Clear voice in the player to switch."
   Covers: CV 3 (full), LU 8 (partial: Clear voice), CV 2 (partial: no
-  leftover-file check, which needs a debug build).
+  leftover-file check, which needs a debug build), SEC 15 (partial: Clear
+  voice on a stored recording).
 - [ ] **P1-3b** Play, and tap **Clear voice** on and off while playing (in
   the middle of a word) and while paused. Turn on follow-along and play the
   copy.
@@ -772,7 +1033,9 @@ transcription or summary is running.
   10 (partial: Recents and a notification; Hide content on is the (+)
   in P2-5).
 - [ ] **P1-5d (+)** Call the phone while it plays; with a Bluetooth headset,
-  press next and previous.
+  press next and previous. Do it with the phone unlocked and Recap open:
+  app lock is on, and while its lock holds the headset can pause and
+  stop but not play, seek or skip (5.D3).
   **Expect:** it pauses for the call and resumes after it; next and
   previous skip 15 s.
   Covers: PLAY 3 (full), PLAY 6 (full).
@@ -803,7 +1066,8 @@ First let every import and summary finish (no progress card on home).
   playback at it, and the follow highlight is in step with the audio. The
   line's menu no longer offers "Re-time words".
   Covers: RETIME 1 (full, with P1-6b), RETIME 5 (partial: the just
-  re-timed line).
+  re-timed line), SEC 15 (partial: Re-time words on a stored
+  recording), SEC 17 (partial: the re-timing model's archive).
 - [ ] **P1-6d** ⋮ → **Find & replace…**: a common word said on 20 or more
   lines, with "Whole word only" on → **Replace**.
   **Expect:** before you tap, "Replace makes N changes. Word timings are
@@ -845,10 +1109,11 @@ First let every import and summary finish (no progress card on home).
   still queued, and Cancel all on the running one's notification stopped
   "team sync long" and removed "stereo 44k", which P1-4d/e need. Wait
   until home shows no progress card, then share `short_call.mp3`,
-  `stereo_44k.wav` and `talk_video.mp4` together from Files (a new batch
-  of 3). When file 1 runs ("File 1 of 3 · …"), tap **Cancel all** in its
-  notification. Share the three again, open the import progress screen
-  and tap **Cancel**.
+  `stereo_44k.wav` and `talk_video.mp4` together from Files and tap
+  **Add** on "Add 3 files to Recap?" (a new batch of 3). When file 1 runs
+  ("File 1 of 3 · …"), tap **Cancel all** in its notification. Share the
+  three again (**Add**), open the import progress screen and tap
+  **Cancel**.
   **Expect:** after Cancel all: "Import stopped" with "2 more files of
   this batch were not imported. Share or pick them again to import them."
   and nothing more starts. The progress screen's Cancel asks "Stop the
@@ -923,7 +1188,7 @@ review are in extra A.
 - [ ] **P1-9b** Open Recap. Tap **Share report…** and read the text, then
   go back.
   **Expect:** "Recap crashed last time" with **Share report…** and **Not
-  now**; the report names "App: Recap 3.22.0-beta1 (117)", the Android
+  now**; the report names "App: Recap 3.23.0-beta1 (118)", the Android
   version, the phone and the stack trace. A toast "Recovered a recording
   that was interrupted". The meeting is in the list and its audio plays up
   to about the moment of the crash.
@@ -1007,9 +1272,9 @@ Health apps declaration on the fixed clinical notice.
   **Expect:** "Report AI output" with a reason and an optional comment and
   a box for including the text, off by default; then an email draft in
   your email app addressed to the support address (`support@example.com`
-  until A5 is done). Do not send it.
+  until A8 is done). Do not send it.
   Covers: no Device checks item (Play's AI-generated content declaration,
-  RELEASE_BLOCKERS.md A11).
+  RELEASE_BLOCKERS.md A14).
 - [ ] **P1-12c (+)** Disable every email app (Android Settings → Apps →
   … → Disable) and report again.
   **Expect:** "No email app found. The report was copied to the clipboard:
@@ -1047,9 +1312,107 @@ words included.
   while it reads "Finishing transcription…", and no swipe while a tapped
   Finish still reads it).
 
-End of P1: turn app lock off (Settings → Security → "Require unlock to
-open" off → **Save settings**) and put the lock-screen notification
-setting back.
+### P1-14 Malformed shares on Android 9 to 12 (10 min on a second phone, release check)
+
+Android 9 to 12 read what an app puts in a share differently from
+current versions, so the check of P0-12c needs one of them too. You need
+a phone running Android 9, 10, 11 or 12 (extra A's phone will do) with
+this APK and a transcription model, and a small test app that adds an
+item of its own data type to what it sends Recap. Nothing in the
+repository does this yet: ask Claude for the test app before the pass.
+Without such a phone, say so beside SEC 4 in PLAY_RELEASE.md §11 and
+decide before the upload.
+
+- [ ] **P1-14** On that phone start a Recap recording and keep speaking.
+  From the test app, one case at a time, going back to the recording
+  between them: (a) open Recap's share entry with no action; (b) open it
+  as a view request with a content address, then bring the test app back
+  to the front; (c) start Recap's home screen for a result and close it
+  from the test app. Then **Finish**.
+  **Expect:** the recording survives every case: its timer keeps
+  running, its notification stays, and the meeting saves with speech from
+  before, between and after the cases. (a) and (b) show "Recap could not
+  read what was shared. Nothing was added."; (c) only closes the home
+  screen. At the next start there is no "Recap crashed last time", and
+  logcat has no `FATAL EXCEPTION` for `com.recap.mobile`.
+  Covers: SEC 4 (full).
+
+### P1-15 The approved certificate, checks 1 to 5 (15 min, gate for its description)
+
+3.23.0-beta1 lets you approve the certificate of your own https AI server
+at an IP address or `localhost`; Recap then sends there only while the
+server presents that same certificate (PD: approved certificates). It has
+never run on a phone. Until checks 1 to 5 pass, nothing may describe it
+as working (RELEASE_BLOCKERS.md A18); if any fails, tell Claude: the
+feature's three commits can be reverted. A failure of check 2 or 5, where
+something reaches a server Recap promised not to send to, is a blocker.
+Needs the computer and certificates of S0.4 (`<IP>` is its address) and
+"short call"; without them skip P1-15, and the feature stays described as
+untested. If you can, run it again on extra A's phone when that runs
+Android 8 to 10. Checks 6 to 18 are 5.F15.
+
+- [ ] **Check 1, approve.** Start the https front with `cert.pem` (S0.4).
+  Settings → Summaries → "Use an LLM for summaries" on → **Private
+  endpoint** → address `https://<IP>:8443/v1`, model `llama3.2:1b` →
+  **Save settings**. Then summarise "short call" with a new style (**+** →
+  a style).
+  **Expect:** Save waits while it checks (after a moment "Checking the
+  server's certificate…"), then "Trust this server's certificate?", whose
+  SHA-256 fingerprint matches, pair for pair, the one S0.4 printed for
+  `cert.pem`, with **Trust this certificate** and **Not now**. After
+  **Trust this certificate**, "Settings saved"; under the address,
+  "Certificate approved for https://<IP>:8443. Recap trusts only this
+  certificate there." with the fingerprint and **Forget certificate**.
+  The server writes the summary: the front's terminal shows the request
+  and Ollama's a `POST "/v1/chat/completions"` line.
+  Covers: SEC 5 (partial).
+- [ ] **Check 2, another server at the same address.** Stop the front
+  (Ctrl-C) and start it with `cert2.pem` and `key2.pem` instead, on the
+  same port. Summarise "short call" with another style.
+  **Expect:** a summary made on the phone, headed "Nothing was sent to
+  <IP>: Recap could not verify the server with the certificate you
+  approved. …". The front's terminal shows a failed handshake at most,
+  and no request; Ollama's terminal has no new line.
+  Covers: SEC 5 (partial).
+- [ ] **Check 3, replacing an approval.** With the `cert2.pem` front still
+  running, open Settings and tap **Save settings**. Summarise again. Then
+  tap **Forget certificate** → "Forget this certificate?" → **Forget
+  certificate**, tap **Save settings**, trust what it shows, and
+  summarise once more.
+  **Expect:** the first Save asks nothing and returns at once, and the
+  summary is still refused as in check 2. Forget removes the approved line
+  at once, without Save. The next Save asks "Trust this server's
+  certificate?" with `cert2.pem`'s fingerprint; once it is trusted, the
+  server writes the summary.
+  Covers: SEC 5 (partial).
+- [ ] **Check 4, a certificate that does not name the address.** Stop
+  the front and start it with `cert3.pem` and `key3.pem`. Tap **Forget
+  certificate** (confirm), then **Save settings**. Summarise.
+  **Expect:** no approval question; after saving, "Settings saved, but
+  Recap cannot use the certificate that <IP> presented. … The usual
+  reason is that it does not list <IP> as a subject alternative name. …".
+  The summary is made on the phone, headed "Nothing was sent to <IP>:
+  Recap could not make a verified https connection. …".
+  Covers: SEC 5 (partial).
+- [ ] **Check 5, nothing leaks on refusal.** Read the front's terminal
+  output from checks 2 and 4 (or a traffic capture on the computer, if
+  you ran one).
+  **Expect:** handshakes only: no request line (`POST …`), no
+  `Authorization:` header and no meeting text; Ollama's terminal has no
+  line from those moments.
+  Covers: SEC 5 (full, with checks 1 to 4).
+
+When P1-15 is done, stop the front and set Settings → Summaries back to
+**On-device**: later steps summarise on the phone.
+
+- [ ] **End of P1.** Settings → Security → "Require unlock to open" off;
+  cancel the prompt that appears; switch it off again, unlock, and tap
+  **Save settings**. Leave Recap for 40 s and reopen it. Put the
+  lock-screen notification setting back.
+  **Expect:** Android's prompt "Unlock to turn this off" before the
+  switch moves (3.23.0-beta1); cancelling puts the switch back on. After
+  the unlock and Save, Recap opens with no lock.
+  Covers: SEC 12 (partial: switching app lock off).
 
 ## 4. P2 platform specifics (8 min core)
 
@@ -1129,7 +1492,8 @@ While each job below runs, run
   is the selected model (3.22.0-beta1). Switch the selection back to Small
   Q, delete the new model, and run
   `adb shell pm grant com.recap.mobile android.permission.POST_NOTIFICATIONS`.
-  Covers: RF 42 (full), RF 44 (full), RF 45 (full).
+  Covers: RF 42 (full), RF 44 (full), RF 45 (full), SEC 17 (partial:
+  Whisper Small within its size ceiling).
 
 ### P2-4 Exact alarms and reminders (2 min, then a few minutes' wait)
 
@@ -1187,8 +1551,12 @@ While each job below runs, run
   animation, each way in. Recap's last screen may still show for a moment
   before the lock covers it: Hide content keeps it out of screenshots and
   previews, not off the screen (PD: app lock and the Recents preview).
-  Turn both off again.
-  Covers: RF 10 (full, with P0-11b and P1-5c).
+  Turn both off again: each asks "Unlock to turn this off" first
+  (3.23.0-beta1). Cancel that prompt for Hide content once: the switch
+  goes back on and a screenshot still comes out black; then unlock, and a
+  screenshot of Settings works at once.
+  Covers: RF 10 (full, with P0-11b and P1-5c), SEC 12 (partial: Hide
+  content off).
 
 ### P2-6 (+) Large screen, approximated on the phone (Android 16 only, 3 min)
 
@@ -1218,7 +1586,8 @@ While each job below runs, run
   save" with no Pause, no Mark moment and a frozen time; the recording
   screen reads "Device audio stopped — the screen locked or sharing ended.
   Tap Finish to keep what was recorded."; Finish saves the audio up to the
-  lock.
+  lock. A second device-audio recording ended with the status bar's
+  stop-sharing button reads the same, and Finish saves it too.
   Covers: DEVAUD 2 (full), MARK 3 (full, with P0-2d).
 
 ### P2-8 Per-app language (1 min)
@@ -1231,6 +1600,767 @@ While each job below runs, run
   b/399131926 does not happen).
   Covers: A17 8 (full).
 
+## 5. Security fixes of 3.23.0-beta1 (50 min core)
+
+The fixes of this release that the earlier parts do not reach, by area.
+Its release checks are elsewhere: S1.3, S1.4 and S1.6 (installing over
+3.22.0-beta1, and the leftover-file sweep), P0-12 (sharing asks first),
+P1-14 (malformed shares on Android 9 to 12) and P1-15 (the approved
+certificate). Build and install has no part of its own here: it is S0.1,
+S1.3, S1.4 and extra C. Run the parts in order: 5.D turns app lock on and
+off again, and 5.F changes the AI engine and puts it back. Each (+) step
+gives its own time.
+
+### 5.A Share and import (6 min core)
+
+From 3.23.0-beta1 every way into the import screen takes only files that
+another app hands over by content address; a caption file is held to 4 MB
+and 200,000 lines, and one share or pick to 20 caption files, 16 MB and
+200,000 lines of them; and importing a recording needs its size plus
+100 MB free (PD: sharing to Recap).
+
+- [ ] **5.A1** In Files, Download → RecapTest, select `short_call.mp3`,
+  `share_test.vtt` and `notes.txt`, share them to Recap and tap **Add**.
+  Then open `stereo_44k.wav` with Files' ⋮ → **Open with** → Recap, and
+  tap **Add**. While it transcribes, tap its notification, then home's
+  progress card. Last, try Recap's own ways in: home's **Import a
+  recording**, the **Import audio** shortcut (long-press Recap's launcher
+  icon) and, if you use the widget, its **Import**; press Back in each
+  picker.
+  **Expect:** "Add 3 files to Recap?" with "Another app is sending these
+  files to Recap. Tap Cancel if you did not share them yourself." over a
+  screen reading "3 files"; after Add, an "Import" summary that counts the
+  recording and the transcript and says "Not added, because it is not
+  audio, video or a WebVTT or SRT transcript: notes.txt." Recap is listed
+  once under Open with, and "Add 1 file to Recap?" comes before that
+  import. The notification and the progress card open the import's
+  progress screen with no question, and none of Recap's own ways in asks.
+  Keep or delete the meetings these made; nothing later needs them.
+  Covers: SEC 3 (partial: several files, Open with, Recap's own ways in).
+- [ ] **5.A2** On the computer, in `~/recap-test/media`, run
+  `python3 -m http.server 8000`. Then run
+  `adb shell am start -n com.recap.mobile/com.meetily.mobile.ShareImportActivity -a android.intent.action.SEND -t audio/mpeg --eu android.intent.extra.STREAM http://<IP>:8000/short_call.mp3`,
+  `<IP>` being the computer's address. Then, on M1, ⋮ → **Share audio…** →
+  Recap. Stop the server (Ctrl-C).
+  **Expect:** both times "Nothing was added. Recap could not open what
+  was shared this way.", and nothing is added. The server's terminal has
+  no request line (no `GET /short_call.mp3`): Recap never fetches a
+  shared link.
+  Covers: SEC 3 (partial: a link, and Recap's own file).
+- [ ] **5.A3 (+)** (2 min) Share `share_test.vtt` and, with "Add 1 file to
+  Recap?" up, switch Android's dark theme in Quick Settings. Tap **Add**,
+  and switch the theme back while the import screen shows.
+  **Expect:** the question comes back once after the switch; at the end
+  there is one new "share test" meeting and no second question.
+  Covers: SEC 3 (partial: the question re-created).
+- [ ] **5.A4 (+)** (5 min) Push the three `format_test` files of S0.2 if
+  they are not on the phone yet, and pick them with **Import a
+  recording**. When they are done, tap a line's time label →
+  **Share clip…** on one of them, and open its Audio tab.
+  **Expect:** OGG, FLAC and WebM each import and get a transcript
+  (3.23.0-beta1 changed how every media reader opens a file; MP3, M4A,
+  WAV and MP4 are covered in P0-12b and P1-1). The clip opens the share
+  sheet with a short audio file, and the Audio tab draws the waveform.
+  Covers: SEC 15 (partial: OGG, FLAC, WebM and stored audio).
+- [ ] **5.A5 (+)** (15 min) Caption limits, with the caption files of S0.5
+  (`adb push ~/recap-test/captions /sdcard/Download/RecapTest/`).
+  With **Import a recording**, pick `small_01` to `small_22`; then the
+  three `lines_` files; then `over_4mb.vtt` alone; then `long_name.vtt`
+  and `late_cue.vtt`. Pick the three `lines_` files once more and tap
+  **Cancel** while the first is being read. Last, in Files, select all
+  41 `small_` files and share them to Recap.
+  **Expect:** of the 22, 20 become meetings, and the summary lists the
+  other two under "Not added, because at most 20 transcripts can be added
+  at a time: … Add them again separately." Of the three `lines_` files
+  (about 90,000 lines each), two are imported and the third is listed
+  under "Not added, because too much transcript text was added at one
+  time: …". `over_4mb.vtt` gives "… it is too large for a transcript."
+  In "long name" the speaker's name is cut to 60 characters on one line,
+  in the transcript and the attendees. "late cue" is dated yesterday, not
+  three weeks ago. After Cancel, the file being read is listed under
+  "Not added, because you cancelled: …" and is not in the library. The
+  41-file share is refused whole with "Nothing was added. Recap adds at
+  most 40 files at a time." (Recap's own picker is not held to 40.)
+  Delete the meetings these made (select them on home → Delete).
+  Covers: SEC 3 (full, with P0-11c, P1-1b, 5.A1, 5.A2 and 5.A3), SEC 15
+  (partial: the caption limits).
+- [ ] **5.A6 (+)** (10 min) Free space for imports. On the computer make a
+  recording of about 100 MB (`ffmpeg -t 600 -i "$SRC" -vn -ar 44100 -ac 2
+  big.wav`, with `SRC` as in S0.2) and push it. Fill the phone so about
+  150 MB stay free: `adb shell df -h /data` shows the free space; then run
+  `adb shell dd if=/dev/zero of=/sdcard/Download/fill.bin bs=1048576
+  count=<free MB minus 150>`. Import `big.wav`. Then remove the fill
+  (`adb shell rm /sdcard/Download/fill.bin`), fill again so about 300 MB
+  stay free, import `short_call.mp3`, and remove the fill again.
+  **Expect:** `big.wav` ends with "Not enough free space to import this
+  file. Free some space and try again. Nothing was kept.", with no new
+  meeting and Storage's "Meeting audio" unchanged. With about 300 MB free,
+  `short_call.mp3` imports normally: a recording needs its size plus
+  100 MB free.
+  Covers: SEC 15 (partial: free space).
+- [ ] **5.A7 (+)** (5 min) With **Import a recording**, pick a large
+  recording from a cloud drive (Google Drive, say), and tap **Cancel**
+  while the screen still reads "Preparing…".
+  **Expect:** "Import cancelled. Nothing was kept.", no new meeting, and
+  no change in Storage's "Meeting audio".
+  Covers: SEC 15 (partial: Cancel while copying).
+
+### 5.B Restore and backups (4 min core)
+
+From 3.23.0-beta1 a restore reads the whole file before it asks anything,
+always confirms a plain zip, writes only the files of the meetings it
+restores, and stops while 200 MB are still free. P0-9, P0-10, S1.5, W3
+and W4 (+) cover the rest.
+
+- [ ] **5.B1** Settings → Data → **Export backup** → **Plain zip** → name it
+  `plain-check.zip` in the picker → save. Then **Restore** →
+  `plain-check.zip` → **Cancel**. **Restore** it again → **Restore** →
+  **Keep this phone's**. Last, **Restore** → a photo or any other file
+  that is not a backup → **Cancel**.
+  **Expect:** "Reading backup…", then "This backup is not encrypted" with
+  "This file is a plain zip with no passphrase, so Recap can't tell who
+  made it or whether it has been changed. It holds N meeting(s) and M
+  file(s) such as recordings, photos and attachments.", N being the
+  number of meetings on home and M at least the number of recordings and
+  photos. Cancel changes nothing. The second time, "Meetings already on
+  this phone" follows, and Keep gives "Restored 0 meeting(s)" with "N
+  meetings already on this phone were kept as they are here." The file
+  that is not a backup gets the same first question with 0 meeting(s)
+  and 0 file(s), and no crash.
+  Covers: SEC 11 (partial: the plain-zip question).
+- [ ] **5.B2 (+)** (5 min) A file that no meeting names. On the computer:
+
+  ```bash
+  cd ~/recap-test && adb pull /sdcard/Download/plain-check.zip
+  mkdir -p stray/audio && head -c 5000000 /dev/urandom > stray/audio/stray.bin
+  cp plain-check.zip stray.zip && (cd stray && zip ../stray.zip audio/stray.bin)
+  adb push stray.zip /sdcard/Download/RecapTest/
+  ```
+
+  Restore `stray.zip` (**Restore**, **Keep this phone's**), then export a
+  new plain backup and list it with `unzip -l`.
+  **Expect:** the first question counts one more file than in 5.B1;
+  Storage's "Meeting audio" does not grow by 5 MB, and the new backup has
+  no `audio/stray.bin`: files that no restored meeting names are left
+  out.
+
+### 5.C Reminders (10 min core, with a reboot)
+
+From 3.23.0-beta1 only the nearest 50 reminders hold an Android alarm at a
+time, topped up as they fire; reminders of a restored meeting whose time
+has passed are not shown; and deleting a meeting cancels its reminders and
+takes down its reminder notifications (PD: reminders). These checks use
+test backups that the script of S0.5 makes on the computer.
+
+- [ ] **5.C1** With the script of S0.5 on the computer, make a backup
+  with one reminder an hour ago and one 3 minutes ahead, push it, and
+  restore it at once:
+  `cd ~/recap-test && python3 make_reminders.py reminders-due.zip
+  "Reminder due" 2 -60 63 && adb push reminders-due.zip
+  /sdcard/Download/RecapTest/`, then Settings → Data → **Restore** →
+  `reminders-due.zip` → **Restore**. When "Reminder due 2" arrives,
+  delete the "Reminder due" meeting from home with that notification
+  still showing, then tap **Undo**.
+  **Expect:** the plain-zip question counts 1 meeting(s) and 0 file(s);
+  "Restored 1 meeting(s)", and no reminder notification as the restore
+  ends: "Reminder due 1", an hour past, is never shown. About 3 minutes
+  after you made the file, "Reminder due 2" arrives. Deleting the meeting
+  takes that notification down at once; after Undo the meeting is back
+  and the reminder is not posted again.
+  Covers: SEC 10 (partial: past reminders and a deleted meeting).
+- [ ] **5.C2** `python3 make_reminders.py reminders-600.zip "Reminder load"
+  600 1576800 1` (600 reminders a minute apart, three years ahead); push
+  and restore it the same way. Tap **Save settings** in Settings; open
+  "Reminder load" and long-press its first action item → **Remind me…**
+  → any time next week. Run `adb reboot`, unlock the phone and open
+  Recap; run `adb shell am force-stop com.recap.mobile` and open it again
+  (restart the logcat terminals of 1.4 after the reboot). Then run
+  `adb shell dumpsys alarm | grep -c com.meetily.mobile.reminder.ACTION_ITEM`.
+  Last, delete "Reminder load", choose **Delete permanently** for it in
+  Recently deleted, and run the count again.
+  **Expect:** no crash and no "Recap crashed last time" at any point. The
+  count is about 50 (a few more lines from the statistics part of that
+  output are normal), not 600; "Reminder due 1" has still not appeared
+  after the reboot. After Delete permanently the count falls to the few
+  reminders of other meetings.
+  Covers: SEC 10 (partial: several hundred reminders).
+- [ ] **5.C3 (+)** (15 min of work over an hour) Topping up. `python3
+  make_reminders.py reminders-60a.zip "Reminder tick" 60 10 1`, push,
+  restore, and right away tick the first ten "Reminder tick" items done; a
+  minute later run 5.C2's count, then delete "Reminder tick" permanently.
+  Then `python3 make_reminders.py reminders-60.zip "Reminder run" 60 5
+  1`, push, restore, and leave the phone alone for an hour (screen off,
+  on the charger, logcat's terminal 1 running). If you have another hour,
+  repeat that with "Alarms & reminders" not allowed for Recap (P2-4).
+  **Expect:** after the ticks the count is still about 50, not 40: the
+  next ones take the freed places. All 60 "Reminder run" notifications
+  arrive, each within a few minutes of its time, numbers 51 to 60
+  included; logcat has no `ANR in com.recap.mobile` and no broadcast
+  timeout naming ReminderReceiver. Delete "Reminder run" permanently
+  afterwards.
+  Covers: SEC 10 (full, with 5.C1 and 5.C2).
+- [ ] **5.C4 (+)** (10 min) On M1 set a reminder 3 minutes ahead, delete
+  M1, and wait 5 minutes; restore M1 from Recently deleted. Set another
+  reminder 3 minutes ahead, delete M1 and restore it a minute later. Once
+  more, but restore M1 only after the reminder's time.
+  **Expect:** nothing arrives while M1 is deleted. Restored before its
+  time, the reminder arrives on time; restored after it, the reminder is
+  posted when M1 comes back.
+- [ ] **5.C5 (+)** (15 min) Ordinary use: set a reminder 3 minutes ahead
+  and leave it; set one and tick its item done; set one and change its
+  time; set one and reboot; set one and reword its task with ⋮ → **Find &
+  replace…**.
+  **Expect:** the first fires; the ticked one does not; the changed one
+  fires once, at the new time; the one across the reboot fires; the
+  reworded one fires under its new wording.
+
+### 5.D App lock and notifications (14 min core)
+
+From 3.23.0-beta1 the app lock is checked whenever a Recap screen comes
+back to the front; while the lock holds, the playback controls outside the
+app can only pause and stop (PD: app lock and playback); notification
+buttons that pause or end work need the phone unlocked, while Mark moment
+does not (PD: notification buttons); and a lock screen that hides
+notification contents shows a neutral line for reminders, meeting nudges,
+summaries and imports.
+
+- [ ] **5.D1** Settings → Security → "Require unlock to open" on → **Save
+  settings**. Start a recording, press Home and wait 40 s. Then, three
+  times over: tap Recap's Quick Settings tile twice quickly (or the
+  home-screen widget's **Record** twice), and unlock when Recap's lock
+  screen shows. After the last unlock press Back once.
+  **Expect:** each time Recap's lock screen ends up on top, and the
+  recording screen is never left showing without it. After unlocking,
+  the recording screen, still recording; Back sends Recap to the
+  background with no second lock screen flashing. Keep the recording
+  running.
+  Covers: SEC 12 (partial: a screen returning without a restart).
+- [ ] **5.D2** With the lock screen showing notification contents (the
+  usual setting), lock the phone. On the lock screen tap **Mark moment**,
+  then **Pause** on the recording notification and unlock when asked;
+  lock again and tap **Resume**, then **Finish**. Then, on the unlocked
+  phone, start another recording and use **Pause**, **Resume** and
+  **Finish** in the shade.
+  **Expect:** Mark moment marks without asking ("Marked at …"). Pause,
+  Resume and Finish on the lock screen ask for your PIN, pattern,
+  fingerprint or face first and act once you unlock (Android 12 and
+  later; on Android 16 the card stays a Live Update with its chip). The
+  first recording is saved. On the unlocked phone the three buttons act
+  at once (note whether the shade closes after a tap). Android 8 to 11 is
+  in extra A.
+  Covers: SEC 12 (partial: Android 12 and later).
+- [ ] **5.D3** On M1 tap **Play**, then **Pause**, and lock the phone. On
+  the lock screen tap Play and drag the seek bar. Unlock the phone but do
+  not open Recap; after 30 s tap Play in the shade's media controls. Open
+  Recap (unlock its lock) and tap **Play**; lock the phone while it plays
+  and try the lock screen's 15-second skips, then **Pause**, then Play.
+  Unlock, open Recap, Play, and use **Stop** in the shade. Last, Play,
+  Pause, press Home and wait about a minute with the screen on.
+  **Expect:** while Recap's lock holds (the phone locked, or Recap out of
+  view for more than 30 s), Play, seeking and the skips do nothing, with
+  no message; Pause and Stop always work, and audio already playing
+  carries on when the phone locks. Inside Recap, after unlocking, Play
+  plays. Within about a minute on Home while paused, the playback
+  notification goes; reopening the meeting, Play works from the screen.
+  (+) With a headset: pause on the meeting screen for a minute, then
+  press the headset's play button: it resumes, and the notification is
+  still there.
+  Covers: SEC 12 (partial: playback).
+- [ ] **5.D4 (+)** (2 min) Within 30 s of using Recap, share
+  `share_test.vtt` from Files: "Add 1 file to Recap?" appears. Press Home,
+  wait 35 s, and go back through Recents to the entry showing Recap's
+  question (it may carry Files' name).
+  **Expect:** Recap's lock screen; after unlocking, the question is back,
+  and no "share test" meeting was added meanwhile. Tap **Cancel**.
+  Covers: SEC 3 (partial: the lock coming back under the question).
+- [ ] **5.D5** On M1, under Files, tap **Attach file** → `notes.txt` (or a
+  PDF you have): "Adding…", then the file is listed. Tap it, look at
+  Recents, and press Back. Open it again, wait 40 s in the viewer, then
+  switch to Recap from Recents.
+  **Expect:** the file opens in a viewer that is its own entry in Recents
+  (3.23.0-beta1), and Back returns to M1. After the 40 s, Recap's entry
+  shows its lock screen, not the document.
+  Covers: SEC 12 (partial: attachments).
+- [ ] **5.D6** Set the lock screen to hide sensitive notification content
+  (Android Settings → Notifications; the wording varies). On M1 long-press
+  an action item → **Remind me…** → 2 minutes ahead. Start a summary of
+  "short call" (**+** → a style) and lock the phone at once; wait for the
+  reminder. Then let the lock screen show all content again and set
+  another reminder a minute ahead.
+  **Expect:** on the hiding lock screen the summary reads "Generating
+  summary" with its progress and no meeting name, and the reminder
+  "Reminder from a meeting", with no task and no meeting title
+  (3.23.0-beta1). With contents shown, the second reminder shows its task
+  in full: the neutral line replaces only what a hiding lock screen
+  shows. (+) A calendar nudge there reads "A meeting is starting", and a
+  finished import "Import complete — tap to open" with no file name.
+  Covers: SEC 12 (partial: the lock screen's neutral lines).
+- [ ] **5.D7 (+)** (5 min) Lock the phone while each of these runs and tap
+  its button on the lock screen: Cancel and Cancel all on a two-file
+  import, Stop on Clear voice, on Remove a passage and on Re-time words,
+  and Cancel on a model download. Then use the import screen's own Cancel,
+  and the Cancel beside a download in Settings.
+  **Expect:** each lock-screen button asks for the unlock first (Android
+  12 and later) and acts after it; the buttons inside Recap act at once.
+- [ ] **5.D8 (+)** (2 min) Lock the phone, pull down Quick Settings on the
+  lock screen and tap Recap's tile.
+  **Expect:** the recording screen opens only after you unlock (Android
+  14 and later; Android 8 to 13 is in extra A).
+- [ ] **5.D9 (+)** (5 min) Switch "Require unlock to open" off, unlock, and
+  leave Settings with Back instead of Save; reopen Settings. Switch it
+  off, unlock, and rotate the phone before Save. Switch it off and rotate
+  while the prompt is up, then unlock. Last, remove the phone's screen
+  lock in Android's settings and switch app lock off in Recap; set the
+  screen lock again afterwards.
+  **Expect:** without Save, the switch is on again and the lock still
+  engages. A rotation after the unlock asks nothing more and keeps the
+  switch off. A rotation during the prompt ends with the switch plainly on
+  or off, and Save stores what it shows. With no screen lock there is no
+  prompt, and Save stores the change.
+- [ ] **5.D10** Turn app lock off again (Settings asks "Unlock to turn this
+  off" first) and **Save settings**.
+
+### 5.E Recording privacy and voice enrolment (3 min core)
+
+From 3.23.0-beta1 the text under "Prefer on-device transcription" says
+what this phone will do; switching that off with Android's speech service
+as the engine asks first; a voiceprint capture ends, saving nothing, when
+its Settings screen is left or reloaded; and from Android 10 other apps
+cannot record the audio Recap plays.
+
+- [ ] **5.E1** Settings → Transcription: read the text under "Prefer
+  on-device transcription", turn that switch off, and on again. Then turn
+  "Transcribe with on-device Whisper" off, read the dialog and tap **Use
+  speech service**. Now turn "Prefer on-device transcription" off and tap
+  **Cancel**; again, and press Back; again, and tap **Use speech
+  service**. Last, turn both switches back on and **Save settings**.
+  **Expect:** the text matches this phone. With an offline speech model
+  (a Pixel on Android 12 or later, for example) it reads "…This phone has
+  an offline speech model and it will be used…", and with the switch off
+  "…but it is not used while this is off: Android's speech service may
+  send audio to its servers.", with no dialog while Whisper is on.
+  Without one it reads "…This phone has no offline speech model, so
+  Android's speech service will be used and may send audio to its
+  servers. With this on, Recap asks it to work offline, but it may not."
+  either way. "Use Android's speech service?" speaks of the offline
+  model on the first kind of phone, and of "no offline speech model" and
+  Google's servers on the second. With the speech service as the engine,
+  switching "Prefer on-device transcription" off asks "Use Android's
+  speech service?"; Cancel and Back put the switch back on. (+) Rotate
+  with that dialog up: it comes back once, and Cancel still puts the
+  switch back on.
+  Covers: SEC 13 (partial: the texts and the question).
+- [ ] **5.E2 (+)** (8 min, with the speaker model of S2.5) Settings → Voice
+  profiles → **＋ Add a voice…** → a name → **Start voiceprint
+  recording**, and rotate the phone after 3 s. Again, and press Home
+  after 3 s, then come back. Open it once more and press Home before
+  tapping Start, come back, and record the full 15 s. Then, with the same
+  name: **Done** after 5 s; **Done** after 1 s; **Cancel** during the
+  capture.
+  **Expect:** a rotation or Home ends the capture: the dialog goes,
+  "Voiceprint recording stopped because the Settings screen was left or
+  reloaded (rotating the phone does that). Nothing was saved.", Android's
+  microphone indicator goes off within a second, and no profile is added
+  or changed. Home before Start leaves the dialog usable, and the full
+  15 s gives "Updated <name>'s voiceprint". Done after 5 s saves; Done
+  after 1 s gives "Couldn't save that voiceprint — try again with at
+  least a few seconds of clear speech."; Cancel saves nothing and says
+  nothing. Keep the saved voice for W3.
+  Covers: SEC 13 (partial: voice enrolment).
+- [ ] **5.E3 (+)** (5 min, Android 10 or later) Install a screen recorder
+  from Play that can record device audio. Record the screen while you
+  play M1 in Recap, then in the background, then a line in **Check
+  transcript accuracy…**'s review; play the screen recording back. Turn
+  on Live Caption and play M1.
+  **Expect:** the screen recording is silent where Recap played
+  (3.23.0-beta1); Live Caption still captions it; playback through the
+  speaker, wired and Bluetooth headphones sounds as before. Android's own
+  Screen record tile is part of the system and may behave differently:
+  note what it does.
+  Covers: SEC 13 (partial: capture by other apps).
+
+### 5.F AI endpoint and approved certificate (10 min core)
+
+From 3.23.0-beta1 a plain-http AI address is confirmed once at Save, for
+its exact scheme, host and port, and a LAN address is used only on
+networks confirmed for it; the API key and the agreement to send meetings
+automatically belong to one address; and what a failed request leaves
+behind names the host at most (PD: plain-http AI addresses). This needs
+the computer of S0.4 with Ollama on `<IP>:11434`, "short call", and
+another phone's hotspot for the phone to join. Without them skip 5.F and
+leave SEC 6 to 8 open. When 5.F is done, set Settings → Summaries back
+to **On-device**.
+
+- [ ] **5.F1** Settings → Summaries → "Use an LLM for summaries" on →
+  **Private endpoint** → address `http://<IP>:11434/v1`, model
+  `llama3.2:1b` → **Save settings**. Then summarise "short call" with a
+  new style.
+  **Expect:** "Use this address on this network?", which says that the
+  address uses plain http, which is not encrypted, that Recap sends to it
+  only while the phone is on a network you confirm here, and, last, that
+  a server with a certificate of its own can be verified over https;
+  **Use on this network** and **Not now**. After **Use on this network**,
+  "Settings saved", and the server writes the summary (a
+  `POST "/v1/chat/completions"` line in Ollama's terminal).
+  Covers: SEC 7 (partial).
+- [ ] **5.F2** Turn off the home Wi-Fi and join the hotspot. Summarise
+  "short call" with another style, then ask a question under Ask this
+  meeting.
+  **Expect:** at once, with no 20-second wait, a summary made on the
+  phone, headed "Nothing was sent to <IP>: this is not a network you
+  confirmed for it. If it is the right network, open Settings and tap
+  Save."; nothing new in Ollama's terminal; the question's saved answer
+  is the same sentence. (+) On Android 12 and later, if regenerating an
+  existing summary is refused this way, its two-line toast shows the
+  start of that sentence readably.
+  Covers: SEC 7 (partial).
+- [ ] **5.F3** Still on the hotspot, change an unrelated setting ("Mute
+  recognizer chime while recording", say) and tap **Save settings**.
+  Summarise (refused, as in 5.F2), then open Settings, tap **Save
+  settings** and answer **Not now**. Summarise again, then tap **Save
+  settings** once more. Put the unrelated setting back.
+  **Expect:** the first Save asks nothing: "Settings saved". After the
+  refusal, Save asks "Use this address on this network?"; Not now saves
+  the rest, and summaries stay refused. The last Save asks nothing.
+  Covers: SEC 7 (partial).
+- [ ] **5.F4** Back on the home Wi-Fi, summarise. (+) Turn Wi-Fi off and on,
+  then reboot, and summarise after each.
+  **Expect:** it works each time, with no question.
+  Covers: SEC 7 (partial).
+- [ ] **5.F5 (+)** (10 min) An address on the phone. In Termux (`pkg
+  install socat`) run `socat TCP-LISTEN:8080,reuseaddr,fork
+  TCP:<IP>:11434`, which passes requests on to the computer, and save
+  `http://localhost:8080/v1` as the address. Summarise. Then change
+  network and tap **Save settings** again.
+  **Expect:** "Use an address on this phone?", which says that while your
+  own server is not running any other app on this phone can answer at
+  this address, and would receive the meeting text and the API key;
+  **Use this address** and **Not now**. After **Use this address**, the
+  summary works. The later Save asks nothing: an address on the phone is
+  not tied to a network.
+  Covers: SEC 7 (partial: an address on the phone).
+- [ ] **5.F6 (+)** (8 min) The key follows the address. Turn "Local-only
+  AI" off, set the address `https://api.example.com/v1` with the key
+  `test-key-123`, and **Save settings**. On the computer run `nc -l
+  11435` (on some systems `nc -l -p 11435`). Change only the address to
+  `http://<IP>:11435/v1` and **Save settings**; choose **Remove key**,
+  confirm the address, and summarise; read what `nc` printed and stop it
+  with Ctrl-C. Repeat from the example address and key, and this time
+  choose **Send**. Turn "Local-only AI" back on and put the address of
+  5.F1 back.
+  **Expect:** "Send the API key to this address?" with "This key was
+  entered for api.example.com. Send it to <IP> too?" and a paragraph
+  saying that <IP> uses plain http, which is not encrypted; then the
+  plain-http question. After **Remove key** the key field is empty when
+  Settings is reopened, and the request `nc` printed has no
+  `Authorization:` line; after **Send** it has one.
+  Covers: SEC 7 (full, with S1.5 (+), 5.F1 to 5.F5).
+- [ ] **5.F7 (+)** (2 min) Paste a key with a line break in the middle
+  (copy two lines from a note) and tap **Save settings**. Then switch to
+  **On-device** and Save.
+  **Expect:** "The API key contains a space, a line break or another
+  character a key cannot have. Enter it again, then save.", and nothing
+  is saved. With On-device selected, the endpoint fields hidden, Save
+  works whatever the stored key. Clear the key field afterwards.
+- [ ] **5.F8 (+)** (6 min) Automatic sending follows the address. With the
+  address of 5.F1, turn on "Summarise after the meeting" and **Save
+  settings**; answer **Send automatically**. Change the port to 11436 and
+  Save: answer the plain-http question, then **Don't send
+  automatically**, and reopen Settings. Put the port back. Turn on only
+  "Name meetings from the transcript", Save, answer **Keep on device**,
+  and Save again.
+  **Expect:** "Send every meeting to <IP>?" for the first address, and
+  again for the new port; after Don't send automatically, "Summarise
+  after the meeting" is off when Settings reopens. For titles "Improve
+  titles with <IP>?"; after Keep on device, the next Save for the same
+  address asks nothing.
+- [ ] **5.F9 (+)** (3 min) Clear the address field and turn on "Summarise
+  after the meeting"; type the address back and **Save settings**. Then,
+  with automatic summaries on, switch the engine to **On-device** and back
+  to **Private endpoint**.
+  **Expect:** with the field empty there is no question and the switch
+  stays on; the Save then asks "Send every meeting to <IP>?". The engine
+  switch turns automatic summaries off, and turning them on again asks
+  the question naming the host in the field.
+- [ ] **5.F10 (+)** (2 min) Save `http://somename.invalid:11434/v1`.
+  **Expect:** Save waits at most 5 s, then "Settings saved. Recap could
+  not look up somename.invalid, so that address is not confirmed yet.
+  Connect to its network and tap Save again." in place of "Settings
+  saved". Put the real address back.
+- [ ] **5.F11 (+)** (3 min) With automatic summaries on and agreed for the
+  address, join the hotspot, record a short meeting and Finish.
+  **Expect:** its summary is made on the phone and headed by 5.F2's
+  network sentence, and the summary notification carries the same
+  sentence.
+- [ ] **5.F12 (+)** (10 min) If you use Tailscale: save the computer's
+  100.x address and confirm it on Wi-Fi with Tailscale up; summarise on
+  mobile data with Tailscale still up, then with Tailscale off. If you
+  use a VPN that carries all traffic: at home, with it up, summarise, then
+  Save and confirm, and summarise with it up and with it down.
+  **Expect:** Tailscale: summaries work on mobile data with no question,
+  and are refused with the network sentence once Tailscale is off. VPN:
+  the first summary is refused, Save asks, and once confirmed, summaries
+  work with the VPN up and down.
+- [ ] **5.F13 (+)** (2 min) Change the port so Save asks a question, and
+  rotate the phone while it is open.
+  **Expect:** the question goes, nothing is saved, and Save works again.
+- [ ] **5.F14 (+)** (30 min, mostly waiting) Broken or hostile replies.
+  This needs a small test server that answers in each of the ways below;
+  nothing in the repository does it yet, so ask Claude for one. Point the
+  address at it and confirm it. Start a recording and use **Catch me up**
+  during it for (a) a reply of 20 MB of text, (b) a reply nested very
+  deeply, (d) an error 500 with a long body holding a made-up key, and
+  (e) one byte a minute; summarise a meeting for (c) a normal summary
+  followed by a very deeply nested action-item list.
+  **Expect:** the recording keeps running and saves, and Recap never
+  closes. (a) "The reply from the AI endpoint at <IP> was too large, so
+  Recap stopped reading it." or "The request to the AI endpoint at <IP>
+  failed."; (b) Catch me up shows its on-device fallback; (c) the summary
+  is saved; (d) a passing message (Ask your library, say) may show the
+  start of the body, but a saved summary line, a saved answer and the
+  notification say only "The AI endpoint at <IP> answered with an error
+  (HTTP 500)."; (e) after about 20 minutes, "The AI endpoint at <IP> took
+  longer than 20 minutes, so Recap stopped waiting.", and queued work then
+  starts (for a public https address with Local-only AI off, 10 minutes).
+  Covers: SEC 8 (full).
+- [ ] **5.F15 (+)** (40 min, plus a two-day wait for check 16) The approved
+  certificate, checks 6 to 18 (P1-15 has 1 to 5). Start the https front
+  of S0.4 with `cert.pem`, set `https://<IP>:8443/v1`, and approve it
+  again (Save, **Trust this certificate**).
+  6. Tap **Forget certificate** and confirm. **Expect:** the approved
+     line goes without Save; a summary is refused as in check 4; Save
+     brings the approval question back.
+  7. On the approval question tap **Not now**, then on the next one press
+     Back. **Expect:** Not now saves the other changes and approves
+     nothing (no line under the address); Back saves nothing.
+  8. Stop the front, change the port to 8444 and Save; Save again; start
+     the front on 8444 and Save. **Expect:** first "Settings saved. Recap
+     could not check the certificate of <IP>, because it could not reach
+     that address over https. …"; the second Save shows no notice; the
+     third shows the approval question.
+  9. On the phone, in Termux (`pkg install socat openssl-tool`): make a
+     certificate as in S0.4 but with `-addext
+     "subjectAltName=DNS:localhost,IP:127.0.0.1"`, serve it with `socat
+     OPENSSL-LISTEN:8443,reuseaddr,fork,cert=cert.pem,key=key.pem,verify=0
+     TCP:<IP>:11434`, save `https://localhost:8443/v1`, approve, and
+     summarise. Then stop it, serve another certificate on the same port,
+     and summarise. **Expect:** the first summary works; the second is
+     refused, and nothing reaches the second listener.
+  10. Set `https://<IP>:8443/v1` again, with the front on 8443, and
+      approve it; turn Local-only AI off, Save, and summarise.
+      **Expect:** it works (the connection is made directly).
+  11. A cloud https address with Local-only AI off, if you have one; a
+      plain-http LAN address; the on-device engine; AI off. **Expect:**
+      no new dialog and no delay at Save for the cloud address, and its
+      requests work; the plain-http address behaves as in 5.F1, with the
+      https sentence at the end of its notice; Save is unchanged for the
+      other two.
+  12. A host name in place of the IP (`https://<computer name>.local:8443/v1`,
+      or a Tailscale name). **Expect:** Save shows no certificate
+      question and makes no connection (nothing new in the front's
+      terminal); a summary fails as before, since Android does not trust
+      that certificate.
+  13. Set a manual proxy on the Wi-Fi (any address with nothing running
+      there) and summarise against the approved address. **Expect:** it
+      works (a direct connection). Remove the proxy.
+  14. Rotate while the approval question is open. **Expect:** the
+      question goes, nothing is saved, and Save works again.
+  15. With the approval in place, join the hotspot and summarise; then go
+      home and summarise. **Expect:** away, "Couldn't reach the AI
+      endpoint at <IP>."; at home it works with no new question.
+  16. Approve a certificate made with `-days 1` and summarise two days
+      later. **Expect:** note whether it still works (expected: yes) and
+      tell Claude: the documents say nothing about an approved
+      certificate's end date until this has been run.
+  17. Tap Save with the server running. **Expect:** it returns within
+      about a second.
+  18. After the next internal-track upload, read Play's pre-launch
+      report. **Expect:** no warning about an unsafe trust manager or host
+      name verifier.
+  Covers: SEC 6 (full).
+
+### 5.G Exports, copying and AI text (1 min core)
+
+From 3.23.0-beta1 text from a meeting is written into Markdown exports so
+that a notes app shows it as text: a backslash goes in front of what
+would make an image, a link or an HTML tag. Fenced code blocks pass
+through as written, and the backslash before "<" needs a notes app that
+follows CommonMark (Obsidian does). Subtitle cues, export file names,
+calendar names and titles, and automatic titles are cleaned too (PD:
+calendar prefill), and text copied from a summary is marked sensitive.
+
+- [ ] **5.G1** Android 13 or later: in M1's summary select a few words →
+  **Copy**, then paste them into a notes app.
+  **Expect:** Android's clipboard preview hides the copied text
+  (3.23.0-beta1); the paste holds the text and the summary's notice.
+  Covers: SEC 14 (partial: the clipboard).
+- [ ] **5.G2 (+)** (10 min, with Obsidian or another Markdown notes app)
+  Import `md_test.vtt` with **Import a recording**. In M1's notes (**Edit
+  notes**) add a heading, a checklist, bold text and a link written as
+  `[words](https://example.com)`. Export "md test" and M1 as Markdown;
+  then both through home's multi-select (More actions → **Export as zip
+  (Markdown)**); then the library through Settings → Data → **Export
+  library as Markdown**. Open the files in the notes app with the network
+  on, in its reading view and its live preview.
+  **Expect:** in every file the three "md test" lines read as text: no
+  image loads, and no link hides its address. The raw file shows a
+  backslash in those places (`!\[`, `]\(`, `\<`). M1's heading,
+  checkboxes and bold text render; its link shows as text, with its
+  address.
+  Covers: SEC 16 (partial: Markdown).
+- [ ] **5.G3 (+)** (3 min) On "short call", **Edit text…** a line to read
+  `00:00:01,000 ---> 00:00:09,000 test`, export it as **Subtitles
+  (.srt)**, and open the file in a text editor.
+  **Expect:** that line reads `00:00:01,000 -> 00:00:09,000 test` inside
+  its own cue: any run of dashes before ">" becomes "->". A video player
+  showing the file with the meeting's audio has no extra caption at 0:01.
+  Covers: SEC 16 (partial: subtitles).
+- [ ] **5.G4 (+)** (5 min) Put the invisible character U+202E
+  (right-to-left override) on the phone's clipboard, for example from a
+  message you send yourself. Rename a test meeting to "notes", that
+  character, then "fdp", and run Settings → Data → **Export library as
+  Markdown**. Look at the folder in the Files app.
+  **Expect:** that meeting's file name ends in `notesfdp.md`, with
+  nothing in it shown backwards: invisible format characters are left
+  out of file names. The title inside the file is unchanged.
+  Covers: SEC 16 (partial: file names).
+- [ ] **5.G5 (+)** (10 min, with calendar access) (a) In your calendar make
+  an event running now with a title longer than 200 characters and a
+  guest whose name is longer than 60 characters; start a recording from
+  the orb, tap **From calendar**, then Discard. (b) With an invitation
+  from someone else that you have not answered running now, start a
+  recording from the orb, then Discard. (c) Let a "meeting is starting"
+  nudge arrive and tap it.
+  **Expect:** (a) the attendee field shows the guest's name cut to 60
+  characters, on one line, and From calendar fills a title cut to 200
+  characters. (b) The invitation's guests are still filled in, and the
+  toast names its event (PD: calendar prefill). (c) The recording opens
+  with the event's title, as before.
+  Covers: SEC 16 (full, with 5.G2 to 5.G4).
+- [ ] **5.G6 (+)** (3 min) With the on-device AI model and "Name meetings
+  from the transcript" on, record a short meeting (it is named after its
+  date and time) and open it.
+  **Expect:** the name is replaced by one line of text, as before, at
+  most 80 characters long.
+- [ ] **5.G7 (+)** (5 min) Add a line of "=====" to the notes of one
+  meeting, then run **Ask your library**, the **Weekly digest** and a
+  pre-meeting brief.
+  **Expect:** answers still come back and still name meetings by title
+  and date.
+
+### 5.H Model files and downloads (core in other steps)
+
+From 3.23.0-beta1 Recap checks which kind of model a downloaded on-device
+AI file says it is, both when the download completes and before each
+load, and stops any model download that grows past its catalogue size
+plus 10 % or 16 MB, whichever is larger (PD: model files). The core
+already downloads or loads Small Q and Qwen 2.5 1.5B (S2.3, P0-4), Qwen
+2.5 0.5B from the old build (S1.4), the word re-timing model (P1-6) and
+Whisper Small (P2-3): none of those may stop with "The file is larger
+than this model should be, so the download was stopped and what had
+arrived was deleted" or "The file that arrived is not the model Recap
+expects, so it was deleted".
+
+- [ ] **5.H1 (+)** (45 min, mostly downloads of several GB) Settings →
+  Summaries → **On-device** → **Manage AI models**: download, select and
+  summarise with Gemma 3 1B, Gemma 4 E2B (or E2B QAT), Qwen 3.5 2B, and
+  Llama 3.2 3B or Mistral 7B, one after another.
+  **Expect:** each downloads, loads and writes a summary, with neither
+  message above and no "The file for <model> is not the model Recap
+  expects — delete it under “Manage AI models” in Settings and download it
+  again". Select Qwen 2.5 1.5B again and delete the others (Storage →
+  **Delete unused models**).
+  Covers: SEC 17 (partial: one model of each kind).
+- [ ] **5.H2 (+)** (10 min) Start the largest of those downloads again,
+  turn airplane mode on half-way, turn it off, and tap the model again.
+  **Expect:** it carries on from where it stopped, finishes and loads.
+  Covers: SEC 17 (partial: a resumed download).
+- [ ] **5.H3 (+)** (hours, and many GB) Download every other transcription,
+  Parakeet/Nemotron and speaker model once, and delete them afterwards.
+  **Expect:** none stops as larger than it should be.
+  Covers: SEC 17 (partial: every model).
+
+### 5.I Leftover files and the clean-up sweep (4 min core)
+
+From 3.23.0-beta1 what cut-short work leaves behind is deleted: at the
+source where it can be, and otherwise by a sweep at start-up and in the
+daily job, which removes files that nothing on the phone refers to once
+they are a day old, at most 16 a pass and one pass in 20 hours (PD:
+leftover files). S1.6 is its release check, on the updated phone. Crash
+reports are also kept 30 days at most, and Report a bug asks before
+attaching one.
+
+- [ ] **5.I1** With nothing running, note Storage's "Meeting audio". Home →
+  **Import a recording** → `team_sync_long.m4a`, and run `adb shell am
+  force-stop com.recap.mobile` as soon as the import screen shows; open
+  Recap. (+) Repeat, but force-stop once the first lines appear in the
+  meeting.
+  **Expect:** no new "team sync long" meeting and no prompt for it, and
+  "Meeting audio" back to the noted size: the cut-off copy is deleted at
+  the next start (3.23.0-beta1). In the (+) repeat the meeting is kept
+  with its audio, and "Resume interrupted work?" offers to carry on
+  (**Discard**, or let it run).
+  Covers: SEC 14 (partial: a direct import).
+- [ ] **5.I2** Settings → **Report a bug** (P1-9 left a crash report): tap
+  **Cancel**; again, **Don't attach**; again, **Attach**. Back out of the
+  share sheet each time without sending.
+  **Expect:** first "Attach the last crash report?" with "Recap saved a
+  report on this phone on <date>. …", the date of P1-9's crash, and
+  **Attach**, **Don't attach** and **Cancel** (3.23.0-beta1). Cancel
+  shares nothing; Don't attach opens the share sheet with a "Recap bug
+  report" whose draft has no crash part; Attach adds "--- Most recent
+  crash (…) ---" at its end. With no crash report stored, as after W2's
+  clean install, Report a bug opens the share sheet at once.
+  Covers: SEC 14 (partial: Report a bug).
+- [ ] **5.I3 (+)** (5 min) Discard with files. Note Storage's "Photos and
+  attachments". Start a recording and try to reach the home list while it
+  records: Back only sends Recap to the background (P1-5b), but a
+  notification that opens a meeting, then Back, may get there. If it
+  does, open the meeting being recorded, add a photo (Photos →
+  **Gallery**) and a file (Files → **Attach file**), go back to the
+  recording (the orb reads "Recording — tap to return"), and in its
+  toolbar tap **Discard**. If no way works, note it. Either way, record
+  again, take a photo with the recording screen's **Camera**, and
+  Discard.
+  **Expect:** "Discard this recording?" with "The recording, transcript
+  and notes from this session will be lost, with any photos and files you
+  attached to it. It is not kept in Recently deleted." (3.23.0-beta1).
+  After **Discard** the meeting is gone, also from Recently deleted, and
+  "Photos and attachments" is back to the noted size.
+  Covers: SEC 14 (partial: Discard).
+- [ ] **5.I4 (+)** (3 min) On "stereo 44k", ⋮ → **Remove audio (keep
+  transcript)** → confirm, and run `adb shell am force-stop
+  com.recap.mobile` right after; open Recap and the meeting.
+  **Expect:** either the audio is still there and plays, or it is gone and
+  "Meeting audio" dropped by its size; never a player that fails to open.
+- [ ] **5.I5 (+)** (5 min) Settings → Transcription → "Keep meeting audio"
+  off → **Save settings**. Record 2 minutes with live transcription off,
+  Finish, and run `adb shell am force-stop com.recap.mobile` the moment its
+  transcript notification says it is done; open Recap and wait a few
+  seconds on home. Then record again, tap **Cancel** on its transcript
+  notification part-way, and force-stop and reopen Recap twice. Turn
+  "Keep meeting audio" back on and save.
+  **Expect:** after the reopen the first recording's audio is gone: an
+  interrupted removal is finished at the next start. The second, whose
+  transcript did not finish, keeps its recording.
+- [ ] **5.I6 (+)** (5 min) On a meeting, Files → **Attach file** → a large
+  file from a cloud drive, and force-stop Recap while "Adding…" shows;
+  open Recap. Attach it again and let it finish. Then start attaching it
+  to another meeting and, while it copies, go back and delete that
+  meeting.
+  **Expect:** after the force-stop nothing is attached and "Photos and
+  attachments" did not grow; the second time the file is attached and
+  opens. Deleting during the copy gives no crash, "Couldn't attach that
+  file." (or nothing, if the screen had closed), and no growth in
+  "Photos and attachments".
+  Covers: SEC 14 (partial: an attachment cut off).
+- [ ] **5.I7 (+)** (5 min) Start importing `team_sync_long.m4a`; while it
+  runs, pick a large recording from a cloud drive with **Import a
+  recording**, and force-stop Recap while that one is still being copied
+  into the queue; open Recap.
+  **Expect:** the queue does not show the second file, and "Meeting
+  audio" does not include a part of it.
+
 ## W. Wrap-up: clean-install restore (5 min)
 
 - [ ] **W1** Delete "zoom call" (it goes to Recently deleted). Settings →
@@ -1242,12 +2372,15 @@ While each job below runs, run
   unzip -l ~/recap-test/test-library.zip | grep -c 'clear.m4a'      # expect 0
   unzip -p ~/recap-test/test-library.zip 'meetings/*.json' | grep -c 'zoom call'   # expect 0
   unzip -l ~/recap-test/test-library.zip | grep -c 'meetings/.*\.json$'           # the library's count
+  unzip -l ~/recap-test/test-library.zip | grep -c -E 'audio/(extract|queued)-'    # expect 0
   ```
 
   **Expect:** no `*.clear.m4a`, nothing of "zoom call" (entries are named
-  by meeting id, so the grep reads the JSON), and as many
-  `meetings/*.json` entries as the home list shows meetings.
-  Covers: CV 8 (partial: backup part), TRASH 9 (full).
+  by meeting id, so the grep reads the JSON), as many `meetings/*.json`
+  entries as the home list shows meetings, and no import work file
+  (3.23.0-beta1 leaves those out of backups).
+  Covers: CV 8 (partial: backup part), TRASH 9 (full), SEC 14 (partial:
+  backups).
 - [ ] **W2** `adb uninstall com.recap.mobile && adb install meetily-android.apk`,
   onboarding → **Choose later**, then record for 20 s and open it.
   **Expect:** no "Import failed" or "Transcription failed" notification;
@@ -1259,24 +2392,52 @@ While each job below runs, run
   Covers: PRIV 1 (partial: no model download and check afterwards),
   SETUP 6 (partial: Choose later), START 6 (full).
 - [ ] **W3** Settings → Data → **Restore** → `test-library.zip`.
-  **Expect:** no "Meetings already on this phone" question (the 20-second
-  meeting is not in the backup), then "Restored N meeting(s)". M1 has its
-  summary pills and plays its recording, and its Clear voice chip offers
-  to make the copy again. In "team sync long" re-timed words still seek
-  correctly, and M1's line edited in P0-6 still offers "Re-time words".
-  Covers: SUMS 10 (full), RETIME 16 (full), CV 8 (full, with W1).
+  **Expect:** first "This backup is not encrypted" with "This file is a
+  plain zip with no passphrase, so Recap can't tell who made it or
+  whether it has been changed. It holds N meeting(s) and M file(s) such as
+  recordings, photos and attachments.", N being W1's count, even though
+  nothing here will be replaced (3.23.0-beta1); tap **Restore**. No
+  "Meetings already on this phone" question (the 20-second meeting is not
+  in the backup), then "Restored N meeting(s)". M1 has its summary pills,
+  plays its recording, shows its photo and opens its attached file (5.D5),
+  and its Clear voice chip offers to make the copy again. In "team sync
+  long" re-timed words still seek correctly, and M1's line edited in P0-6
+  still offers "Re-time words". If you saved a voice in 5.E2 (+), the
+  result is a dialog that adds "1 voice profile from the backup was
+  added. It names that speaker in later meetings; you can remove it in
+  Settings.", and Settings → Voice profiles lists it.
+  Covers: SUMS 10 (full), RETIME 16 (full), CV 8 (full, with W1), SEC 11
+  (partial: a plain zip with nothing to replace, and voice profiles).
 - [ ] **W4** Put the phone back: `adb uninstall com.recap.mobile &&
   adb install meetily-android.apk`, restore `real-library.recapbak` from
   S1.1 if you made one, re-enter the settings you noted, download your
   models again, then `adb shell rm -r /sdcard/Download/RecapTest` and
-  delete the test backups and any plain backup from the phone's Download
-  folder and from `~/recap-test`.
+  delete the test backups (`old-short.recapbak`, `plain-check.zip` and
+  the others) and any plain backup from the phone's Download folder and
+  from `~/recap-test`. Stop the server and front of S0.4.
+- [ ] **W4 (+)** With a `real-library.recapbak` of several hundred MB,
+  before W4's restore: (a) start the restore, run
+  `adb shell am force-stop com.recap.mobile` part-way through, and reopen
+  Recap. (b) Fill the phone so about 250 MB stay free: `adb shell df -h
+  /data` shows the free space; run `adb shell dd if=/dev/zero
+  of=/sdcard/Download/fill.bin bs=1048576 count=<free MB minus 250>`;
+  restore. Then `adb shell rm /sdcard/Download/fill.bin` and restore again
+  with **Keep this phone's**. Note how long "Reading backup…" took before
+  the first question each time.
+  **Expect:** (a) within a few seconds of the new start, Storage's "Voice
+  profiles and other data" is back to its size before the restore (the
+  restore's work files are swept). (b) "Restore failed: there is not
+  enough free space on this phone. What was restored before it stopped
+  is kept. Free up some space, then restore again for the rest."; Recap
+  keeps working, about 200 MB stay free, and the meetings restored so far
+  open. The second restore brings back the rest.
+  Covers: SEC 11 (partial: low space).
 
 ## R. Final-build re-smoke (5 min, on the build you upload)
 
 The placeholders are compiled into the app, so the build that goes to Play
-is a later one than the build this plan tested. On that build (after A5,
-A6 and the version bump, from the commit you tag):
+is a later one than the build this plan tested. On that build (after A8,
+A9 and the version bump, from the commit you tag):
 
 - [ ] Install over this pass's build (`adb install -r`), open Recap: no
   crash; the library and settings are kept.
@@ -1285,14 +2446,16 @@ A6 and the version bump, from the commit you tag):
   opens.
 - [ ] A summary's **Report AI output** addresses the real support
   address, not `support@example.com`. (Settings → **Report a bug** opens
-  the share sheet with a "Recap bug report" subject and no recipient.)
+  the share sheet with a "Recap bug report" subject and no recipient; if
+  a crash report is stored, it first asks "Attach the last crash
+  report?".)
 - [ ] Record 20 s, Finish: its transcript is made. Play it.
 - [ ] `adb shell dumpsys package com.recap.mobile | grep -E 'versionName|versionCode'`
   shows the version you are uploading.
 
-## 5. Optional extras
+## 6. Optional extras
 
-### A. A second, older phone: Android 8 to 12 (30 min)
+### A. A second, older phone: Android 8 to 12 (45 min)
 
 The APK is arm64 only: a 32-bit-only phone refuses it with
 `INSTALL_FAILED_NO_MATCHING_ABIS`.
@@ -1321,8 +2484,9 @@ The APK is arm64 only: a 32-bit-only phone refuses it with
 - [ ] Edge-to-edge as in P2-5 on API 26 or 27, or 29 or 30, with 3-button
   navigation. Covers: E2E 1 (partial).
 - [ ] Android 8 or 9: share a WebM with Opus sound
-  (`ffmpeg -ss 900 -t 60 -i "$SRC" -vn -c:a libopus clip.webm`): the whole
-  file is kept and it transcribes. Covers: IMP 4 (partial).
+  (`ffmpeg -ss 900 -t 60 -i "$SRC" -vn -c:a libopus clip.webm`) and tap
+  **Add**: the whole file is kept and it transcribes. Covers: IMP 4
+  (partial).
 - [ ] Android 10 or lower: `adb shell am crash com.recap.mobile`, reopen:
   "Recap crashed last time" (there is no ApplicationExitInfo before 11).
   Covers: EXIT 4 (partial).
@@ -1331,6 +2495,34 @@ The APK is arm64 only: a 32-bit-only phone refuses it with
 - [ ] Open "team sync long" on this slower phone: title and date at once,
   "Opening meeting…" only if the read takes a moment. Covers: OPEN 1
   (partial).
+- [ ] Android 9 to 12: P1-14, the malformed shares, if you have not run it
+  yet. Android 8 to 10: P1-15 again, if the server of S0.4 is set up.
+- [ ] Android 8 to 11, a lock screen showing notification contents: start
+  a recording, lock the phone, and tap **Finish** and then **Pause** on
+  the lock screen; unlock and tap them in the shade. Nothing happens to
+  the recording on the locked phone, and "Unlock your phone to do that"
+  appears each time; unlocked, they act at once (PD: notification
+  buttons). Covers: SEC 12 (partial: Android 8 to 11).
+- [ ] Android 8 to 13: lock the phone, pull down Quick Settings on the lock
+  screen and tap Recap's tile; cancel the unlock; then tap it again and
+  unlock. The phone asks for the unlock first; cancelled, no recording
+  starts; unlocked, the recording screen opens. With the phone unlocked,
+  the tile opens it at once. Covers: SEC 12 (full, with P0-11b, the end
+  of P1, P2-5 and 5.D).
+- [ ] A phone with no offline speech model (most phones before Android
+  12): under "Prefer on-device transcription" Settings reads "…This phone
+  has no offline speech model…". With "Transcribe with on-device Whisper"
+  off (confirm), that switch on and the phone online, record 30 s of
+  speech; again in airplane mode; again after downloading the offline
+  language pack in the system's speech settings. Note each time whether
+  words appear or the status reads "Recognition error (code N),
+  retrying…" (with the code): Recap asks the speech service to work
+  offline, and the service may not. Turn the on-device engine back on.
+  Covers: SEC 13 (partial: the offline request).
+- [ ] (+) Android 8 to 11, with an app drawing over other apps (a screen
+  filter or chat bubbles) active: share a file to Recap and tap **Add**.
+  Nothing happens and nothing is said: Add ignores a tap through a window
+  drawn over it. Turn the other app off: Add imports.
 - [ ] **Clock-forward checks (destructive: only on a phone holding test
   data).**
   - Delete one test meeting; star another; turn on clean-up **Remove old
@@ -1351,6 +2543,11 @@ The APK is arm64 only: a 32-bit-only phone refuses it with
     the review, and Settings → Data shows the same line under the rule.
     Switch the rule to Remove old audio: the line and the card go (RF 5,
     full).
+  - Crash reports (3.23.0-beta1): `adb shell am crash com.recap.mobile`,
+    reopen Recap and tap **Not now**; set the date 31 days ahead and
+    restart Recap. No "Recap crashed last time" prompt appears, and
+    Settings → **Report a bug** opens the share sheet without asking: the
+    report was deleted once 30 days old (SEC 14, partial).
   - Set the date back to automatic and delete a meeting: Recently deleted
     shows "erased in 30 days" and it is not erased before 30 days after
     the date the clock had reached (TRASH 7, full). Finish with
@@ -1382,7 +2579,8 @@ The APK is arm64 only: a 32-bit-only phone refuses it with
   **Expect:** no line, and both photos are saved. Covers: A17 7 (full).
 - [ ] If you run Ollama: Settings → Summaries → "Use an LLM for summaries"
   on → **Private endpoint** → `http://<computer IP>:11434/v1` (the field
-  starts empty) and a model → **Save settings**, then summarise.
+  starts empty) and a model → **Save settings** → **Use on this network**
+  (3.23.0-beta1 asks once), then summarise.
   **Expect:** no permission prompt (the app targets 36) and a summary.
   Covers: A17 3 (full), RF 31 (partial: the fresh-install half).
 - [ ] `adb shell pidof com.recap.mobile`; while a summary model loads,
@@ -1393,12 +2591,21 @@ The APK is arm64 only: a 32-bit-only phone refuses it with
   which needs a targetSdk 37 test build (A17 4). The RESTRICT_LOCAL_NETWORK
   checks (A17 1, A17 2) run on Android 16 and need two reboots each.
 
-### C. The Play build: the AAB (15 min; once per release, before its first Play upload)
+### C. The Play build: the AAB (20 min; once per release, before its first Play upload)
 
 The upload is an AAB built with `-PuncompressedNativeLibs`, whose native
 libraries are loaded straight from the APK and need 16 KB zip alignment;
 every APK tested above compresses and extracts them.
 
+- [ ] On the computer, with the release workflow's `meetily-android-release`
+  artifact (never `meetily-android-release-debug-signed`, which keeps CI's
+  throwaway key and must not be uploaded or installed as an update): run
+  `keytool -printcert -jarfile bundle/release/app-release.aab`, and
+  `python3 android/scripts/apk_cert.py` on both of its APKs.
+  **Expect:** exactly one signer, with the upload certificate's SHA-256
+  of PLAY_RELEASE.md §1 (`83:97:D1:…:F0:34`), and the same certificate
+  with `[v2]` for both APKs. From 3.23.0-beta1 a job of its own signs
+  them, after the build.
 - [ ] From the release workflow's `meetily-android-release` artifact (or
   the internal testing track):
   `bundletool build-apks --bundle=app-release.aab --output=recap.apks --connected-device --ks=<upload keystore> --ks-key-alias=recap-upload`,
@@ -1449,9 +2656,9 @@ codes are the "Pre-release review fixes (3.22.0-beta1)" group in §11.
   the letters kept in its name (RF 12, full with P0-8b; RF 39, partial).
 - [ ] With exact alarms denied, a calendar nudge for a meeting an hour
   away arrives within a few minutes of its start (RF 18, full with P2-4).
-- [ ] Share a file from a slow cloud provider (Drive) and press Home at
-  once: no crash, the "queued" toast, and it starts when Recap is next
-  opened (RF 21, full).
+- [ ] Share a file from a slow cloud provider (Drive), tap **Add** on
+  "Add 1 file to Recap?" and press Home at once: no crash, the "queued"
+  toast, and it starts when Recap is next opened (RF 21, full).
 - [ ] Queue a two-file batch with model X, delete X while file 1 runs: file
   2 runs with the Settings model. Queue another, then delete every
   transcription model: "N imports are waiting for a transcription model";
@@ -1490,7 +2697,7 @@ codes are the "Pre-release review fixes (3.22.0-beta1)" group in §11.
   written answer (…). Showing the matching moments instead:"; rotate while
   an answer is being written: it arrives (RF 34, partial).
 
-## 6. How to report a failure
+## 7. How to report a failure
 
 - [ ] **Stop at the failing step.** Capture before retrying: a second try
   can change the state you need to show.
@@ -1502,8 +2709,9 @@ codes are the "Pre-release review fixes (3.22.0-beta1)" group in §11.
   crashed last time" or "Recap stopped unexpectedly last time" → **Share
   report…** → send it to yourself. At any time, Settings → **Report a
   bug** shares a "Recap bug report" with the app version ("App: Recap
-  3.22.0-beta1 (117)"), Android version, phone, ABI and the latest crash.
-  Nothing leaves the phone unless you share it.
+  3.23.0-beta1 (118)"), Android version, phone and ABI, and, when it asks
+  "Attach the last crash report?" and you tap **Attach**, the latest
+  crash. Nothing leaves the phone unless you share it.
 - [ ] **Logcat:** stop terminal 1 and keep its file. Take the lines around
   the failure:
   `grep -n -E 'FATAL EXCEPTION|ANR in com\.recap|DidNotStopInTime|com\.recap\.mobile|meetily_|SherpaEmbedder' ~/recap-test/logcat-*.txt`,
@@ -1520,7 +2728,7 @@ codes are the "Pre-release review fixes (3.22.0-beta1)" group in §11.
 
   ```text
   Step: P1-6c        Check: RETIME 1        Severity: blocker / major / minor
-  Build: 3.22.0-beta1 (117), APK sha256 <first 12 characters>
+  Build: 3.23.0-beta1 (118), APK sha256 <first 12 characters>
   Phone: <model>, Android <version> (SDK <n>), <build fingerprint>
   Steps: 1. …  2. …  3. …
   Expected (from this plan): …
@@ -1540,8 +2748,14 @@ codes are the "Pre-release review fixes (3.22.0-beta1)" group in §11.
 
 ## Sign-off
 
-- [ ] Every P0 step passed on the Android 15 or 16 phone.
-- [ ] Every P1 and P2 failure has a decision: fix before upload, or ship.
+- [ ] Every P0 step passed on the Android 15 or 16 phone, S1.3 and S1.4
+  included.
+- [ ] The release checks of 3.23.0-beta1 have a result: S1.6 and P1-14
+  passed (or P1-14 has a written decision, if no Android 9 to 12 phone
+  was at hand), and P1-15's checks 1 to 5 passed, or the approved
+  certificate stays described as untested.
+- [ ] Every P1, P2 and section 5 failure has a decision: fix before
+  upload, or ship.
 - [ ] The logcat file and notes are kept with the APK's SHA-256.
 - [ ] In PLAY_RELEASE.md §11 "Device checks", the items covered in
   **full** are ticked, and the partial ones carry a dated note instead.
@@ -1592,6 +2806,7 @@ number is the position of the checkbox in that group. **PD** = §11 →
 | START | Start-up and the Baseline Profile (3.21.0-beta1) |
 | A17 | Android 17 and 18 readiness (3.21.0-beta1) |
 | RF | Pre-release review fixes (3.22.0-beta1) |
+| SEC | Security fixes (3.23.0-beta1) |
 | A11Y | Accessibility |
 
 ## What this plan leaves out
@@ -1605,8 +2820,11 @@ On purpose, and why; the §11 items stay open for another pass.
    in `cache/shares` and `clearvoice-probe.m4a` (RF 39, RF 41 tails), a
    live model that fails to load (RF 16 tail), and a check that fails
    because its clear-voice copy was removed (RF 25 tail: the app refuses
-   to delete a copy a queued check needs). `run-as` does not work on the
-   release APK.
+   to delete a copy a queued check needs), an on-device AI file swapped
+   for a model of another kind, which must be refused before it loads
+   (SEC 17's negative test), and a device-audio capture made to fail on
+   its own (SEC 13's last part). `run-as` does not work on the release
+   APK.
 2. Hardware matrices: 4/6/12 GB phones, Cortex-A53/A73, i8mm/SVE/SME2, 16
    KB pages, the x86_64 emulator, vendor AAC encoders (SETUP 1, ENG 3, VAD
    10, SHERPA 6, NATLIB, PASS), and the 6 GB on-device AI check (RF 29).
@@ -1634,23 +2852,46 @@ On purpose, and why; the §11 items stay open for another pass.
 6. Narrower edge cases: CONT 4-11, REPL 2-4/6/8, SUMS 3/5/9/11, LU 5 and
    LU 6 batch segments, TRASH 2/4/8/11, RETIME 3/7/10/11, the
    RESTRICT_LOCAL_NETWORK reboot checks (A17 1, 2), anything needing a
-   targetSdk 37 build (A17 4), a microphone unplugged mid-recording (RF
-   17), a live recording killed mid-meeting and a new recording started
-   from the tile after a kill (RF 15 tails), a load still running 60 s
-   after Finish, a Finish during a live-model load with "Keep meeting
-   audio" on (RF 16 tail), and the 3 s audio-close fallback, quick starring during
-   an import (RF 7), ticks during Enhance
-   notes (RF 35), Clear voice and Remove a passage under the shortened
-   daily limit (CV 11, PASS 21 tails: P2-2 runs it on an import, a check
-   and Re-time only) and cancelling the first-run summary download from
-   its notification (SETUP 6 tail).
-7. Outside the risk list: calendar nudges and pre-fill, the pre-meeting
-   brief, the digest, Ask your library beyond extra E, the widget,
-   shortcuts and home search by tags and attachments (HSEARCH beyond the
-   photo search).
+   targetSdk 37 build (A17 4, and the approved certificate's check 1 again
+   under that build's certificate rules), a microphone unplugged
+   mid-recording (RF 17), a live recording killed mid-meeting and a new
+   recording started from the tile after a kill (RF 15 tails), a load
+   still running 60 s after Finish, a Finish during a live-model load with
+   "Keep meeting audio" on (RF 16 tail), and the 3 s audio-close fallback,
+   quick starring during an import (RF 7), ticks during Enhance notes (RF
+   35), Clear voice and Remove a passage under the shortened daily limit
+   (CV 11, PASS 21 tails: P2-2 runs it on an import, a check and Re-time
+   only) and cancelling the first-run summary download from its
+   notification (SETUP 6 tail).
+   From 3.23.0-beta1: backups, shares and captions made by hand to get
+   past the new checks (a backup whose files belong to other meetings or
+   whose entries go over the limits, captions written to slow the reader
+   down, and old RECAPBK1 backups), which only the unit tests on a
+   computer cover; a phone
+   that an older build left with hundreds of reminder alarms; a reminder
+   notification an older build posted, then Delete permanently; the
+   speech service's choice held for the whole recording when its switch
+   changes during one; a voiceprint capture covered by the app lock; and
+   a camera photo that arrives after its recording ended (a known
+   follow-up in PLAY_RELEASE.md §11).
+7. Outside the risk list: calendar nudges and pre-fill beyond 5.G5, the
+   pre-meeting brief and the digest beyond 5.G7, Ask your library beyond
+   extra E and 5.G7, the widget and shortcuts beyond 5.A1 and 5.D1, and
+   home search by tags and attachments (HSEARCH beyond the photo search).
+8. The upgrade from 3.21.0-beta1 or older (RF 31's upgrade half, the old
+   example address): the previous build is now 3.22.0-beta1.
+9. Work that is not a phone check: moving the signing secrets into the
+   `android-signing` environment and the dry-run tag (RELEASE_BLOCKERS.md
+   A5 to A7 and B2), and confirming the 15 on-device AI model kinds
+   against the files themselves (RELEASE_BLOCKERS.md A17); extra C reads
+   the signer of the bundle that tag builds.
 
 Also known and minor, from reading the code: the first transcript after a
 recording is posted by ImportService as a check, so its notification reads
 "Checking <name>" while the home card says "Importing <name>"; and
 Follow-ups' .ics export with nothing open says "No open action items." but
-leaves the empty file the picker created.
+leaves the empty file the picker created. From 3.23.0-beta1, while the
+app lock holds, the lock screen and the shade still show Play and the
+15-second skips, and tapping them does nothing and says nothing; and with
+a screen-filter or chat-bubble app drawing over the screen, the share
+question's Add does nothing and says nothing (pause that app first).
