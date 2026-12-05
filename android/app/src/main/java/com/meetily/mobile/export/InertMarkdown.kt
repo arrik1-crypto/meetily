@@ -18,10 +18,19 @@ package com.meetily.mobile.export
  *  - autolinks and raw HTML: "<" becomes "\<", unless a space follows it,
  *    where it can open neither
  *
- * Emphasis, headings, lists, checkboxes, code and ordinary punctuation stay
- * as they are, and so does an address written out: it is what it says it
- * is. A "<" that already has its backslash is left alone, so the backslash
+ * Emphasis, headings, lists, checkboxes and ordinary punctuation stay as
+ * they are, and so does an address written out: it is what it says it is.
+ * A "<" that already has its backslash is left alone, so the backslash
  * added here can never be the one that frees it. Pure Kotlin, unit-tested.
+ *
+ * Code is not told apart from other text. Inside `code` and inside fenced
+ * or indented code blocks the same backslashes are added, and a renderer
+ * shows them there, since Markdown reads no escapes in code: `List<String>`
+ * is shown as `List\<String>`. Backticks themselves are never touched.
+ * Leaving code alone would need code spans, fences, tags and autolinks
+ * matched exactly as the renderer matches them, across lines, quotes,
+ * lists and the export's other fields; text that looked like code here but
+ * not to the renderer would carry live HTML.
  */
 object InertMarkdown {
 

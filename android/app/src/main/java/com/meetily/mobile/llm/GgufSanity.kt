@@ -17,6 +17,10 @@ import java.io.RandomAccessFile
  * a file is refused unless it names the architecture recorded for its
  * catalogue entry (LocalLlmModel.architecture).
  *
+ * Only the architecture is checked. llama.cpp picks the tokeniser from
+ * another entry, "tokenizer.ggml.model", so a file that names the right
+ * architecture can still choose any tokeniser loader the engine carries.
+ *
  * Only the fixed header and the metadata key/value table are walked. Every
  * length in them is bounded before it is used: the number of entries, a
  * key's length, a string's, an array's element count, and the bytes walked

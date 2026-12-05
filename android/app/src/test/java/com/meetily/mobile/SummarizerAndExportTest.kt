@@ -222,6 +222,31 @@ class SummarizerAndExportTest {
     }
 
     @Test
+    fun inertMarkdown_treatsCodeLikeAnyOtherText() {
+        // Code gets the same backslashes, and a renderer shows them there.
+        assertEquals("Use `List\\<String>` here", InertMarkdown.of("Use `List<String>` here"))
+        assertEquals("`!\\[alt]\\(img.png)`", InertMarkdown.of("`![alt](img.png)`"))
+        assertEquals(
+            "```html\n\\<div class=x>hi\\</div>\n```",
+            InertMarkdown.of("```html\n<div class=x>hi</div>\n```")
+        )
+        assertEquals("    \\<b>x\\</b>", InertMarkdown.of("    <b>x</b>"))
+        // Backticks themselves are never touched.
+        assertEquals(
+            "a `b\\<c` and ``d`\\<e`` then\n```\n\\<f>\n```",
+            InertMarkdown.of("a `b<c` and ``d`<e`` then\n```\n<f>\n```")
+        )
+        // Text a line-by-line reading would take for code is not code to a
+        // renderer: a code span opened on the line before, a fence closed
+        // inside a list item. Each "<" there is taken apart all the same.
+        assertEquals("`abc\nx` \\<img src=y>` z", InertMarkdown.of("`abc\nx` <img src=y>` z"))
+        assertEquals(
+            "- ```\n  \\<b>\n  ```\n\\<img src=x>\n```",
+            InertMarkdown.of("- ```\n  <b>\n  ```\n<img src=x>\n```")
+        )
+    }
+
+    @Test
     fun exporter_markdown_textFromTheMeetingCarriesNothingLive() {
         val at = 1_700_000_000_000L
         val meeting = Meeting(
