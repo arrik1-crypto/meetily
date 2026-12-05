@@ -87,19 +87,25 @@ class ReminderReceiver : BroadcastReceiver() {
 
     private fun fireActionItem(context: Context, intent: Intent) {
         val meetingId = intent.getStringExtra(Reminders.EXTRA_MEETING_ID) ?: return
-        val task = intent.getStringExtra(Reminders.EXTRA_TASK) ?: return
+        // The task as its digest; an alarm an older build armed carries the
+        // text itself, until the first full pass arms it again.
+        val digest = intent.getStringExtra(Reminders.EXTRA_TASK_DIGEST)
+        val task = if (digest == null) intent.getStringExtra(Reminders.EXTRA_TASK) ?: return else null
+        // The place it held, which is freed even when its item is gone.
+        val code = task?.let { Reminders.itemCode(meetingId, it) }
+            ?: intent.getIntExtra(Reminders.EXTRA_CODE, 0)
+        val target = intent.getLongExtra(Reminders.EXTRA_REMIND_AT, 0L)
         var rearmed = false
         try {
             // Validate against current state: the item may be done or deleted.
             // Its title and action items are all it needs.
             val meeting = MeetingStore(context).loadFields(meetingId, MeetingStore.ACTION_FIELDS) ?: return
-            val item = meeting.actionItems.firstOrNull { it.task == task } ?: return
+            val item = itemFor(meeting.actionItems, digest, task, target) ?: return
             // Without exact alarms a reminder is approached in steps (see
             // Reminders.Approach): this is one of them, so arm the next.
-            val target = intent.getLongExtra(Reminders.EXTRA_REMIND_AT, 0L)
             if (target > 0L && Reminders.Approach.isStep(target, System.currentTimeMillis())) {
                 if (!item.done && item.remindAtMs == target) {
-                    rearmed = Reminders.scheduleActionItem(context, meetingId, task, target)
+                    rearmed = Reminders.scheduleActionItem(context, meetingId, item.task, target)
                 }
                 return
             }
@@ -107,7 +113,7 @@ class ReminderReceiver : BroadcastReceiver() {
         } finally {
             // This alarm is spent, whatever it found: the nearest reminder
             // waiting for a place among the armed ones takes it.
-            if (!rearmed) Reminders.spent(context, meetingId, task)
+            if (!rearmed) Reminders.spent(context, code)
         }
     }
 
@@ -275,6 +281,27 @@ class ReminderReceiver : BroadcastReceiver() {
     companion object {
         private const val CHANNEL_REMINDERS = "reminders"
         private const val CHANNEL_NUDGES = "nudges"
+
+        /**
+         * The action item of [items] an alarm was armed for: the one whose
+         * task has [digest] (Reminders.taskDigest), or, for an alarm an
+         * older build armed, whose task is [task]. Of two with the same
+         * task, which share one alarm, the one whose reminder time is the
+         * alarm's [target]. Null when the meeting has none (reworded or
+         * removed since); a done item is returned, and the caller leaves it
+         * alone. Pure — unit-tested.
+         */
+        internal fun itemFor(
+            items: List<ActionItem>,
+            digest: String?,
+            task: String?,
+            target: Long
+        ): ActionItem? {
+            val same = items.filter {
+                if (digest != null) Reminders.taskDigest(it.task) == digest else it.task == task
+            }
+            return same.firstOrNull { it.remindAtMs == target } ?: same.firstOrNull()
+        }
 
         /**
          * Posts the reminder for [item], at most once per reminder time.

@@ -532,7 +532,7 @@
     <string name="restore_failed">Restore failed: %1$s</string>
     <!-- Reasons a restore failed, shown after "Restore failed: ". -->
     <string name="restore_unreadable">this backup can\'t be read. It may be damaged.</string>
-    <string name="restore_no_space">there is not enough free space on this phone. What was restored before it stopped is kept. Free up some space, then restore again for the rest.</string>
+    <string name="restore_no_space">there is not enough free space on this phone. Anything restored before it stopped is kept. Free up some space, then restore the same file again for the rest, and keep this phone\'s copies if asked.</string>
     <string name="restore_too_many">this file holds more items than a Recap backup can.</string>
     <string name="restore_changed">the backup file changed while it was being read. Nothing was restored. Choose the file again.</string>
     <string name="restore_reading">Reading backup…</string>
@@ -561,7 +561,7 @@
 
     <string name="settings_section_security">Security</string>
     <string name="setting_app_lock">Require unlock to open</string>
-    <string name="setting_app_lock_desc">Ask for your fingerprint, face, or device PIN when Recap opens after being in the background. Notifications such as reminders still show their text while the phone is unlocked.</string>
+    <string name="setting_app_lock_desc">Ask for your fingerprint, face, or device PIN when Recap opens after being in the background. Notifications such as reminders still show their text, on the lock screen too unless Android is set to hide notification contents there.</string>
     <string name="app_lock_unavailable">Set up a device screen lock (PIN, pattern, or biometric) first.</string>
     <string name="setting_secure_screen">Hide content from screenshots</string>
     <string name="setting_secure_screen_desc">Blocks screenshots and hides meeting content in the recent-apps switcher.</string>
@@ -705,6 +705,10 @@
     <string name="record_button">Record a meeting</string>
     <string name="record_button_sources">Choose microphone or device audio</string>
     <string name="status_error">Recognition error (%1$s), retrying…</string>
+    <!-- Instead of the line above when "Prefer on-device transcription" is
+         on and the recognizer has no offline model for the language
+         (RecognizerChoice.missingOfflineModel). -->
+    <string name="status_no_offline_model">No offline speech model for this language — download its language pack in system settings, or turn off \"Prefer on-device transcription\". Retrying…</string>
     <string name="recognition_unavailable">Speech recognition is not available on this device. You can still take notes.</string>
     <string name="mic_permission_denied">Microphone permission denied — transcription disabled. You can still take notes.</string>
     <!-- The microphone is open but delivering silence. Screen recorders and

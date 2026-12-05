@@ -124,6 +124,34 @@ object AppLock {
     }
 
     /**
+     * Whether a seek or a skip from outside any screen is held back now.
+     * While the lock holds ([lockedNow]) it is, unless the audio is already
+     * playing ([playing]): moving through audio that plays anyway gives away
+     * nothing the playing does not. Starting the audio stays held whenever
+     * the lock holds, and pausing and stopping never are (MeetingPlayback).
+     * [lockedNow] is asked only for paused audio.
+     */
+    fun moveHeld(playing: Boolean, lockedNow: () -> Boolean): Boolean =
+        !playing && lockedNow()
+
+    /**
+     * The flags for handing a meeting's file to another app's viewer
+     * (MeetingDetailActivity.openAttachment): read access to that one file
+     * and, with the app lock on ([appLockOn]), no place in the history. The
+     * viewer is not one of Recap's screens, so the lock never covers it.
+     * Kept out of the history, it runs in Recap's task and Android finishes
+     * it as soon as the user leaves it (not when the screen merely turns
+     * off, with the phone's own lock in front). Its access to the file ends
+     * with it, and the way back from Recents starts the meeting screen,
+     * which runs the gate. In a task of its own it stayed in Recents, file
+     * and access and all, out of the lock's reach. Without the app lock the
+     * viewer stays in the history as it always has.
+     */
+    fun viewerFlags(appLockOn: Boolean): Int =
+        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            (if (appLockOn) Intent.FLAG_ACTIVITY_NO_HISTORY else 0)
+
+    /**
      * Whether the phone itself is locked behind its PIN, pattern, password
      * or biometric. Locked when that cannot be asked: what depends on the
      * answer is refused then, never let through.

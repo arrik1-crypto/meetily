@@ -5,6 +5,7 @@ import com.meetily.mobile.data.AudioStore
 import com.meetily.mobile.data.ClearVoice
 import com.meetily.mobile.data.JobQueue
 import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.data.MeetingAssets
 import com.meetily.mobile.data.OrphanFiles
 import com.meetily.mobile.data.OrphanFiles.Area
 import com.meetily.mobile.data.OrphanFiles.Listed
@@ -373,6 +374,67 @@ class OrphanFilesTest {
         // Other files there are not looked at.
         File(bin, "note.txt").writeText("x")
         assertNotNull(OrphanFiles.references(lib, bin))
+    }
+
+    // --- erasing a meeting for good (MeetingTrash.erase) ------------------------
+
+    @Test
+    fun erasingAMeetingLeavesWhatAnotherReadableMeetingNames() {
+        val lib = library()
+        val bin = dir("trash")
+        val own = meeting(id1, "$id1.aac", photos = listOf("${id1}_1.jpg"), attachments = listOf("${id1}_2_a.pdf"))
+        saveMeeting(lib, "$id1.json", own)
+        // Restored by an older build from a crafted backup: it names id1's
+        // recording, a clear-voice copy and photo, and a file of its own.
+        val planted = meeting(
+            id2, "$id1.aac", copy = ClearVoice.copyNameFor("$id1.aac"),
+            photos = listOf("${id1}_1.jpg", "${id2}_1.jpg"), attachments = listOf("${id1}_2_a.pdf")
+        )
+        saveMeeting(bin, Trash.fileName(id2, 1_760_000_000_000L)!!, planted)
+        // A stale copy of the same deleted meeting is not another meeting.
+        saveMeeting(bin, Trash.fileName(id2, 1_750_000_000_000L)!!, meeting(id2, "$id2.m4a"))
+        // A file that cannot be read names nothing, and erasing goes on.
+        File(lib, "$idGone.json").writeText("{\"id\":")
+
+        val namers = OrphanFiles.Namers(lib, bin)
+        val shared = MeetingAssets.Shared(namers.others(id2))
+        // Erasing the planted meeting takes none of id1's files...
+        assertTrue(shared.audio("$id1.aac"))
+        assertTrue(shared.audio("$id1.aac.peaks"))
+        assertTrue(shared.audio(ClearVoice.copyNameFor("$id1.aac")))
+        assertTrue(shared.clipsOf("$id1.aac"))
+        assertTrue(shared.photo("${id1}_1.jpg"))
+        assertTrue(shared.attachment("${id1}_2_a.pdf"))
+        // ...and the rest of what it names, its own, as before.
+        assertFalse(shared.photo("${id2}_1.jpg"))
+        assertFalse(shared.audio("$id2.m4a"))
+        assertFalse(shared.clipsOf("$id2.m4a"))
+        assertFalse(shared.id(id2))
+        assertTrue(shared.id(id1))
+
+        // Both in Recently deleted: whichever is erased first leaves the
+        // recording to the other, and the last one takes it.
+        saveMeeting(bin, Trash.fileName(id1, 1_770_000_000_000L)!!, meeting(id1, "$id1.aac"))
+        File(lib, "$id1.json").delete()
+        val both = OrphanFiles.Namers(lib, bin)
+        assertTrue(MeetingAssets.Shared(both.others(id1)).audio("$id1.aac"))
+        both.forget(id2)
+        assertFalse(MeetingAssets.Shared(both.others(id1)).audio("$id1.aac"))
+        // A recording discarded while it is made is no other meeting's.
+        assertFalse(MeetingAssets.Shared(null).audio("$id1.aac"))
+        assertFalse(MeetingAssets.Shared(null).clipsOf("$id1.aac"))
+        assertFalse(MeetingAssets.Shared(null).id(id1))
+    }
+
+    @Test
+    fun aBackupLeavesOutOnlyWhatTheLibraryDoesNotName() {
+        val lib = library()
+        saveMeeting(lib, "$id1.json", meeting(id1, "$id1.aac", photos = listOf("${id1}_1.jpg")))
+        File(lib, "$idGone.json").writeText("not json")
+        val named = OrphanFiles.namedIn(lib)
+        assertEquals(setOf("$id1.aac", "$id1.aac.peaks", ClearVoice.copyNameFor("$id1.aac")), named.audio)
+        assertEquals(setOf("${id1}_1.jpg"), named.photos)
+        assertTrue(OrphanFiles.namedIn(File(root, "missing")).audio.isEmpty())
     }
 
     // --- whole folders ---------------------------------------------------------

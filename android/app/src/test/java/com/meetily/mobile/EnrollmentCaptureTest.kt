@@ -267,4 +267,20 @@ class EnrollmentCaptureTest {
         assertFalse("if (n <= 0) continue" in worker)
         assertTrue("if (EnrollmentCapture.readFailed(n)) break" in worker)
     }
+
+    @Test
+    fun theScreenStaysOnOnceTheCaptureStarts() {
+        // The user reads for fifteen seconds without touching the phone; a
+        // screen timeout that short stopped Settings, and onStop ended
+        // every such capture unsaved.
+        val dialog = settingsSource().substringAfter("private fun recordEnrollment(")
+            .substringBefore("private fun startEnrollmentCapture(")
+        val started = dialog.indexOf("if (!capture.start()) {")
+        val keepOn = dialog.indexOf("content.keepScreenOn = true")
+        assertTrue(started >= 0)
+        assertTrue(keepOn > started)
+        // Only for a capture that started, not for the "Done" tap.
+        assertTrue(keepOn > dialog.indexOf("return@setOnClickListener", started))
+        assertTrue(keepOn < dialog.indexOf("startEnrollmentCapture(name"))
+    }
 }

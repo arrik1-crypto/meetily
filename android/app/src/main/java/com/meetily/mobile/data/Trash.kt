@@ -324,15 +324,15 @@ object Trash {
         /**
          * [entry]'s meeting with only [fields] read (all of them when null),
          * never its word timings; display-only. Null when it is gone or does
-         * not parse.
+         * not parse, nests deeper than the stack goes or is too large to
+         * hold (LightJson.orNull): one bad file costs that file, not the
+         * listing, the purge or the process.
          */
-        fun read(entry: Entry, fields: Set<String>? = ENTRY_FIELDS): Meeting? = try {
+        fun read(entry: Entry, fields: Set<String>? = ENTRY_FIELDS): Meeting? = LightJson.orNull {
             val text = fileOf(entry).readText()
             Meeting.fromJson(
                 if (fields == null) JSONObject(text) else LightJson.parse(text, fields + "id", WORDS)
             ).also { it.loadedPartially = true }
-        } catch (_: Exception) {
-            null
         }
 
         private companion object {

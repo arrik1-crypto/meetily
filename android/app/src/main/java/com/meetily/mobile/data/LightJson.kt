@@ -134,6 +134,17 @@ internal object LightJson {
      * A loop, not a call per level, so depth costs it nothing; it holds to
      * [MAX_DEPTH] all the same, so that a file is refused for its nesting
      * whichever members a caller happens to leave out.
+     *
+     * The loop knows only double-quoted strings and brackets, which is all
+     * org.json writes. Android's org.json also reads comments, strings in
+     * single quotes and words without quotes that may hold a '"', and
+     * where a skipped member has one of those, the loop would end it
+     * somewhere else than a full parse does, and read what follows as
+     * members the full parse never sees: a meeting file could then name
+     * one set of files to [parse] with every member and another to a
+     * caller that leaves members out. So such a member makes the file
+     * unreadable here instead: a comment or single quote outside a string,
+     * or a '"' that does not open a value or key.
      */
     private fun skipValue(t: JSONTokener, depth: Int) {
         when (t.nextClean()) {
@@ -141,15 +152,26 @@ internal object LightJson {
             '{', '[' -> {
                 var level = depth + 1
                 if (level > MAX_DEPTH) throw t.syntaxError("Nested too deeply")
+                // The last character outside a string that was not white space.
+                var last = '['
                 while (level > depth) {
-                    when (t.next()) {
-                        '"' -> skipString(t)
+                    val c = t.next()
+                    if (c == ' ' || c == '\t' || c == '\n' || c == '\r') continue
+                    when (c) {
+                        '"' -> {
+                            if (last != '[' && last != '{' && last != ',' && last != ':') {
+                                throw t.syntaxError("Unexpected quote")
+                            }
+                            skipString(t)
+                        }
                         '{', '[' -> if (++level > MAX_DEPTH) throw t.syntaxError("Nested too deeply")
                         '}', ']' -> level--
+                        '/', '#', '\'' -> throw t.syntaxError("Not plain JSON")
                         // next() answers NUL at the end of input; a real NUL
                         // cannot appear here, org.json escapes it.
                         '\u0000' -> throw t.syntaxError("Unterminated value")
                     }
+                    last = c
                 }
             }
             else -> {

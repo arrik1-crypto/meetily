@@ -141,14 +141,19 @@ object CrashLog {
         return if (digits.isEmpty()) null else digits.toLongOrNull()
     }
 
-    /** Written [MAX_AGE_MS] or longer before [nowMs]; a time in the future or unknown is not. */
+    /**
+     * Written [MAX_AGE_MS] or longer before [nowMs], or dated as far after
+     * it: a clock that was ahead when it was written, which would otherwise
+     * keep it (as the newest) for as long as the clock was ahead. An unknown
+     * time is not.
+     */
     private fun expired(timeMs: Long, nowMs: Long): Boolean =
-        timeMs > 0 && nowMs - timeMs >= MAX_AGE_MS
+        timeMs > 0 && kotlin.math.abs(nowMs - timeMs) >= MAX_AGE_MS
 
     /**
      * Deletes every file in [dir] written [MAX_AGE_MS] or longer before
-     * [nowMs], going by the time in its name, else its file time; how many
-     * went. Internal for tests.
+     * [nowMs] (or dated as far after it), going by the time in its name,
+     * else its file time; how many went. Internal for tests.
      */
     internal fun expire(dir: File, nowMs: Long): Int {
         var removed = 0

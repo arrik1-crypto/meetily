@@ -35,7 +35,19 @@ object Reminders {
     /** Carried only by the [rescheduleAllIfCleared] sentinel; nothing handles it. */
     private const val ACTION_SENTINEL = "com.meetily.mobile.reminder.SENTINEL"
     const val EXTRA_MEETING_ID = "meeting_id"
+
+    /**
+     * An action item's task text, as alarms armed by an older build carry
+     * it. Read only: an alarm now carries [EXTRA_TASK_DIGEST] instead, and
+     * the first full pass arms the older ones again that way.
+     */
     const val EXTRA_TASK = "task"
+
+    /** What an action-item alarm carries instead of the task's text: its [taskDigest]. */
+    const val EXTRA_TASK_DIGEST = "task_digest"
+
+    /** An action-item alarm's request code ([itemCode]), for when its item is gone. */
+    const val EXTRA_CODE = "code"
     const val EXTRA_EVENT_ID = "event_id"
     const val EXTRA_EVENT_BEGIN = "event_begin"
 
@@ -313,11 +325,30 @@ object Reminders {
         /**
          * Whether a reminder set from a screen is armed there and then:
          * fewer than [max] other reminders still to come hold an alarm.
-         * Otherwise it waits for the next pass, which knows whether it is
-         * among the nearest.
+         * Otherwise it takes the latest one's place if it is nearer
+         * ([displace]), or waits until it is among the nearest.
          */
         fun fits(armed: Map<Int, Long>, code: Int, nowMs: Long, max: Int): Boolean =
             armed.count { it.key != code && it.value > nowMs } < max
+
+        /**
+         * The armed reminder a screen's new one, at [atMs] under [code],
+         * takes the place of when it does not [fit][fits]: the latest of
+         * [armed] still to come, when [atMs] is earlier than that. Null when
+         * it fits, or when it is no nearer than every armed one and so waits
+         * for one of them to fire. The swap keeps the nearest [max] armed at
+         * once, with no pass to wait for (a process that ends meanwhile
+         * takes a pass with it); the one pushed out is later than every
+         * reminder still armed, so one of those fires first and its top-up
+         * arms it again.
+         */
+        fun displace(armed: Map<Int, Long>, code: Int, atMs: Long, nowMs: Long, max: Int): Int? {
+            if (fits(armed, code, nowMs, max)) return null
+            val latest = armed.entries
+                .filter { it.key != code && it.value > nowMs }
+                .maxByOrNull { it.value } ?: return null
+            return if (atMs < latest.value) latest.key else null
+        }
     }
 
     /**
@@ -334,7 +365,8 @@ object Reminders {
      *
      * True when an alarm now stands for it. False when it waits for a
      * place among the [MAX_ARMED] ([Cap]) or Android refused the alarm:
-     * [topUp] arms it later.
+     * [topUp] arms it later. With every place taken, one nearer than the
+     * latest armed reminder takes that one's place ([Cap.displace]).
      */
     fun scheduleActionItem(context: Context, meetingId: String, task: String, atMs: Long): Boolean {
         val now = System.currentTimeMillis()
@@ -345,24 +377,27 @@ object Reminders {
             synchronized(RECORD_LOCK) {
                 val code = itemCode(meetingId, task)
                 val record = record(context)
-                set = Cap.fits(record.armed, code, now, MAX_ARMED) &&
+                val out = Cap.displace(record.armed, code, atMs, now, MAX_ARMED)
+                set = (out != null || Cap.fits(record.armed, code, now, MAX_ARMED)) &&
                     armItem(context, meetingId, task, atMs, now)
                 // An Approach step arming the same time again changes
                 // nothing that is recorded.
-                if (set && record.armed[code] == atMs) return@quietly
+                if (set && out == null && record.armed[code] == atMs) return@quietly
                 // No alarm for this time: one armed for an earlier choice
                 // must not fire in its place.
                 if (!set) cancelCode(context, code)
+                var armed = if (set) record.armed + (code to atMs) else record.armed - code
+                // Only once this one is armed: refused, it leaves the place
+                // to the one that held it.
+                if (set && out != null) {
+                    cancelCode(context, out)
+                    armed = armed - out
+                }
                 settling[code] = now
-                // Others waiting, or this one: which are the nearest is
-                // for a pass to say.
-                again = record.waiting || !set
-                store(
-                    context,
-                    if (set) record.armed + (code to atMs) else record.armed - code,
-                    waiting = again,
-                    stale = record.stale || again
-                )
+                // Others waiting, or this one, or the one it pushed out:
+                // which are the nearest is for a pass to say.
+                again = record.waiting || !set || out != null
+                store(context, armed, waiting = again, stale = record.stale || again)
             }
         }
         if (again) topUpSoon(context)
@@ -409,16 +444,15 @@ object Reminders {
     }
 
     /**
-     * After an action item's alarm fired for good (not an [Approach] step
-     * that armed itself again): its place is free, and the nearest waiting
-     * reminder takes it. Reads every meeting's action items when one
-     * waits, so never on the main thread.
+     * After the action-item alarm with request [code] fired for good (not
+     * an [Approach] step that armed itself again): its place is free, and
+     * the nearest waiting reminder takes it. Reads every meeting's action
+     * items when one waits, so never on the main thread.
      */
-    fun spent(context: Context, meetingId: String, task: String) {
+    fun spent(context: Context, code: Int) {
         quietly {
             synchronized(RECORD_LOCK) {
                 val record = record(context)
-                val code = itemCode(meetingId, task)
                 settling.remove(code)
                 if (code in record.armed || record.waiting) {
                     store(
@@ -456,7 +490,9 @@ object Reminders {
      * cancel reminders on the main thread. It waits out [SETTLE_MS], so the
      * meeting's file holds the change that asked for it, and calls made
      * meanwhile share the one pass. Should the process end first, the next
-     * start runs it.
+     * pass runs it: the next start, alarm firing, hourly sweep (while
+     * meeting nudges are on) or daily clean-up run. A reminder a screen
+     * sets does not depend on it ([Cap.displace]).
      */
     private fun topUpSoon(context: Context) {
         if (!topUpQueued.compareAndSet(false, true)) return
@@ -767,6 +803,10 @@ object Reminders {
             false
         }
         val recorded = prefs(context, ALARM_PREFS).contains(KEY_ARMED_ITEMS)
+        // That build also kept the alarms of a meeting it moved to Recently
+        // deleted, which the pass, reading only the library, cannot find.
+        // Nothing that reading them throws may stop the pass.
+        if (!recorded) runCatching { cancelTrashed(context) }
         if (!recorded ||
             needsFullReArm(sentinel, armedExact(context), canExact(alarmManager(context)))
         ) {
@@ -776,6 +816,22 @@ object Reminders {
             // Still re-read the calendar as every start did: one provider
             // query, and it keeps the nudge set current.
             quietly { scheduleNextCalendarNudge(context) }
+        }
+    }
+
+    /**
+     * Cancels the alarms of the reminders of the meetings in Recently
+     * deleted, as many as a sweep looks for ([Cap.SWEEP_MAX]), so that a
+     * phone an older build left at Android's limit has room for the pass
+     * that follows. Their own reminders are not due while they are there.
+     */
+    private fun cancelTrashed(context: Context) {
+        var looked = 0
+        for ((meetingId, tasks) in com.meetily.mobile.data.MeetingTrash(context).remindedTasks()) {
+            for (task in tasks) {
+                if (looked++ >= Cap.SWEEP_MAX) return
+                cancelCode(context, itemCode(meetingId, task))
+            }
         }
     }
 
@@ -875,13 +931,17 @@ object Reminders {
      * What [rescheduleAll] does with one reminder. [delivered] must say
      * whether this exact reminder time was already notified: without it,
      * every app start would re-post every past reminder. Pure — unit-tested.
+     *
+     * Compared without subtracting the reminder's time, which a file can
+     * set to anything: from a time near the smallest Long, nowMs minus it
+     * overflowed, and the reminder counted as only just due.
      */
     fun reArmDecision(remindAtMs: Long, done: Boolean, delivered: Boolean, nowMs: Long): ReArm =
         when {
             done -> ReArm.SKIP
             remindAtMs > nowMs -> ReArm.ARM
             delivered -> ReArm.SKIP
-            nowMs - remindAtMs <= OVERDUE_GRACE_MS -> ReArm.DELIVER_NOW
+            remindAtMs >= nowMs - OVERDUE_GRACE_MS -> ReArm.DELIVER_NOW
             else -> ReArm.SKIP
         }
 
@@ -908,6 +968,121 @@ object Reminders {
     private const val DIGEST_KEY_PREFIX = "d|"
     private const val RESTORED_KEY_PREFIX = "r|"
 
+    /*
+     * Restore marks not yet in the record, one line per meeting: the time,
+     * then the meeting's id URL-encoded, so that no id can break a line. A
+     * restore marks each meeting before its file lands, and appending a
+     * line costs the same for the last meeting of a large restore as for
+     * the first; rewriting the record for each made a restore of n meetings
+     * take time in n squared. A mark counts once it is written
+     * (deliveredMap). The end of the restore (restoreEnded), or the first
+     * start after a process that died during one (pruneDeliveries), moves
+     * the marks into the record in one write and deletes the file.
+     */
+    private const val RESTORE_LOG = "reminder_restored"
+
+    private fun restoreLog(context: Context) = java.io.File(context.noBackupFilesDir, RESTORE_LOG)
+
+    /**
+     * Appends a mark at [atMs] for each of [meetingIds] to [file] (see
+     * [RESTORE_LOG]) in one write, so a process that dies part way leaves
+     * at most one line without its end. Throws when it could not.
+     */
+    internal fun appendRestoreMarks(file: java.io.File, meetingIds: Collection<String>, atMs: Long) {
+        val lines = StringBuilder()
+        for (id in meetingIds) {
+            val encoded = java.net.URLEncoder.encode(id, "UTF-8")
+            // Read back as another id, it would mark the wrong meeting.
+            require(java.net.URLDecoder.decode(encoded, "UTF-8") == id) { "unmarkable meeting id" }
+            lines.append(atMs).append(' ').append(encoded).append('\n')
+        }
+        // Begin on a line of its own: a write cut short before this one
+        // left a line without its end, which must not take this mark with it.
+        lines.insert(0, '\n')
+        java.io.FileOutputStream(file, true).use { it.write(lines.toString().toByteArray(Charsets.UTF_8)) }
+    }
+
+    /**
+     * The marks in [file] as record entries ([restoredKey] to time); none
+     * when it cannot be read. Read line by line, so memory is the marks, not
+     * the text. A log too large to hold even so is deleted: a mark only keeps
+     * a restored meeting's past reminders from being posted, and an
+     * unreadable log would otherwise stop every reminder from firing.
+     */
+    internal fun readRestoreMarks(file: java.io.File): Map<String, Long> =
+        try {
+            if (!file.exists()) {
+                emptyMap()
+            } else {
+                val complete = endsWithLineEnd(file)
+                file.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                    restoreMarks(if (complete) lines else lines.withoutLast())
+                }
+            }
+        } catch (_: java.io.IOException) {
+            emptyMap()
+        } catch (_: OutOfMemoryError) {
+            runCatching { file.delete() }
+            emptyMap()
+        }
+
+    /** True when [file] is empty or its last byte ends a line. */
+    private fun endsWithLineEnd(file: java.io.File): Boolean =
+        java.io.RandomAccessFile(file, "r").use { raf ->
+            val length = raf.length()
+            if (length == 0L) return@use true
+            raf.seek(length - 1)
+            raf.read() == '\n'.code
+        }
+
+    /** This sequence without its last element. */
+    private fun <T> Sequence<T>.withoutLast(): Sequence<T> = sequence {
+        val each = this@withoutLast.iterator()
+        if (!each.hasNext()) return@sequence
+        var held = each.next()
+        while (each.hasNext()) {
+            val next = each.next()
+            yield(held)
+            held = next
+        }
+    }
+
+    /**
+     * The marks a restore log's [text] holds, as record entries. A line
+     * without its end (the process died writing it) and a line that does
+     * not read are left out; of two marks for one meeting the later
+     * counts. Pure — unit-tested.
+     */
+    fun restoreMarks(text: String): Map<String, Long> =
+        restoreMarks(text.substringBeforeLast('\n', "").splitToSequence('\n'))
+
+    /** The marks in [lines], each a whole line without its end, as record entries. Pure — unit-tested. */
+    fun restoreMarks(lines: Sequence<String>): Map<String, Long> {
+        val out = LinkedHashMap<String, Long>()
+        for (line in lines) {
+            val space = line.indexOf(' ')
+            if (space <= 0) continue
+            val at = line.substring(0, space).toLongOrNull() ?: continue
+            val id = try {
+                java.net.URLDecoder.decode(line.substring(space + 1), "UTF-8")
+            } catch (_: IllegalArgumentException) {
+                continue
+            }
+            if (id.isEmpty()) continue
+            val key = restoredKey(id)
+            out[key] = maxOf(at, out[key] ?: at)
+        }
+        return out
+    }
+
+    /** [entries] with [marks] over them, the later time where both hold one. Pure — unit-tested. */
+    fun withRestoreMarks(entries: Map<String, Long>, marks: Map<String, Long>): Map<String, Long> {
+        if (marks.isEmpty()) return entries
+        val out = LinkedHashMap(entries)
+        for ((key, at) in marks) out[key] = maxOf(at, out[key] ?: at)
+        return out
+    }
+
     /** The record's key for one reminder; the task only as a digest. Pure — unit-tested. */
     fun deliveryKey(meetingId: String, task: String, atMs: Long): String =
         "$DIGEST_KEY_PREFIX$meetingId|$atMs|${taskDigest(task)}"
@@ -928,12 +1103,13 @@ object Reminders {
     /**
      * [entries] as they should be stored at [nowMs]: keys that still carry a
      * task's text rewritten as digests, and anything past twice the grace
-     * window dropped — nothing will ever ask about it again. Pure — unit-tested.
+     * window dropped — nothing will ever ask about it again (compared as
+     * [reArmDecision] does, without an overflow). Pure — unit-tested.
      */
     fun tidyDeliveries(entries: Map<String, Long>, nowMs: Long): Map<String, Long> {
         val out = LinkedHashMap<String, Long>()
         for ((key, at) in entries) {
-            if (nowMs - at > 2 * OVERDUE_GRACE_MS) continue
+            if (at < nowMs - 2 * OVERDUE_GRACE_MS) continue
             val tidy = if (key.startsWith(DIGEST_KEY_PREFIX) || key.startsWith(RESTORED_KEY_PREFIX)) {
                 key
             } else {
@@ -963,23 +1139,41 @@ object Reminders {
         emptyMap()
     }
 
-    private fun storeDeliveries(context: Context, entries: Map<String, Long>) {
+    /** Stores [entries] as the record; with [now], on disk before it returns, and false when that failed. */
+    private fun storeDeliveries(context: Context, entries: Map<String, Long>, now: Boolean = false): Boolean {
         val json = JSONObject()
         for ((key, at) in entries) json.put(key, at)
-        prefs(context, DELIVERY_PREFS).edit()
-            .putString(KEY_DELIVERED, json.toString())
-            .apply()
+        val edit = prefs(context, DELIVERY_PREFS).edit().putString(KEY_DELIVERED, json.toString())
+        if (now) return edit.commit()
+        edit.apply()
+        return true
     }
 
-    private fun deliveredMap(context: Context): Map<String, Long> =
-        tidyDeliveries(storedDeliveries(context), System.currentTimeMillis())
+    /** Stores [entries], which hold the restore log's marks, and deletes the log once they are on disk. */
+    private fun settleRestoreLog(context: Context, entries: Map<String, Long>) {
+        if (storeDeliveries(context, entries, now = true)) restoreLog(context).delete()
+    }
 
-    /** Rewrites the delivery record tidied (see [tidyDeliveries]) when that changes it. */
+    private fun deliveredMap(context: Context, stored: Map<String, Long> = storedDeliveries(context)) =
+        tidyDeliveries(
+            withRestoreMarks(stored, readRestoreMarks(restoreLog(context))),
+            System.currentTimeMillis()
+        )
+
+    /**
+     * Rewrites the delivery record tidied (see [tidyDeliveries]) when that
+     * changes it, with the marks a restore whose process died left in its
+     * log ([RESTORE_LOG]).
+     */
     @Synchronized
     fun pruneDeliveries(context: Context) {
         val stored = storedDeliveries(context)
-        val tidy = tidyDeliveries(stored, System.currentTimeMillis())
-        if (tidy != stored) storeDeliveries(context, tidy)
+        val tidy = deliveredMap(context, stored)
+        if (restoreLog(context).exists()) {
+            settleRestoreLog(context, tidy)
+        } else if (tidy != stored) {
+            storeDeliveries(context, tidy)
+        }
     }
 
     @Synchronized
@@ -1001,9 +1195,13 @@ object Reminders {
     }
 
     /**
-     * Records that a backup restore is writing, or has written, the
-     * meetings [meetingIds] now: every reminder of theirs whose time has
-     * passed by now counts as delivered, so it is never posted late.
+     * Records that a backup restore is writing the meetings [meetingIds]
+     * now: every reminder of theirs whose time has passed by now counts as
+     * delivered, so it is never posted late. Called for each meeting
+     * before its file lands, so each mark is a line added to the restore
+     * log ([RESTORE_LOG]), not a rewrite of the record; [restoreEnded]
+     * moves them into it. Throws when the mark could not be written, and
+     * the meeting is then not restored.
      *
      * A backup is a file from outside. Its reminders due within the last
      * day used to be posted the moment the restore finished, on the
@@ -1013,10 +1211,22 @@ object Reminders {
     @Synchronized
     fun markRestored(context: Context, meetingIds: Collection<String>) {
         if (meetingIds.isEmpty()) return
+        appendRestoreMarks(restoreLog(context), meetingIds, System.currentTimeMillis())
+    }
+
+    /**
+     * The end of a backup restore, however it ended: the meetings
+     * [meetingIds] it wrote are marked again as of now, for their
+     * reminders that fell due while it ran, and every mark of the restore
+     * log goes into the delivery record in one write ([markRestored]).
+     */
+    @Synchronized
+    fun restoreEnded(context: Context, meetingIds: Collection<String>) {
+        if (meetingIds.isEmpty() && !restoreLog(context).exists()) return
         val now = System.currentTimeMillis()
         val map = LinkedHashMap(deliveredMap(context))
         for (id in meetingIds) map[restoredKey(id)] = now
-        storeDeliveries(context, map)
+        settleRestoreLog(context, map)
     }
 
     /**
@@ -1093,7 +1303,13 @@ object Reminders {
             false
         }
 
-    /** [atMs] is the reminder's time, which an [Approach] step needs when it fires. */
+    /**
+     * [atMs] is the reminder's time, which an [Approach] step needs when it
+     * fires. The task goes as its digest, never as text: Android keeps an
+     * alarm's extras for as long as it is armed, and a task too large to
+     * hand over could never be armed at all. Replacing an older build's
+     * alarm under the same code replaces its extras, text included.
+     */
     private fun actionItemIntent(
         context: Context,
         meetingId: String,
@@ -1106,7 +1322,8 @@ object Reminders {
             Intent(context, ReminderReceiver::class.java)
                 .setAction(ACTION_ITEM_REMINDER)
                 .putExtra(EXTRA_MEETING_ID, meetingId)
-                .putExtra(EXTRA_TASK, task)
+                .putExtra(EXTRA_TASK_DIGEST, taskDigest(task))
+                .putExtra(EXTRA_CODE, itemCode(meetingId, task))
                 .putExtra(EXTRA_REMIND_AT, atMs),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )

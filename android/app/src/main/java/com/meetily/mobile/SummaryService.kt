@@ -910,6 +910,18 @@ class SummaryService : Service() {
             .setAutoCancel(true)
             .setSilent(true)
             .setContentIntent(openMeetingIntent(meetingId, 7))
+            // The text can be a failure reason that names the AI server,
+            // or a local network hint: a lock screen that hides
+            // notification contents shows the title alone, a fixed phrase
+            // such as "Summary not updated" that names nothing.
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                NotificationCompat.Builder(this, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_sparkle)
+                    .setContentTitle(title)
+                    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                    .build()
+            )
             .build()
         try {
             manager.notify(NOTIF_DONE_ID, notification)

@@ -49,6 +49,7 @@ import com.meetily.mobile.export.SubtitleExport
 import com.meetily.mobile.notes.NotesMarkdown
 import com.meetily.mobile.notes.NotesRenderer
 import com.meetily.mobile.reminders.Reminders
+import com.meetily.mobile.security.AppLock
 import com.meetily.mobile.summarize.ActionItems
 import com.meetily.mobile.summarize.AiDisclaimers
 import com.meetily.mobile.summarize.CustomTemplates
@@ -5017,13 +5018,10 @@ class MeetingDetailActivity : AppCompatActivity() {
             startActivity(
                 Intent(Intent.ACTION_VIEW)
                     .setDataAndType(uri, mime)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    // In a task of its own, not on top of this one: a viewer
-                    // inside Recap's task is not one of Recap's screens, so
-                    // the app lock never covers it, and the file it shows
-                    // would come back with Recap from Recents after the lock
-                    // should have engaged.
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    // Read access to this one file and, with the app lock
+                    // on, no place in the history once the user leaves the
+                    // viewer (AppLock.viewerFlags).
+                    .addFlags(AppLock.viewerFlags(settings.appLock))
             )
         } catch (_: Exception) {
             Toast.makeText(this, R.string.attachment_no_app, Toast.LENGTH_SHORT).show()

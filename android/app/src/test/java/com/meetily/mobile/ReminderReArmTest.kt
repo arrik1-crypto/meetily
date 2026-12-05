@@ -6,7 +6,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 /**
  * What the start-up / boot sweep does with one action-item reminder.
@@ -150,6 +153,109 @@ class ReminderReArmTest {
             ReArm.SKIP,
             Reminders.reArmDecision(now - 2 * day - 1, false, false, now)
         )
+    }
+
+    @Test
+    fun aReminderTimeNearTheSmallestLongIsNeverTakenForOneJustDue() {
+        // A backup's file can give a reminder any time. nowMs minus one of
+        // these overflowed, so once the restore mark had gone the reminder
+        // counted as only just due and was posted.
+        for (at in listOf(Long.MIN_VALUE, Long.MIN_VALUE + now, Long.MIN_VALUE + 2 * now)) {
+            assertEquals(ReArm.SKIP, Reminders.reArmDecision(at, false, false, now))
+        }
+        assertEquals(ReArm.SKIP, Reminders.reArmDecision(-9_000_000_000_000_000_000L, false, false, now))
+        // The record does not keep an entry with such a time for ever either.
+        val claimed = Reminders.deliveryKey("m1", "Call the bank", Long.MIN_VALUE)
+        val mark = Reminders.restoredKey("m1")
+        assertTrue(
+            Reminders.tidyDeliveries(mapOf(claimed to Long.MIN_VALUE, mark to Long.MIN_VALUE + now), now).isEmpty()
+        )
+    }
+
+    // --- Restore marks: one line each -------------------------------------
+
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    @Test
+    fun aRestoreMarksEachMeetingWithOneLineAndEveryMarkCounts() {
+        // The marks used to be rewritten with the whole record for every
+        // meeting, so a restore of n meetings took time in n squared.
+        val log = File(folder.root, "reminder_restored")
+        val ids = (1..10_000).map { "meeting-$it" }
+        var length = 0L
+        for ((i, id) in ids.withIndex()) {
+            Reminders.appendRestoreMarks(log, listOf(id), now + i)
+            // Only its own line is written, however many came first.
+            assertTrue(log.length() - length in 1..40)
+            length = log.length()
+        }
+        val marks = Reminders.readRestoreMarks(log)
+        assertEquals(ids.size, marks.size)
+        for ((i, id) in ids.withIndex()) {
+            assertTrue(Reminders.deliveredIn(marks, id, "Call the bank", now + i - hour))
+            assertFalse(Reminders.deliveredIn(marks, id, "Call the bank", now + i + 1))
+        }
+    }
+
+    @Test
+    fun anyMeetingIdIsMarkedAndReadBackAsItself() {
+        val log = File(folder.root, "reminder_restored")
+        val ids = listOf(
+            "4f1c0c1e-2b7a-4f7e-9c1d-1a2b3c4d5e6f", "with space", "line\nbreak", "\r\n", "100%", "%zz",
+            "a+b", "r|x|y", "über ✓", "😀"
+        )
+        Reminders.appendRestoreMarks(log, ids, now)
+        assertEquals(ids.associate { Reminders.restoredKey(it) to now }, Reminders.readRestoreMarks(log))
+        // No log: no marks.
+        assertTrue(Reminders.readRestoreMarks(File(folder.root, "none")).isEmpty())
+    }
+
+    @Test
+    fun aWriteCutShortDoesNotTakeTheNextMarkWithIt() {
+        val log = File(folder.root, "reminder_restored")
+        Reminders.appendRestoreMarks(log, listOf("a"), now)
+        // A later write that failed part way: a line without its end.
+        log.appendText("$now meeting-trunc")
+        Reminders.appendRestoreMarks(log, listOf("b"), now + 1)
+        val marks = Reminders.readRestoreMarks(log)
+        // The next mark keeps its own line; the cut line stays on its own
+        // (at most it marks a name no meeting has).
+        assertEquals(now, marks[Reminders.restoredKey("a")])
+        assertEquals(now + 1, marks[Reminders.restoredKey("b")])
+        assertFalse(marks.keys.any { it.contains("meeting-truncb") || it.endsWith("b") && it != Reminders.restoredKey("b") })
+        // A log whose last line has no end yet: that line is left out.
+        log.appendText("${now + 2} c")
+        assertFalse(Reminders.restoredKey("c") in Reminders.readRestoreMarks(log))
+        // Read from the file or from its text, the marks are the same.
+        assertEquals(Reminders.restoreMarks(log.readText()), Reminders.readRestoreMarks(log))
+    }
+
+    @Test
+    fun aMarkCutShortOrUnreadableIsLeftOutAndTheLaterOfTwoCounts() {
+        val text = "$now a\n${now + 5} a\n${now - 5} b\njunk\n$now %zz\n $now c\n$now \nx d\n$now e"
+        assertEquals(
+            mapOf(Reminders.restoredKey("a") to now + 5, Reminders.restoredKey("b") to now - 5),
+            Reminders.restoreMarks(text)
+        )
+        assertTrue(Reminders.restoreMarks("").isEmpty())
+        assertTrue(Reminders.restoreMarks("$now a").isEmpty())
+    }
+
+    @Test
+    fun theLogsMarksCountWithTheRecordsAndTheLaterTimeWins() {
+        val m1 = Reminders.restoredKey("m1")
+        val own = Reminders.deliveryKey("m2", "Send the deck", now - hour)
+        val record = mapOf(m1 to now - hour, own to now - hour)
+        val both = Reminders.withRestoreMarks(record, mapOf(m1 to now, Reminders.restoredKey("m3") to now))
+        assertEquals(now, both[m1])
+        assertTrue(Reminders.deliveredIn(both, "m3", "Call the bank", now - 60_000L))
+        assertTrue(Reminders.deliveredIn(both, "m2", "Send the deck", now - hour))
+        // An older mark does not move a later one back.
+        assertEquals(now, Reminders.withRestoreMarks(mapOf(m1 to now), mapOf(m1 to now - hour))[m1])
+        assertEquals(record, Reminders.withRestoreMarks(record, emptyMap()))
+        // Kept by the tidy-up like the record's own marks.
+        assertEquals(both, Reminders.tidyDeliveries(both, now))
     }
 
     @Test

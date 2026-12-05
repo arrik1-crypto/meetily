@@ -93,6 +93,28 @@ object RecognizerChoice {
         }
 
     /**
+     * SpeechRecognizer's ERROR_LANGUAGE_NOT_SUPPORTED and
+     * ERROR_LANGUAGE_UNAVAILABLE, from Android 12. As numbers, so the check
+     * reads the same on any phone.
+     */
+    private const val ERROR_LANGUAGE_NOT_SUPPORTED = 12
+    private const val ERROR_LANGUAGE_UNAVAILABLE = 13
+
+    /**
+     * Whether a recognizer [error] means the offline speech model this
+     * session asked for is not there: "Prefer on-device transcription" was
+     * on for it ([kind] is not DEFAULT), and the recognizer answered that the
+     * language is not available to it, or not downloaded yet. The recording
+     * status then says so and points to the language pack and the switch,
+     * instead of a bare error code. Other errors say what they always said:
+     * what a recognizer sends for a missing model before Android 12 is not
+     * documented.
+     */
+    fun missingOfflineModel(kind: Kind, error: Int): Boolean =
+        kind != Kind.DEFAULT &&
+            (error == ERROR_LANGUAGE_NOT_SUPPORTED || error == ERROR_LANGUAGE_UNAVAILABLE)
+
+    /**
      * Turning "Prefer on-device transcription" off needs the servers warning
      * while the speech service is the engine. With the on-device engine the
      * switch changes nothing, and switching engines asks for itself.
