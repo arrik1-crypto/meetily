@@ -35,10 +35,13 @@ All of this is kept in Recap's private storage, which other apps cannot read:
   unless you erase them sooner (see Deleting your data).
 - Meeting audio, when kept. On-device transcription keeps it by default. If
   you turn off Keep meeting audio, a recording made to be transcribed after
-  the meeting is kept only until its transcript is made.
+  the meeting is kept only until its transcript is made; if Recap is closed
+  before it can remove the recording, it does so the next time it starts or
+  runs its daily job.
 - Files you import: a recording, the sound of a video (only the sound is
   kept when it can be taken out on the phone; otherwise the whole file),
-  or a WebVTT or SRT transcript, which becomes a meeting without audio.
+  or a WebVTT or SRT transcript of up to 4 MB, which becomes a meeting
+  without audio.
 - A clear-voice copy of a meeting's audio, if you make one: the audio with
   background noise removed on the phone. Nothing is sent anywhere.
 - Photos you attach, the text read from them, and files you attach.
@@ -49,9 +52,19 @@ All of this is kept in Recap's private storage, which other apps cannot read:
   names, and the name and time of an earlier event you link it to.
 - Downloaded transcription and AI models, and the optional word re-timing
   model.
-- Settings, including an AI endpoint address and API key if you enter them.
+- Settings, including an AI endpoint address and API key if you enter them,
+  and the address that the key and your agreement to send meetings
+  automatically belong to. For a plain http AI address on your network, also
+  a fingerprint of each network you confirmed for it (up to eight) and of the
+  last network a request to it was refused on: a code worked out from the
+  network's address range, gateway and connection type, which does not store
+  the addresses themselves. For your own https AI server, the certificate you
+  approved for it (public information the server shows to anyone who
+  connects). The summary style remembered for a recurring meeting is stored
+  against a fingerprint of its title, not the title itself.
 - Reports of the last three crashes or unexpected closes, with Android's record
-  of a native crash where there was one.
+  of a native crash where there was one. Each is deleted the first time Recap
+  starts after it is 30 days old.
 
 ## Backups
 
@@ -59,10 +72,16 @@ Recap opts out of Android's cloud backup and device-to-device transfer, so
 Android does not copy any of this off the phone. The in-app backup
 (Settings → Data) writes a file to a place you choose. It contains meetings,
 audio, photos, attached files and voice profiles, can be encrypted with a
-passphrase (AES-256), and never includes settings or API keys.
+passphrase (AES-256; a new encrypted backup needs one of at least 10
+characters), and never includes settings or API keys.
 Clear-voice copies are not included; they can be made again from the
 recording. Meetings in Recently deleted are not included either, nor are
 their files.
+
+Restoring a backup that is not encrypted always asks first, because Recap
+cannot tell who made such a file or whether it was changed. A restore writes
+recordings, photos and attached files only for the meetings it restores;
+files in the backup that none of them names are left out.
 
 ## Transcription
 
@@ -85,7 +104,10 @@ speech service instead. On most phones that service is Google's, and Android
 documents that it is likely to send audio to remote servers; the speech
 provider's own privacy policy then applies. With "Prefer on-device
 transcription" on, phones running Android 12 or later that have an offline
-speech model use that instead. This engine keeps no recording.
+speech model use that instead. On other phones Recap asks the speech service
+to work offline, but the service may not do so and may still send audio to
+its servers; the text under that switch says which applies to your phone.
+This engine keeps no recording.
 
 ## Reading text in photos
 
@@ -114,11 +136,44 @@ meeting if you turn on automatic summaries or titles and agree to send them.
 Asking across your library, a pre-meeting brief or a weekly digest sends
 excerpts from several meetings.
 
-Local-only AI is on by default: Recap then sends only to this phone or your
-private network (for example Ollama on your computer), and plain http is never
-used outside your private network. If you turn Local-only AI off and use a
+Local-only AI is on by default: Recap then sends only to an address on this
+phone or in a private network range (for example Ollama on your computer).
+This checks the address, not who answers there. Plain http is never used for
+an address outside those ranges. If you turn Local-only AI off and use a
 cloud provider such as Groq or OpenRouter, that provider receives the data and
 its own terms and privacy policy apply.
+
+Plain http is not encrypted, and Recap cannot check who answers at a plain
+http address. Before Recap sends anything to one, you confirm it when you
+save it in Settings, after a notice that says what Recap cannot guarantee: at
+an address on this phone, another app can answer while your own server is
+not running; at an address on your network, a different device can answer
+when the phone is on another network. Recap sends to an address on your
+network only while the phone is on a network you confirmed for it, and sends
+nothing on any other network. It tells networks apart by their address
+range, gateway and connection type (see Permissions). That guards against
+sending on the wrong network by mistake, but many home routers use the same
+addresses out of the box, and a network set up to copy yours looks the same.
+Only https can show who answers.
+
+For a server you run yourself, entered by its IP address on your network or
+as localhost, with a certificate of its own, save the address as https. If
+Android does not trust that certificate, Recap shows its fingerprint for you
+to compare and approve, and from then on sends to that address only when the
+server presents that same certificate. To check the certificate, Save
+connects to the server without sending a request, meeting text or your key.
+Changing the address's scheme, host or port forgets its confirmation, its
+networks and its approved certificate.
+
+Your API key is sent only to the address (scheme, host and port) it was
+entered or approved for: when you change the address, Save asks before the
+key goes to the new one. Agreeing to send every meeting automatically also
+applies to one address, and Save asks again when it changes.
+
+When a request fails, what Recap keeps of it (above an on-device summary
+made instead, as a saved answer, or in a notification) is a fixed sentence
+that can name the server's host, never its full address, the server's reply
+or your key.
 
 ## Model downloads
 
@@ -129,6 +184,9 @@ requested and the technical details Android sends with a web request, such as
 the Android version and phone model. Their own privacy policies apply. Nothing
 about your meetings is sent. The optional word re-timing model comes from the
 sherpa-onnx project's releases on GitHub, like some of the other models.
+Recap checks what arrives: a download that grows larger than its model
+should be is stopped and deleted, and a downloaded on-device AI model whose
+file says it is a different kind of model from the one chosen is deleted.
 
 ## Crash and bug reports
 
@@ -140,9 +198,14 @@ the close (Android 11 and later), the report also notes which kind of
 on-device work and which model were running, how much memory Recap was using
 and how much memory the phone has; for a native crash (Android 12 and later),
 Android's full crash record is kept with it on the phone, and only a summary
-of the error and where it happened goes into the report. Recap never sends it.
+of the error and where it happened goes into the report. Recap never sends it,
+and deletes it the first time it starts after the report is 30 days old.
 On the next launch you can share it through your own share sheet, to whoever
-you choose, or decline. Separately, if your phone shares usage and diagnostics
+you choose, or decline. Settings → Report a bug opens a bug report in your
+own share sheet with the app and Android versions, the phone model and the
+time; when a
+crash report is stored, it first asks whether to attach it, and shows the
+date it was saved. Separately, if your phone shares usage and diagnostics
 with Google, Android may report crashes and freezes of any app, Recap
 included, to Google Play, which shows the developer aggregated statistics.
 That is a setting of your phone, not of Recap.
@@ -183,7 +246,8 @@ reports or messages you choose to send.
 
 - **Microphone:** to record meetings (with a notification showing while a
   recording runs) and voice profiles (a 15-second capture on screen in
-  Settings), only when you start one.
+  Settings, which stops and saves nothing if that screen is left or
+  reloaded), only when you start one.
 - **Screen capture:** only if you choose to record audio from other apps, such
   as a webinar. Android asks each time, and only the audio is captured, never
   the screen.
@@ -194,17 +258,27 @@ reports or messages you choose to send.
   On Android 16 a recording, and work you start such as an import, can
   show as a Live Update in the status bar and at the top of the lock
   screen; you can turn Live Updates off for Recap in Android's Settings.
-  When your lock screen hides notification contents, recording and
-  transcription notifications show no meeting or file names there. The
-  playback controls (on the lock screen, in the notification shade, and
-  on connected headsets, cars and watches) show "Meeting audio" and
-  "Recap", never the meeting's title.
+  What a notification shows on the lock screen depends on your phone's
+  setting. When your lock screen hides notification contents, recording,
+  transcription, import and summary notifications, reminders and meeting
+  nudges show a neutral version there, such as "Reminder from a meeting",
+  with no meeting title, file name or task. When it shows contents, and
+  once the phone is unlocked, they show in full. Notification buttons that
+  pause or end work (Pause and Finish on a recording, Cancel or Stop on an
+  import, a download or other work) need the phone unlocked; Mark moment,
+  and Pause and Stop in the playback controls, do not. The playback controls (on the lock screen, in the notification
+  shade, and on connected headsets, cars and watches) show "Meeting audio"
+  and "Recap", never the meeting's title.
 - **Internet:** model downloads, your AI endpoint if you set one up, and ML Kit
   diagnostics.
-- **Network state:** Recap uses it only to warn before a large model download
-  over mobile data, and keeps and sends nothing about the network. Google's ML
-  Kit also uses it, and its diagnostics include the type of connection (see
-  Reading text in photos).
+- **Network state:** Recap uses it to warn before a large model download
+  over mobile data and, when your AI endpoint is a plain http address on
+  your network, to recognise the network the phone is on by its address
+  range, gateway and connection type. It keeps a fingerprint of each network
+  you confirm for that address (see What is stored on your phone), not the
+  network's name or addresses, needs no location permission, and sends
+  nothing about the network anywhere. Google's ML Kit also uses it, and its
+  diagnostics include the type of connection (see Reading text in photos).
 - **Running in the background, starting after a restart, exact alarms and
   keeping the phone awake:** so recordings, transcriptions, clear-voice
   copies, passage removals, word re-timing and downloads finish with the
@@ -216,7 +290,9 @@ reports or messages you choose to send.
 Photos come from your camera app or the system picker; Recap has no camera or
 photo-library permission. Files you import come from the share sheet, "Open
 with" or the system picker, which give Recap access to those files only;
-Recap has no storage permission.
+Recap has no storage permission. Files another app shares with Recap, or
+opens with it, are added only after you tap Add, and with the app lock on,
+only once Recap is unlocked.
 
 ## Calendar
 
@@ -237,7 +313,12 @@ After 30 days, or at once if you choose Delete permanently or Empty there,
 the meeting and all its files are erased from the phone. The 30 days are
 counted by the phone's clock and never start before the latest date Recap
 has seen on it, so if the clock was once set ahead, a meeting deleted after
-it was put right is kept until 30 days after that date. You can also
+it was put right is kept until 30 days after that date. Deleting a meeting
+also cancels its reminders and removes any of its reminder notifications
+that are showing; Android's own notification history, if you turned it on,
+is kept by Android. Discard, on the recording screen, erases the recording
+at once, with its transcript and notes and any photos and files you
+attached to it while it ran; it does not go to Recently deleted. You can also
 remove only a meeting's audio and keep its transcript, from the meeting's
 menu or from Settings → Data → Storage and clean-up. That Storage screen
 also deletes downloaded models you no longer use, and can turn on automatic
@@ -252,7 +333,12 @@ on the phone, replaces the recording with a copy in which that stretch is
 silent; the earlier recording, clips cut from it and its clear-voice copy
 are deleted. Summaries, the title, notes, action items, answers and chapter
 titles made before are not rewritten, so they may still mention that
-stretch until you generate them again, edit or delete them. Saved voices
+stretch until you generate them again, edit or delete them. Recordings,
+photos and attached files left behind by work that was cut short, for
+example when Android closed Recap during an import, are deleted
+automatically, a few at a time, when Recap starts or runs its daily job,
+once they are a day old and no meeting, deleted meeting or waiting work
+refers to them; until then a backup can include them. Saved voices
 are deleted under Settings → Voice profiles, and
 downloaded models also from their lists in Settings. To remove everything, uninstall the app:
 Android's Manage space button for Recap opens Recap's Storage screen rather
@@ -263,9 +349,20 @@ deleted there.
 ## Security
 
 You can require your fingerprint, face or screen lock to open Recap, and hide
-meeting content from screenshots and the recent-apps view. Every AI endpoint
-is checked against your Local-only AI setting before anything is sent, and
-model files are only accepted over https.
+meeting content from screenshots and the recent-apps view. With the app lock
+on, the lock is checked whenever a Recap screen comes back to the front, not
+only when one opens. While it holds, the playback controls outside the app
+can pause and stop a meeting but not start it, seek or skip, and files shared
+from another app wait until you unlock. Turning the app lock or screenshot
+hiding off asks for your fingerprint, face or screen lock first. Notification
+buttons that pause or end work need the phone unlocked (see Permissions).
+From Android 10, other apps cannot capture the audio Recap plays, for
+example with a screen recorder that records sound; Android's own features
+such as Live Caption still work. On Android 13 and later, text you copy from
+a summary is marked as sensitive, so the clipboard preview hides it. Every AI
+endpoint is checked against your Local-only AI setting before anything is
+sent, a plain http address is used only once you have confirmed it (see AI
+summaries and questions), and model files are only accepted over https.
 
 ## Children
 
