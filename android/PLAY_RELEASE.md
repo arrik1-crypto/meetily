@@ -3,11 +3,13 @@
 Everything needed to take Recap from this repo to the Play Store, in order.
 App ID: **com.recap.mobile** (permanent). Current release:
 **3.23.0-beta1** (versionCode 118), targetSdk 36 (Android 16):
-security fixes. For users: files shared to Recap from another app are
-added only once the user taps Add on "Add N files to Recap?"; with app
-lock on, the
-playback controls and the buttons on Recap's notifications need the
-phone unlocked; a restore writes only what the meetings it restores
+security fixes, with the fixes of an independent review of them on
+top. For users: files shared to Recap from another app are added only
+once the user taps Add on "Add N files to Recap?"; the buttons on
+Recap's notifications that pause or end work need the phone unlocked,
+and with app lock on the playback controls outside the app cannot start
+playback while the lock holds, and an attachment's viewer closes when
+the user leaves it; a restore writes only what the meetings it restores
 name, and asks before restoring a backup that is not encrypted; a
 plain-http AI address has to be confirmed once in Settings, and is
 used on the local network only on networks confirmed for it; and new
@@ -444,10 +446,17 @@ request, no key and no meeting text; the approved certificate stays in
 the phone's settings. A failed AI request now leaves only a fixed
 sentence naming the host. Recap never fetches a link shared to it, a
 share adds nothing before the user taps Add, crash reports are deleted
-after 30 days and Report a bug asks before attaching one, and the build
-pipeline's changes (signing in its own job, engine sources by commit id
-against recorded digests) change how the app is built, not what it
-sends. Re-checked for 3.22.0-beta1 (the pre-release review fixes): no
+about 30 days after they were saved (at most about 60 if the phone's
+clock was ahead then) and Report a bug asks before attaching one, and
+the build pipeline's changes (signing in its own job, engine sources by
+commit id against recorded digests) change how the app is built, not
+what it sends. The review fixes on top change none of this either: every
+AI request now uses a connection of its own, so Android never sends one
+again on another network; reminder alarms carry a digest of the task,
+not its text; and text copied with the selection toolbar from a summary,
+an Ask your library answer, the digest or the brief is marked sensitive
+on Android 13 and later whether or not it carries a notice. All of it
+stays on the phone or sends less. Re-checked for 3.22.0-beta1 (the pre-release review fixes): no
 change; owner to confirm against the merged build. It adds no
 permission, no foreground service type, no library, no data type and
 no network path. A restore now asks before replacing a meeting already
@@ -570,7 +579,7 @@ collection or a user-initiated transfer:
 | Android speech service engine (opt-in; switching to it asks for confirmation; installs upgraded from earlier versions keep it until they switch) | Meeting audio, captured by the system recognition service itself (Google's on most phones), which Android documents as likely to send it to remote servers. Recap hands it no audio and gets text back. | Not collected by Recap (note below) |
 | User-configured AI endpoint (off by default; Local-only AI on by default) | Transcript, notes, title, attendee names, photo text, the user's name if entered and the template instructions, to the address the user typed, with their API key (from 3.23.0-beta1 only to the address it was entered or approved for, and to a plain-http address only once the user has confirmed it) | User-initiated, not shared; collection: note below |
 | Model downloads (only when the user picks a model; from 3.21.0-beta1 also the optional word re-timing model, from the sherpa-onnx fa-models release on GitHub) | An ordinary HTTPS request to Hugging Face or GitHub (IP address, file requested, user agent); no meeting data | Not collected |
-| Crash reports | Saved on the phone (from 3.23.0-beta1 for 30 days at most); a report leaves it only if the user shares it through the share sheet, and Report a bug asks before attaching one | Not collected (user-initiated) |
+| Crash reports | Saved on the phone (from 3.23.0-beta1 deleted at the first start once the date it was saved is 30 days or more before or after the phone's clock, so about 60 days at most); a report leaves it only if the user shares it through the share sheet, and Report a bug asks before attaching one | Not collected (user-initiated) |
 | Report AI output | An email draft in the user's own email app; the generated text only if the user ticks the box; sent only if the user sends it | Not collected (user-initiated) |
 | Share, export (Markdown, PDF, Word, subtitles and action items for one meeting; several as a zip from multi-select; the whole library as Markdown files into a folder), backup | Wherever the user sends them: a file or folder picked in the system picker, or an app picked in the share sheet | Not collected (user-initiated) |
 | Calendar | Read on the phone; event title and attendee names leave only inside a meeting the user sends to an AI endpoint | Not collected |
@@ -821,11 +830,12 @@ The console will ask about these (all have in-app justifications):
   ('Meeting audio'). The service runs only after the user starts
   playback, and stops when playback ends, is stopped, or stays paused for
   10 minutes. No audio leaves the device." From 3.23.0-beta1, with
-  Recap's app lock on, Play, seeking and the skips from the notification,
-  the lock screen, a headset or media keys do nothing while the lock
-  holds (Pause and Stop always work), and a paused session ends once the
-  lock holds, checked every 30 s, instead of after 10 minutes; the
-  wording above still holds. From Android 10, other apps' screen
+  Recap's app lock on, Play from the notification, the lock screen, a
+  headset or media keys does nothing while the lock holds, and seeking
+  and the skips work only while the audio is already playing (Pause and
+  Stop always work); a paused session ends once the lock holds, checked
+  every 30 s, instead of after 10 minutes. The wording above still
+  holds. From Android 10, other apps' screen
   recording or screen sharing with device audio gets silence for Recap's
   playback. Demo video (about 30 s, a
   screen recording): open a meeting, tap Play and show the transcript
@@ -891,9 +901,14 @@ The console will ask about these (all have in-app justifications):
   Cancel all, Stop on clear voice, passage removal and re-timing, Cancel
   on a model download) need the phone unlocked: Android 12 and later ask
   for the unlock first, and Android 8 to 11 ignore a tap on a locked
-  phone with "Unlock your phone to do that". Mark moment and playback
-  Pause and Stop still work from a locked phone. The foreground service
-  declarations above need no change for this.
+  phone with "Unlock your phone to do that" (also a tap forwarded from a
+  paired watch or car display; on Android 12 and later a bridge that
+  sends the button's action directly may not be asked for the unlock).
+  Mark moment and playback Pause and Stop still work from a locked
+  phone. The foreground service declarations above need no change for
+  this. With app lock on, an attachment now opens in a viewer kept out
+  of Recap's history (`FLAG_ACTIVITY_NO_HISTORY`, not a manifest
+  change), and the voiceprint capture keeps the screen on while it runs.
 - **3.22.0-beta1** adds no permission and no foreground service type.
   The recording screen becomes `launchMode="singleTop"` (the Quick
   Settings tile, the widget and a nudge reach the recording already on
@@ -1117,22 +1132,30 @@ closed track and production checks).
    anything beyond internal testing).
 
 Draft release notes for 3.23.0-beta1 (Play allows 500 characters per
-language; this is about 430):
+language; this is about 490):
 
 ```
 • Security update: files shared from other apps are added only after you tap Add
-• With app lock on, playback controls and notification buttons need an unlocked phone
+• Notification buttons that pause or stop work need an unlocked phone
 • Restores are checked more strictly; unencrypted backups are confirmed first
 • New encrypted backups need a passphrase of at least 10 characters
 • Plain-http AI server: open Settings on its network, tap Save and confirm once. Until then nothing is sent to it
+• Speech service users: with "Prefer on-device" off, audio may go to its servers
 ```
 
-Keep the last line whatever else is cut: without that one Save,
-requests to a plain-http AI address are refused, and automatic
-summaries and titles for it do not run at all. Add "• Your own AI
-server can use https with a certificate you approve" only once the
+Keep the last two lines whatever else is cut. Without the plain-http
+Save, requests to a plain-http AI address are refused, and automatic
+summaries and titles for it do not run at all. The speech-service line
+is for phones updated while they used Android's speech service with
+"Prefer on-device transcription" off, after confirming only the offline
+wording of the engine question: they are not asked again, and only the
+text under that switch and the home caption say that audio may go to
+the service's servers (section 11, Product decisions). Add "• Your own
+AI server can use https with a certificate you approve" only once the
 approved-certificate phone checks 1 to 5 have passed (section 11,
-Device checks); with it the notes are about 490 characters.
+Device checks); to stay under 500 characters then, shorten the first
+line to "• Files from other apps are added only after you tap Add" and drop
+the passphrase line (about 465 characters with the new line).
 If 3.22.0-beta1 never reached a track, fold its notes (below) into
 these and keep the total under 500 characters.
 
@@ -1295,9 +1318,14 @@ strongest conversion line this app has.
   loads: job kind, model key and RAM size only). A "Report a bug" entry
   in Settings does the same on demand. Reports move only when the user
   sends them, so the data-safety form is unaffected. From 3.23.0-beta1
-  a report, with any native crash record saved beside it, is deleted
-  once it is 30 days old (at most three are kept, as before), and an
-  older one is no longer offered at launch. Report a bug asks first
+  a report, with any native crash record saved beside it, is deleted at
+  the first start once the date in its name (the phone's clock when it
+  was written) is 30 days or more before the phone's clock, or 30 days
+  or more after it (at most three are kept, as before), and one past
+  that is no longer offered at launch. A report written while the clock
+  was ahead by less than 30 days can stay up to about 60 days, and stays
+  the newest until then; when a report dated ahead is removed, an older
+  crash the user was already asked about can be offered once more. Report a bug asks first
   when a report is stored ("Attach the last crash report?", with the
   date it was saved: Attach, Don't attach or Cancel); without the
   report the draft holds only the app version, Android version, phone
@@ -1367,7 +1395,11 @@ you can fill, a legal or clinical review, or a check on a real device.
 Work through it before the first targetSdk 36 upload to any track.
 
 - Before every upload, run [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md): a
-  60 to 90 minute pass on one phone that condenses the Device checks below.
+  pass on one phone of about 3 hours for its core path (its extras add
+  several hours more), which condenses the Device checks below and
+  starts with the release checks of 3.23.0-beta1 (S1.3, S1.4 and S1.6,
+  P0-12, P1-14 and P1-15). With 90 minutes only, run the order its
+  header gives.
 - [RELEASE_BLOCKERS.md](RELEASE_BLOCKERS.md) sorts this checklist by what
   blocks the first submission, what can wait, and what is already done.
 
@@ -1380,20 +1412,29 @@ Work through it before the first targetSdk 36 upload to any track.
   to the release named after its versionName, so the fixes pushed alone
   would replace the 3.22.0-beta1 download with an unbumped build.
 - [ ] Run CI on the release commit of the security fixes:
-  `testReleaseUnitTest` (2,026 JVM tests passed locally at the merge of
-  the app fixes, `26ed3dc`, up from 1,606; 24 new test classes, among
-  them ReminderCap, GgufSanity, LocalLlmArchitecture, EndpointApproval,
+  `testReleaseUnitTest` (2,087 JVM tests passed locally on the merged
+  tree, `ccfe6fd`, with the review fixes; 2,026 at the merge of the app
+  fixes, `26ed3dc`, up from 1,606; 26 new test classes, among them
+  ReminderCap, GgufSanity, LocalLlmArchitecture, EndpointApproval,
   EndpointCertificate (with a local TLS test server), NetworkIdentity,
-  ImportIntake, OrphanSweep and NotificationUnlock, plus changes to
-  BackupRestore, SubtitleImport, Trash and 16 others), then
+  ImportIntake, OrphanSweep, NotificationUnlock and, from the review
+  fixes, AppLockWiring and StringApostrophe, plus changes to
+  BackupRestore, SubtitleImport, Trash and many others), then
   `assembleRelease` with `lintVital`, the native export check and the
   baseline profile check, then the sign and publish jobs. The app fixes
   change no native code (only `CMakeLists.txt`'s fetch, below), so the
   JNI export list is unchanged; `baseline-prof.txt` changed two rules
-  (`JobQueue$Job`'s constructor and `Reminders.scheduleAt`). Nothing in
+  (`JobQueue$Job`'s constructor and `Reminders.scheduleAt`), and the
+  review fixes changed neither it nor the manifest. Nothing in
   the app fixes went through Gradle, lint, aapt or R8: they were
   compiled against Android's implementation jar and hand-written
-  AndroidX stubs, so fix anything the real build turns up. In
+  AndroidX stubs, so fix anything the real build turns up. The local
+  test run does not compile resources: from `80a24c3` until `9972c55` an
+  unescaped apostrophe in one new string would have stopped AAPT2, so no
+  release build was possible from those commits. StringApostropheTest
+  now catches that one AAPT2 rule; `assembleRelease` and
+  `bundleRelease` must still compile the resources with no "unescaped
+  apostrophe" error. In
   particular check the manifest (ImportActivity no longer exported, and
   the new `ShareImportActivity` activity-alias carrying its filters),
   `setAuthenticationRequired` on notification actions (API 31),
@@ -1420,11 +1461,13 @@ Work through it before the first targetSdk 36 upload to any track.
   `android-v*` tags (section 1, step 3).
 - [ ] Confirm, once, the architecture recorded for each of the 15
   on-device AI models (`architecture` in `LocalLlmModels`) against the
-  exact file each catalogue entry downloads. They were read from Hugging
-  Face's model information (the file's own metadata summary), not from
-  the files: a direct read of the first megabytes was refused from the
-  build environment. A wrong value makes that model's download fail
-  with "The file that arrived is not the model Recap expects". Expected:
+  exact file each catalogue entry downloads. They were taken from
+  Hugging Face's repository-level GGUF summary, which reports one
+  representative file per repository, not necessarily the catalogue's
+  file, and not from the files themselves: a direct read of the first
+  megabytes was refused from the build environment. A wrong value makes
+  that model's download fail with "The file that arrived is not the
+  model Recap expects". Expected:
   `qwen2` (Qwen 2.5 0.5B and 1.5B), `llama` (Llama 3.2 3B, Llama 3.1 8B,
   and Mistral 7B v0.3, whose file declares `llama`), `gemma3` (Gemma 3
   1B and 4B, MedGemma 4B), `gemma4` (Gemma 4 E2B and E4B, unsloth and
@@ -1432,7 +1475,11 @@ Work through it before the first targetSdk 36 upload to any track.
   from each file with any GGUF reader (for example the `gguf` Python
   package's `gguf-dump`). Whenever a catalogue entry is added, or an
   upstream re-export changes a file, record the value read from the file
-  in `LocalLlmModels` and `LocalLlmArchitectureTest`; never set a
+  in `LocalLlmModels` and `LocalLlmArchitectureTest`: an entry added
+  without one is not checked at all (its file loads, with a warning in
+  the log), and that test fails until the value is recorded in both
+  places; downloads fail only when a recorded value differs from what
+  the file declares. Never set a
   catalogue size below the real file size either, since every model
   download now stops at its catalogue size plus 10% or 16 MB, whichever
   is larger.
@@ -1443,9 +1490,14 @@ Work through it before the first targetSdk 36 upload to any track.
   in a model loader for an architecture Recap's catalogue does not use;
   from 3.23.0-beta1 a downloaded file is refused before loading unless
   it declares its catalogue entry's architecture, which keeps that
-  loader out of reach of downloaded files, but the loaders of the five
-  catalogue architectures and the GGUF parser itself remain reachable by
-  a swapped file. Not bumped in 3.23.0-beta1, by decision, because an
+  loader out of reach of downloaded files. Only that one entry is
+  checked, so a swapped file that names a catalogue architecture can
+  still reach, among other things, the loaders of the five catalogue
+  architectures, every tokeniser loader llama.cpp carries (chosen by the
+  file's own `tokenizer.ggml.model`, which Recap does not check), the
+  chat-template engine that evaluates the file's embedded template,
+  ggml's routines for the tensor types the file names, and the GGUF
+  parser itself. Not bumped in 3.23.0-beta1, by decision, because an
   engine bump needs the device checks (chat templates, KleidiAI,
   transcription accuracy) to be run again on phones.
 - [ ] Move the six workflow actions to their newer major versions
@@ -2006,8 +2058,10 @@ Work through it before the first targetSdk 36 upload to any track.
   the networks confirmed for a plain-http AI address, and a fingerprint
   of each is kept; settings hold the address the API key and the "Send
   automatically" answer belong to, and a server certificate the user
-  approved; crash reports are deleted once 30 days old, and Report a bug
-  asks before attaching one; a plain-http AI address needs a
+  approved; crash reports are deleted once 30 days old (from the review
+  fixes, also once dated 30 days or more ahead of the clock, so about 60
+  days at most), and Report a bug asks before attaching one; a
+  plain-http AI address needs a
   confirmation, a LAN one is used only on confirmed networks, and https
   with an approved certificate is the verified choice for a server at
   an IP address or on the phone; a failed AI request keeps only a fixed
@@ -2015,9 +2069,25 @@ Work through it before the first targetSdk 36 upload to any track.
   backup that is not encrypted is confirmed before it is restored, and
   new encrypted backups need 10 characters; the app lock, the buttons on
   notifications and what a lock screen shows; a downloaded file that is
-  not the expected model is refused. Nothing new leaves the phone. The
-  effective date is still the placeholder in both places (the item
-  above); pick it after this release's text.
+  not the expected model is refused. The review fixes changed both
+  copies again, under the same headings: reminder records and alarms
+  keep a fingerprint of the task, not its text, and a restore notes the
+  restored meetings that have reminders until it ends; a restore fills
+  in a kept meeting's missing files and never replaces one; with "Prefer
+  on-device transcription" on, Recap uses an offline model only where it
+  can find one, and cannot check before Android 12; the voiceprint
+  capture keeps the screen on; notification buttons need the unlock when
+  tapped on the lock screen; erasing a deleted meeting keeps a file
+  another meeting names, and a reminder notification taken down at a
+  delete does not come back; a cut-off import's copy goes at the next
+  idle home screen; with the app lock on, outside playback can seek and
+  skip while playing, and an attachment's viewer closes when left, though
+  its Recents picture may still show the page; and the clipboard mark
+  covers the selection toolbar's Copy in the summary, Ask your library,
+  the digest and the brief, but not other text or keyboard shortcuts.
+  Nothing new leaves the phone. The effective date is still the
+  placeholder in both places (the item above); pick it after this
+  release's text, the review fixes' changes included.
 - [ ] Set up a way to triage the "Recap AI output report" emails that
   arrive at the support address, and decide on a response time.
 
@@ -2634,7 +2704,17 @@ Work through it before the first targetSdk 36 upload to any track.
   lock also blank the Recents preview on its own
   (`setRecentsScreenshotEnabled(false)` on Android 13+, or FLAG_SECURE
   while app lock is on)? The README's security line now says that app
-  lock alone does not blank it.
+  lock alone does not blank it. Neither setting covers an attachment's
+  viewer: with app lock on it opens kept out of Recap's history and is
+  closed when the user leaves it, but Recap's Recents card may still
+  show the page that was on screen, since that picture is of the
+  viewer's window (tapping the card shows the lock, not the document);
+  a viewer that hands the file to a second screen of its own, or always
+  opens in its own task, can escape being closed; and it is not closed
+  when the screen only turns off, so a phone that stays unlocked on
+  waking (a lock delay longer than 30 s, or Smart Lock) shows the
+  document without the app lock asking. None of this was checked on a
+  phone (Device checks, Security fixes, app lock item).
 
 The security fixes of 3.23.0-beta1 were made with the decisions below
 taken on the owner's behalf. Each can be confirmed or overruled; each
@@ -2666,19 +2746,31 @@ says what it costs.
   Cancel on a model download need the phone unlocked; the cost is an
   unlock (Android 12+) or a refusal with "Unlock your phone to do that"
   (Android 8 to 11) where one tap used to do, while Mark moment and
-  playback Pause and Stop still work on a locked phone.
-- [ ] *Decision* (3.23.0-beta1, app lock and playback): with app lock
-  on, Play, seeking and the 15-second skips from the notification, lock
-  screen, headset or media keys do nothing while the lock holds, and
-  Pause and Stop always work; the cost is that resuming means opening
-  Recap and unlocking, and a paused session ends once the lock holds
-  instead of after 10 minutes.
+  playback Pause and Stop still work on a locked phone. On Android 8 to
+  11 a tap forwarded from a paired watch, a car display or another
+  notification bridge is refused too while the phone is locked (the
+  toast shows on the phone; Smart Lock keeping the phone unlocked avoids
+  it), since the app cannot tell who sent it; on Android 12 and later
+  the unlock is asked for by the system's notification shade, so a
+  bridge that sends the action directly may not be asked for it.
+- [ ] *Decision* (3.23.0-beta1, app lock and playback, as ruled in the
+  review): with app lock on, Play from the notification, lock screen,
+  headset or media keys does nothing while the lock holds; seeking, the
+  15-second skips and headset next and previous work while the audio is
+  already playing and do nothing while it is paused; Pause and Stop
+  always work. The cost is that resuming means opening Recap and
+  unlocking, and a paused session ends once the lock holds instead of
+  after 10 minutes.
 - [ ] *Decision* (3.23.0-beta1, sharing to Recap): every share or Open
   with from another app asks "Add N files to Recap?" (by count, not
   names) before anything is read, more than 40 files are refused whole,
   and the screen is reached through a new alias; the cost is one more
-  tap per share, and a one-time re-pick for users who set Recap as
-  "Always" for a file type or pinned it in the share sheet.
+  tap per share, a one-time re-pick for users who set Recap as "Always"
+  for a file type or pinned it in the share sheet, and Add greyed out
+  for about half a second each time the question appears or comes back
+  into view (Cancel works at once). An app allowed to draw over other
+  apps can still remove its window just before the tap, which the
+  half-second wait does not cover.
 - [ ] *Decision* (3.23.0-beta1, calendar prefill): guests of invitations
   the user has not answered still fill the attendee field, now cleaned
   and capped (one line, 60 characters a name, 16 guests, 200-character
@@ -2699,15 +2791,25 @@ says what it costs.
   v1.0.0 (its bump is under Version and build), with an architecture
   check before every on-device model load and a size ceiling on every
   model download instead; the cost is that a swapped model file of the
-  right architecture and a plausible size is still accepted, and the
-  llama.cpp CVE stays in the binary, out of reach of downloaded files.
+  right architecture and a plausible size is still accepted, and can
+  still reach the tokeniser loaders, the chat-template engine and the
+  tensor routines that file chooses (Version and build, llama.cpp
+  bump), and the llama.cpp CVE stays in the binary, out of reach of
+  downloaded files.
 - [ ] *Decision* (3.23.0-beta1, reminders): only the nearest 50
   action-item reminders hold an Android alarm at a time, topped up as
   they fire, at start-up, at boot, on Settings Save and with the daily
   and hourly passes, and restored reminders already due are not posted;
-  the cost is that with more than 50 pending a reminder set from a
-  meeting may be armed about half a minute later, and a restored
-  reminder whose time passed is not shown at all.
+  a reminder set from a meeting nearer than the latest armed one takes
+  that one's alarm at once, and the displaced one is armed again when an
+  earlier reminder fires. The cost: if the user ticks or cancels every
+  armed reminder earlier than one waiting for a place, and Recap's
+  process ends within about 30 seconds, the waiting one is armed only at
+  the next pass (the next start, an alarm, the hourly sweep while
+  meeting nudges are on, or the daily job while clean-up is on or
+  Recently deleted is not empty), and is posted late, or not at all
+  after 24 hours; and a restored reminder whose time passed is not shown
+  at all.
 - [ ] *Decision* (3.23.0-beta1, leftover files): the start-up and daily
   sweep deletes only files that nothing on the phone refers to and that
   are at least a day old, at most 16 per pass and one pass per 20 hours,
@@ -2717,7 +2819,13 @@ says what it costs.
   cost is that a leftover named after a living meeting stays until that
   meeting is erased, partial queued copies from earlier builds stay
   until uninstall, and recordings an earlier version kept by mistake
-  stay until removed with Remove audio.
+  stay until removed with Remove audio. Two more, from the review: a
+  direct import's copy left by a process death before its meeting was
+  first saved goes only at a home-screen visit while no import or
+  summary runs, so a backup exported while queued work runs contains it
+  (a restore never writes it back); and while the sweep reads every
+  meeting, a Delete, Restore or Delete permanently tapped then waits for
+  that read before Undo shows.
 - [ ] *Decision* (3.23.0-beta1, left as they are): these were looked at
   and not changed, each for the reason given.
   - The brief sight of a screen before the app lock covers it: a known
@@ -2748,6 +2856,80 @@ says what it costs.
     Android 11): documented rather than changed, since raising minSdk or
     changing the task setup would affect the notification, tile and
     widget launches.
+- [ ] *Decision* (3.23.0-beta1, the AI reply limit): accept this limit,
+  or schedule its fix. Recap reads at most 1 MB of a reply's body and
+  keeps at most 100,000 characters of an answer, but Android's HTTP
+  client reads the status line, the header lines and the chunk-size
+  lines itself, with no size limit. An endpoint, or whoever answers at a
+  plain-http address, can send a header line that never ends and grow
+  one buffer until the app runs out of memory. Recap turns that into a
+  "too large" failure when it reaches the AI request, but while the
+  buffer grows another part of the app, such as a recording or a
+  transcription, can be the one to run out, and then the app closes. A
+  real bound needs a byte-counting socket (possible for https through
+  `PinnedAddressSocketFactory`, not for plain http through
+  `HttpURLConnection`) or a small bounded HTTP/1.1 client. Nothing may
+  say that a hostile or broken reply can no longer close the app.
+- [ ] *Decision* (3.23.0-beta1, review notes left as they are): the
+  independent review of the security fixes left these as documented
+  limits, each because the fix would change what an ordinary user sees,
+  or would be a larger change than the risk warrants.
+  - The meeting and file counts in the plain-zip restore question come
+    from a first read and are not checked against the read that
+    restores; the whole-archive scan before the first question shows
+    only "Reading backup…" and is dropped if the screen is rotated or
+    left (no progress screen, as ruled).
+  - A restore that only fills in a kept meeting's missing files reports
+    "Restored 0 meeting(s)" and the kept count, with no word about the
+    files it brought back.
+  - The approval question for `https://localhost` or a 127.x address
+    warns about another device on another network, not about another
+    app on the phone holding the port while the user's server is off.
+  - A phone updated while it used Android's speech service with "Prefer
+    on-device transcription" off, after confirming only the offline
+    wording, is not asked again (a one-time notice was not added); only
+    the text under the switch, the home caption and the release notes
+    say that audio may go to the service's servers.
+  - "This phone has no offline speech model" shows on every Android 8 to
+    11 phone, where Recap cannot ask, and on Android 12+ phones without
+    an on-device recognition service, though the speech service may have
+    offline packs there. Suggested wording if the strings are changed:
+    "Recap can't use an offline speech model on this phone, so …"
+    (`setting_prefer_offline_desc_none`,
+    `privacy_system_engine_body_no_offline`; RecognizerChoiceTest pins
+    the current words and must change with them).
+  - With more than 50 future reminders a re-arm pass can hold the
+    reminder record across about a thousand quick system calls, so
+    setting or ticking a reminder then can pause the meeting screen
+    briefly; deleting a meeting during such a pass can arm its alarm
+    again for a moment, which then finds no meeting and posts nothing;
+    two items with the same task text in one meeting keep a "waiting"
+    flag set, so extra passes run until the nearer one fires; and
+    deleting a selection reads each moved meeting's file in full.
+  - Discard deletes the session's files on the main thread, so it can
+    pause briefly after a long session with many photos and files.
+  - When a crash report dated ahead of the clock expires, an older crash
+    the user was already asked about can be offered once more.
+  - When an earlier file used a share's transcript room up exactly, a
+    later caption file is listed under "too much transcript text"
+    unread, even one too large on its own.
+  - A share may name a document in the folder Recap holds access to for
+    a library export, during a run or while Settings holds the picker's
+    grant; the file only becomes a new meeting in the library.
+  - Names and titles from outside Recap lose a few visible format
+    characters (subdivision flags, the Arabic number signs and similar),
+    and keep variation selectors, which can hide a little text within
+    the length cap.
+  - Markdown exports add their backslashes inside code and diagram
+    blocks too (README, Export): leaving code alone safely would need
+    each notes app's exact parsing.
+- [ ] Follow-up (3.23.0-beta1, found in the review, older than these
+  fixes): on Android 12 and 12L, Android itself reads some launches from
+  another app before Recap's own check runs, so a malformed launch of
+  the share entry or the home screen can still close Recap, a running
+  recording included. Android 13 and later block such launches. It
+  needs a finding and a fix of its own (the exported receivers are
+  exposed the same way).
 - [ ] Follow-up (3.23.0-beta1): the library listings still hold every
   transcript in memory (`MeetingStore.listParsed`). One share is now held
   to 20 transcripts, 16 MB and 200,000 lines, but several large
@@ -2768,7 +2950,10 @@ says what it costs.
   a meeting", "A meeting is starting"), the three texts under "Prefer
   on-device transcription", Report a bug's "Attach the last crash
   report?", the new Discard text and the two wrong-model download
-  messages.
+  messages; and from the review fixes, the app lock's description
+  (`setting_app_lock_desc`), the status line for a missing offline
+  speech model (`status_no_offline_model`) and the no-space restore
+  failure (`restore_no_space`).
 
 ### Device checks
 
@@ -4231,20 +4416,26 @@ items go here, at the end, so its RF codes keep their meaning):
   the rest are still coming in: the same toast or "Marked at …", and the
   star goes on the line spoken at that tap, not on the newest line then.
 
-Security fixes (3.23.0-beta1). Nothing in this release has run on a
-phone: everything below comes from the code and its JVM tests. Three
-items are gates: the first two block the release, and the
-approved-certificate checks 1 to 5 decide whether that feature may be
-described as working. DEVICE_TEST_PLAN.md has the full steps. From this
-release every share or Open with from another app asks "Add N files to
-Recap?" first, so in the older checks above that share a file to Recap,
-tap Add.
+Security fixes (3.23.0-beta1), with the review fixes on top. Nothing in
+this release has run on a phone: everything below comes from the code
+and its JVM tests. Three items are gates: the first two block the
+release, and the approved-certificate checks 1 to 5 decide whether that
+feature may be described as working. The Android 9 to 12 share cases
+(the fourth item) and the update path's sweep (part of the leftover-file
+item) are release checks too: DEVICE_TEST_PLAN.md runs them as P1-14
+and S1.6, and without an Android 9 to 12 phone the release needs a
+written decision on the fourth item. DEVICE_TEST_PLAN.md has the full
+steps. From this release every share or Open with from another app asks
+"Add N files to Recap?" first, so in the older checks above that share
+a file to Recap, tap Add.
 
 - [ ] Gate, the share question: in Files, share a .vtt to Recap. "Add 1
   file to Recap?" appears over a screen reading "1 file" and "Nothing is
   added until you tap Add." Cancel: back in Files, and no new meeting.
-  Share again and tap Add: the meeting opens. If no question appears,
-  stop the release: the share alias is not being recognised.
+  Share again and tap Add: the meeting opens. Add is greyed out for
+  about half a second each time the question appears, and Cancel works
+  at once. If no question appears, stop the release: the share alias is
+  not being recognised.
 - [ ] Gate, the import screen is closed to other apps: `adb shell am
   start -n com.recap.mobile/com.meetily.mobile.ImportActivity -a
   android.intent.action.SEND -t text/vtt` fails with a permission
@@ -4261,10 +4452,17 @@ tap Add.
   are refused ("Recap adds at most 40 files at a time"); a web link, or
   one of Recap's own files shared back to it, is refused ("Nothing was
   added. Recap could not open what was shared this way.") and nothing
-  is fetched; rotating with the question up brings it back once.
-- [ ] Sharing on Android 9 to 12: the three malformed-share cases in
-  DEVICE_TEST_PLAN.md, each during a recording. The recording survives
-  each one.
+  is fetched; rotating with the question up brings it back once; Add is
+  greyed out again briefly after Home and a return through Recents, or
+  a rotation, and a tap within half a second of the question appearing
+  adds nothing.
+- [ ] Sharing on Android 9 to 12 (release check): the malformed-share
+  cases in DEVICE_TEST_PLAN.md (P1-14), each during a recording, on
+  Android 9 and, if available, 8.1, including a launch that carries one
+  of Android's autofill extras and launches whose extras cannot be read
+  at all (those also on a current version). The recording survives each
+  one, and the share entry refuses with "Recap could not read what was
+  shared. Nothing was added.".
 - [ ] Gate for its description, the approved certificate, checks 1 to 5,
   with a computer on the home Wi-Fi serving an OpenAI-compatible API over
   https with a certificate of its own that lists its IP address as a
@@ -4311,11 +4509,26 @@ tap Add.
   `http://localhost` asks "Use an address on this phone?". Moving the
   address with the key left as it was asks whether to send the key
   there. An https cloud user with automatic summaries updates with no
-  question and keeps working.
+  question and keeps working. From the review fixes: a second AI request
+  on a slow plain-http LAN server, with the phone moved to another
+  network while it waits, reaches the server once only and nothing
+  reaches the other network; every request carries "Connection: close"
+  and "Accept-Encoding: identity"; while Save looks up a host name or
+  checks a certificate, the address, key and model fields are greyed out
+  with Save; turning on an automatic-send switch next to an address not
+  yet saved asks nothing, Back keeps the saved address and its automatic
+  summaries, and Save then asks, naming the new address; and a reminder
+  setting changed in the same Save takes effect even if the phone is
+  rotated while a post-Save notice shows.
 - [ ] Broken or hostile AI replies, from Catch me up during a recording:
-  a test server answering an oversized reply, deeply nested JSON, or one
-  byte a minute. The app keeps running, the recording continues, and the
-  saved texts and notifications name only the host.
+  a test server answering an oversized reply, deeply nested JSON, a
+  compressed reply, or one byte a minute. The app keeps running, the
+  recording continues, and the saved texts and notifications name only
+  the host; the slow one ends after about 20 minutes ("took longer than
+  20 minutes"), for every endpoint, and queued work then starts. Also
+  record, for the owner's decision on the reply limit (Product
+  decisions), whether the app and the recording survive a reply whose
+  header line never ends.
 - [ ] Update path and signing: install the new APK from the release page
   over the previous branch build, without uninstalling: it installs as
   an update, with meetings, models and settings intact. Play an existing
@@ -4330,7 +4543,15 @@ tap Add.
   -c com.meetily.mobile.reminder.ACTION_ITEM` shows about 50. With 60
   reminders a minute apart, all 60 arrive on time. A restored reminder
   whose time has passed is not posted. Deleting a meeting removes its
-  reminder notification, and Undo does not post it twice.
+  reminder notification, and Undo does not post it twice. From the
+  review fixes: restoring 5,000 meetings with a reminder takes about 5
+  times as long as 1,000, not 25 times, and a restore cut off half-way
+  posts no past reminder afterwards; a task of about 2 MB is reminded on
+  time; with 60 reminders armed, a new one 5 minutes ahead arrives on
+  time even if Recap is swiped away at once; two items with the same
+  task get one notification each, at their own times; Undo brings a
+  meeting back at once; and an update from the older build leaves no
+  stray alarms for meetings in Recently deleted.
 - [ ] Backups and restore: a plain zip shows "This backup is not
   encrypted", with its meeting and file counts, before anything else,
   also with nothing to replace; a new encrypted backup refuses 9
@@ -4338,27 +4559,44 @@ tap Add.
   character passphrase still restores; with under about 300 MB free, a
   large restore stops with "…there is not enough free space on this
   phone…" and the app keeps working; voice profiles from a backup are
-  reported as added.
+  reported as added. From the review fixes: restoring the same file
+  again with "Keep this phone's" after a stop for space brings back the
+  missing recordings, photos and attachments and changes nothing already
+  there; with under 200 MB free a restore gives the same message and
+  restores nothing; hand-made backups with a meeting file that reads
+  differently when parts are skipped, a name over 255 bytes, or a photo
+  or file named like the copy folder are counted as skipped; and erasing
+  a meeting an older build restored that names another meeting's
+  recording leaves that recording playing.
 - [ ] App lock: the lock comes back when a screen returns to the front
   without being restarted (the widget's Record or the tile tapped twice
-  quickly during a recording); with app lock on, Play, seek and the
-  skips on the lock screen or in the shade do nothing while the lock
-  holds, Pause and Stop work, and a paused session ends within about a
-  minute once the lock holds; Finish and Pause on a locked phone ask for
+  quickly during a recording); with app lock on, while the lock holds,
+  Play on the lock screen or in the shade does nothing, the seek bar,
+  the skips and headset next and previous work while the audio plays
+  and do nothing while it is paused, Pause and Stop work, and a paused
+  session ends within about a minute once the lock holds; Finish and Pause on a locked phone ask for
   the unlock (Android 12+) or show "Unlock your phone to do that"
-  (Android 8 to 11), while Mark moment works; switching app lock or Hide
-  content off asks for the unlock, and Cancel puts the switch back; a
-  reminder on a lock screen that hides contents reads "Reminder from a
-  meeting"; the Quick Settings tile on Android 8 to 13 asks for the
-  unlock first; an attachment opens as its own entry in Recents.
+  (Android 8 to 11, also when tapped on a paired watch), while Mark
+  moment works; switching app lock or Hide content off asks for the
+  unlock, and Cancel puts the switch back; a reminder on a lock screen
+  that hides contents reads "Reminder from a meeting", and a failed
+  summary "Summary not updated" with no reason; the Quick Settings tile
+  on Android 8 to 13 asks for the unlock first; with app lock on, an
+  attachment's viewer returns to the meeting on Back, closes when left
+  (no Recents card opens the document after 40 s away), and with app
+  lock off stays in Recap's task as before.
 - [ ] Recording privacy: the text under "Prefer on-device transcription"
   matches the phone (an offline speech model or none); switching it off
   while the speech service is the engine asks "Use Android's speech
   service?"; a voiceprint capture ends, saving nothing, when the phone
-  is rotated or Home is pressed; a screen recorder with device audio
-  records silence for Recap's playback while Live Caption still works; a
-  device-audio capture that ends by itself drops the capture indicator
-  at once.
+  is rotated or Home is pressed, and with a 15-second screen timeout the
+  screen stays on through the capture and it saves; a screen recorder
+  with device audio records silence for Recap's playback while Live
+  Caption still works; a device-audio capture that ends by itself drops
+  the capture indicator at once; with "Prefer on-device transcription"
+  on and no language pack, an Android 12+ phone with an on-device
+  recognizer shows "No offline speech model for this language…" and
+  keeps retrying (note what other phones show).
 - [ ] Leftover files and Discard: a direct import and a large attachment
   copy force-stopped part-way leave nothing in the Storage totals;
   Discard during a recording also removes photos and files attached from
@@ -4366,10 +4604,20 @@ tap Add.
   3.22.0-beta1, the sweep (`adb logcat -s OrphanSweep`, with the date set
   two days ahead) leaves every real recording, photo, attachment and
   clear-voice copy alone; Report a bug asks before attaching a stored
-  crash report, and one older than 30 days is gone; text copied from a
-  summary is hidden in the clipboard preview on Android 13+.
+  crash report, and one older than 30 days is gone, as is one dated 30
+  days or more ahead of the clock (one dated 10 days ahead stays); text
+  copied with the selection toolbar's Copy from a summary with or
+  without a clinical or legal notice, an Ask your library answer, the
+  digest and the brief is hidden in the clipboard preview on Android
+  13+, and pastes as selected (with the notice when there is one);
+  Discard after a long session with many photos pauses at most briefly;
+  Delete permanently and Empty on a few hundred meetings update within a
+  second or two and free the erased meetings' files.
 - [ ] Imports: 22 small .vtt files picked at once give 20 meetings and
-  list the other two; a .vtt over 4 MB is "too large for a transcript";
+  list the other two; a .vtt over 4 MB is "too large for a transcript",
+  also when picked after files that used part of the room, while a 3 MB
+  one over the room left is listed as "too much transcript text" and
+  imports on its own;
   with under about 150 MB free, a 100 MB recording is refused with "Not
   enough free space to import this file…" and leaves nothing behind;
   Cancel while "Preparing…" keeps nothing; MP3, M4A, WAV, OGG, FLAC, MP4
@@ -4379,9 +4627,15 @@ tap Add.
   multi-select zip and the library) opened in Obsidian shows an image, a
   link and an HTML tag from the transcript as text, with nothing loaded,
   and the user's own `[words](address)` link as text with its address
-  visible; SRT turns "--->" into "->"; a right-to-left override in a
-  title does not change the exported file's ending; a calendar guest
-  name longer than 60 characters is cut to 60, on one line.
+  visible; inline code and a fenced block show a backslash before each
+  "<", and a Mermaid diagram using "<|--" or ":::" shows an error while
+  a plain one draws; "[[a]][[b]]" is written "[[a]]\[[b]]"; SRT turns
+  "--->" into "->"; a right-to-left override in a title does not change
+  the exported file's ending; a shared file name with an Arabic letter
+  mark, and a caption speaker name with tag characters, lose them, while
+  a Persian name with a zero-width non-joiner keeps its shape; a
+  calendar guest name longer than 60 characters is cut to 60, on one
+  line, and ordinary calendar titles and guests are unchanged.
 - [ ] On-device AI models: download and summarise with one model of each
   architecture (Qwen 2.5 0.5B, Gemma 3 1B, Gemma 4 E2B, Qwen 3.5 2B, and
   Llama 3.2 3B or Mistral 7B): no "not the model Recap expects" message.

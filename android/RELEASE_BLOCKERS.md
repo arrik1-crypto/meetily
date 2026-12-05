@@ -6,7 +6,8 @@ Google Play submission. It reflects **3.23.0-beta1** (versionCode 118),
 the security fixes made on top of 3.22.0-beta1: ten fix chains in the
 app (reminders, restore, sharing to Recap, leftover files, the app lock,
 recording privacy, the AI endpoint, approved server certificates,
-exports and AI text, model files), merged at `26ed3dc`, and the build
+exports and AI text, model files), merged at `26ed3dc`; the fixes of an
+independent review of them, merged at `ccfe6fd`; and the build
 pipeline's changes, already on the Android branch up to `55ec8f5`. The
 version bump to 3.23.0-beta1 (versionCode 118) is its own commit on top
 of the fixes, pushed together with them (B1). It is a snapshot:
@@ -19,10 +20,13 @@ marked *prose*. Items are named by their PLAY_RELEASE.md section and first
 words, not by line number: line numbers move with every edit.
 
 **How each item was checked.** Against:
-- the app code at `26ed3dc` (3.22.0-beta1 plus the app's security
-  fixes), and its JVM tests, compiled and run locally against Android's
-  implementation jar and hand-written AndroidX stubs (2,026 tests
-  passed);
+- the app code at `ccfe6fd` (3.22.0-beta1 plus the app's security
+  fixes and the review's fixes), and its JVM tests, compiled and run
+  locally against Android's implementation jar and hand-written
+  AndroidX stubs (2,087 tests passed; 2,026 at `26ed3dc`). That run
+  compiles no resources: an unescaped apostrophe that would have
+  stopped the release build from `80a24c3` was found only by the
+  review, and fixed in `9972c55`;
 - the build pipeline at `55ec8f5` and its two CI runs, Build Android APK
   runs 47442402247 and 47444367777, both green. The first was the first
   run with the separate sign job: it printed both engine digests, showed
@@ -57,20 +61,23 @@ built by CI, and nothing in 3.23.0-beta1 has run on a phone.
 
 | Class | Open checklist items | Prose steps (sections 1–10) | Not in the checklist |
 |---|---|---|---|
-| A. Blocks, owner only | 11 | 7 | 1, plus the device pass and its gates (A18) |
+| A. Blocks, owner only | 11 | 7 | 1, plus the device pass and its gates and release checks (A18) |
 | B. Blocks, Claude can do | 4 | 0 | 0 |
-| C. Can wait | 82 (C1: 29, C2: 53) | 0 | 5 known leftovers, plus the Accessibility checks in C1 |
+| C. Can wait | 85 (C1: 30, C2: 55) | 0 | 5 known leftovers, plus the Accessibility checks in C1 |
 | D. Stale or done | 12 | 4 | 0 |
-| **Total** | **109** | **11** | |
+| **Total** | **112** | **11** | |
 
-3.23.0-beta1 adds 25 open items (4 in A, 2 in B, 10 in C1, 9 in C2) and
-ticks 3 that were open (D, first table). D also lists two parts of items
+3.23.0-beta1 adds 28 open items (4 in A, 2 in B, 11 in C1, 11 in C2),
+three of them from the review of its fixes (the AI reply limit in C1;
+the review notes left as they are and the Android 12 launch follow-up
+in C2), and ticks 3 that were open (D, first table). D also lists two parts of items
 that stay open (the nlohmann/json half of a licence item, the
 backup-name half of a product decision).
 
 Not triaged here:
 - The 333 open **Device checks** under section 11, 17 of them new for
-  3.23.0-beta1 (its "Security fixes" group, three of them gates: see
+  3.23.0-beta1 (its "Security fixes" group, which the review fixes
+  extended in place: three gates and three more release checks, see
   A18). Run [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md) instead (A18): it
   condenses them into one pass, and says which ones a step covers in
   full.
@@ -166,8 +173,8 @@ Not triaged here:
      date.
    - Why: otherwise the published policy and Settings → Privacy policy
      both show a placeholder. 3.23.0-beta1 changed the policy text in
-     many places (the same in both copies), so pick the date after this
-     release's text.
+     many places (the same in both copies), and the review fixes changed
+     it again, so pick the date after this release's final text.
 10. **Host the privacy policy and Terms of Use** (§11 Placeholders, "Host
     the privacy policy"; after A8 and A9)
     - Do: follow §3: GitHub Pages from the Android branch,
@@ -293,12 +300,14 @@ Not triaged here:
       Claude any difference.
     - Why: from 3.23.0-beta1 a model file whose declared architecture
       differs from its entry's is deleted after download and refused
-      before loading. The values were read from Hugging Face's summary of
-      each file, not from the files (a direct read was refused from the
-      build environment), so a wrong one would make that model
-      impossible to download.
-18. **Device pass and the release gates** (§11 Device checks, through
-    DEVICE_TEST_PLAN.md)
+      before loading. The values were taken from Hugging Face's
+      repository-level GGUF summary, which reports one representative
+      file per repository, not necessarily the catalogue's file, and not
+      from the files themselves (a direct read was refused from the build
+      environment), so a wrong one would make that model impossible to
+      download.
+18. **Device pass, the release gates and the release checks** (§11
+    Device checks, through DEVICE_TEST_PLAN.md)
     - Do: run DEVICE_TEST_PLAN.md on the 3.23.0-beta1 build on one arm64
       Android 15 or 16 phone, and decide on every failure. Three checks
       of §11's "Security fixes (3.23.0-beta1)" group are gates:
@@ -319,11 +328,29 @@ Not triaged here:
         until they pass, nothing may say that approving a server's
         certificate works. If any fails, tell Claude: the feature's three
         commits can be reverted cleanly.
-    - Also on the phone that has the previous branch build: install the
-      new APK over it without uninstalling (it must update in place, with
-      meetings, models and settings), then play a meeting, record, let
-      on-device transcription finish and make an on-device summary.
-      Then, on the build with A8 and A9 filled in, the plan's short
+    - The release checks, which DEVICE_TEST_PLAN.md runs first with the
+      gates (its header lists them):
+      - **Installing over the previous build** (S1.3 and S1.4, counted as
+        P0; §11's update-path item): on the phone that has the previous
+        branch build, install the new APK over it without uninstalling
+        (it must update in place, with meetings, models and settings),
+        then play a meeting, record, let on-device transcription finish
+        and make an on-device summary; reminders set on the old build
+        arrive.
+      - **The leftover-file sweep on that updated phone** (S1.6, counted
+        as P1; part of §11's leftover-file item): every real recording,
+        photo, attachment and clear-voice copy is still there afterwards.
+        A real file gone is lost meeting data and blocks the release.
+      - **Malformed shares on Android 9 to 12** (P1-14, §11's fourth
+        item), on a second phone running Android 9 (8.1 too if
+        available), each during a recording: the recording must survive
+        every case, including the launches that carry one of Android's
+        autofill extras or extras that cannot be read at all. A failure
+        blocks the release. Without such a phone, write the decision to
+        ship without it beside that item in PLAY_RELEASE.md §11 (dated,
+        with who decided) before the upload; DEVICE_TEST_PLAN.md's
+        sign-off asks for it.
+    - Then, on the build with A8 and A9 filled in, the plan's short
       final-build re-smoke.
     - Why: nothing in 3.23.0-beta1 has run on a device; every expectation
       comes from the code and its JVM tests.
@@ -382,10 +409,15 @@ Not triaged here:
      checks, the sign job ("Keystore present", "self-test passed", the
      APKs' "v2 signature, one signer, upload certificate, aligned"
      lines) and the publish gate. The §11 item lists the calls the
-     local check could not verify.
+     local check could not verify. AAPT2 must compile the resources with
+     no "unescaped apostrophe" error, in `assembleRelease` here and in
+     B2's `bundleRelease`.
    - Why: Play rejects a versionCode it has seen, and none of the app's
-     security fixes has been through Gradle, lint, aapt or R8. The
-     pipeline itself has run green twice, on 3.22.0-beta1's app code.
+     security fixes has been through Gradle, lint, aapt or R8. The local
+     tests do not compile resources: from `80a24c3` until `9972c55` one
+     unescaped apostrophe stopped every release build, and
+     StringApostropheTest now catches only that rule. The pipeline itself
+     has run green twice, on 3.22.0-beta1's app code.
 2. **Dry-run the release workflow and inspect the first AAB** (§11 Version
    and build, "Dry-run the release workflow", and the 16 KB item)
    - Do: push a dry-run tag, `android-v3.23.0-beta1-dryrun`, on the
@@ -425,7 +457,7 @@ Not triaged here:
 
 ## C. Can wait
 
-### C1. Before the production (paid) rollout (29, plus the Accessibility checks)
+### C1. Before the production (paid) rollout (30, plus the Accessibility checks)
 
 | Item | Section | Why it can wait until production |
 |---|---|---|
@@ -443,13 +475,14 @@ Not triaged here:
 | *Decision*: keep ML Kit or replace it | Product decisions | The build and the §4 answers assume it stays; decide before production if the public listing should say "No data collected". |
 | *Decision*: "Meetily app" in the Markdown export | Product decisions | An old product name visible to users. The backup file names, the other place it showed, are fixed (D). Claude can change it together with ExportTextTest. |
 | *Decision*: "Keep meeting audio" off now removes an audio-only recording's audio after its first complete transcript | Product decisions | Deletes user data automatically; the privacy policy now says so. Confirm before paying users rely on it. |
-| *Decision*: app lock and the Recents preview | Product decisions | With Hide content off, the Recents card shows meeting text until the lock covers it, and with it off or on, the screen being reopened can show for a moment first (3.23.0-beta1 left that by decision). Privacy-relevant, not a Play requirement. |
+| *Decision*: app lock and the Recents preview | Product decisions | With Hide content off, the Recents card shows meeting text until the lock covers it, and with it off or on, the screen being reopened can show for a moment first (3.23.0-beta1 left that by decision). An attachment's viewer, closed when left with app lock on, may still show its page on Recap's Recents card (not checked on a phone). Privacy-relevant, not a Play requirement. |
 | *Decision*: on-device AI beside transcription | Product decisions | Needs the 6 GB device check first; an ANR or low-memory kill there would need a gate before production. |
 | *Decision*: restore asks first, "Keep this phone's" by default | Product decisions | The safe default ships; confirm the wording. |
 | *Decision*: plain-http AI addresses stay allowed, behind a confirmation of the address and, on the LAN, a network check (3.23.0-beta1) | Product decisions | Already safer than 3.22.0-beta1, which used a plain-http private address without asking; confirm before production that plain http should stay at all, since it is neither encrypted nor authenticated. |
 | *Decision*: approved certificates for an https server at an IP address or `localhost` (3.23.0-beta1) | Product decisions | The feature ships in the beta untested; its gate is A18's checks 1 to 5, and its three commits can be reverted if they fail. |
 | *Decision*: notification buttons that end or pause work need the phone unlocked (3.23.0-beta1) | Product decisions | The safer behaviour ships; confirm the extra unlock is acceptable for recording Pause and Finish. |
-| *Decision*: with app lock on, Play, seek and skip from outside the app do nothing while the lock holds (3.23.0-beta1) | Product decisions | The safer behaviour ships; Pause and Stop always work. |
+| *Decision*: with app lock on, Play from outside the app does nothing while the lock holds, and seek and skip work only while the audio plays (3.23.0-beta1, as ruled in the review) | Product decisions | The safer behaviour ships; Pause and Stop always work. |
+| *Decision*: accept the AI reply limit, or schedule a bounded HTTP client (3.23.0-beta1, from the review) | Product decisions | A header line that never ends can still run the app out of memory, and another part of it (a recording) can be the one to fail. Only an endpoint the user set up, or whoever answers at a plain-http address, can send one; decide before paying users rely on the build, and never describe replies as unable to close the app. |
 | *Decision*: every share or Open with from another app asks "Add N files to Recap?" (3.23.0-beta1) | Product decisions | The safer behaviour ships; one tap more per share. |
 | *Decision*: calendar prefill keeps invitations the user has not answered, cleaned and capped (3.23.0-beta1) | Product decisions | Matches how people use invitations; the cost is that a short line from an invitation's author can reach an AI prompt as a name. |
 | *Decision*: 10-character minimum for new encrypted backups, key derivation unchanged (3.23.0-beta1) | Product decisions | Old backups still restore; a stronger key derivation would need a new file format. |
@@ -460,7 +493,7 @@ Not triaged here:
 | Review the Batch 5 strings on a phone | Product decisions | Wording only. |
 | Accessibility Scanner and TalkBack pass (Device checks, Accessibility) | Device checks | Blocks promotion past internal testing (§7), so before the closed test and production; also before claiming screen-reader support. |
 
-### C2. After the first upload, or later (53)
+### C2. After the first upload, or later (55)
 
 | Item | Section | Why it can wait |
 |---|---|---|
@@ -517,6 +550,8 @@ Not triaged here:
 | *Decision*: hardening left as it is in 3.23.0-beta1 (listed below) | Product decisions | Each part needs a phone, a native change or a larger redesign. |
 | Follow-up: load transcripts lazily in the library listings | Product decisions | One share is now bounded; only many large transcript imports, or a large restore, can make the library slow. |
 | Follow-up: a camera photo that arrives after its recording session ended | Product decisions | Rare; the photo is kept, not lost, until its meeting is erased. |
+| *Decision*: review notes left as they are (3.23.0-beta1) | Product decisions | Each is documented in the README and §11; changing any would change what an ordinary user sees, or be a larger change than the risk warrants. |
+| Follow-up: on Android 12 and 12L, Android reads some launches from another app before Recap's check runs (older than these fixes) | Product decisions | Found in the review; Android 13 and later block such launches. Needs a finding and a fix of its own. |
 
 **Known leftovers from the pre-release review** (not in the checklist,
 none blocking; C2):
@@ -572,6 +607,9 @@ it is"; one line each on why):
   tile and widget launches.
 - Model download pins (`sha256`, `revision`): the owner's earlier
   decision stands (C2, model files).
+- The limits the review of these fixes left as notes: the C2 item
+  "review notes left as they are" and the C1 item on the AI reply
+  limit, each listed in PLAY_RELEASE.md §11 Product decisions.
 
 ## D. Stale or already done
 
@@ -614,6 +652,24 @@ workflow), `55ec8f5` (the engine digests recorded). App, merged at
 | 9706746 | Orphan sweep |
 | 80a24c3, b9ebe5d, e8c422e | AI endpoint: bounded replies and fixed failure text; key and automatic sending follow the address; plain http confirmed, a LAN address tied to its networks |
 | f51e799, ba6f027, 963dba7 | Approved certificates for your own https server (revertible as a group) |
+
+The fixes from the independent review of those, merged at `ccfe6fd`
+(each unit was checked again after its fix; what they left as limits is
+in the README and in §11's Product decisions):
+
+| Commit | Area |
+|---|---|
+| 9972c55 | The apostrophe that stopped the release build escaped; StringApostropheTest |
+| 6774fb2 | AI endpoint: a connection per request, no compressed replies, 20 minutes in all for every endpoint |
+| e0bea14 | Settings: automatic-send questions only for the saved address; fields held while Save checks; reminders re-armed at every Save |
+| 1b2eeab | One cleaning rule for names and titles from outside |
+| 3df1c2d | Share entry: autofill extras dropped, Add held half a second, exact caption size limits |
+| c1ec955 | Markdown export and model check: comments state what they do not cover |
+| 84ed853 | Reminders: a task digest in alarms, restore marks appended, a nearer reminder takes the latest one's alarm |
+| 4101997, fdb0339 | Restore: names read alike either way and bounded, kept meetings' missing files filled; erasing keeps files another meeting names |
+| 2fd786d, a0b8b5f | App lock: the attachment viewer kept out of history, seek and skip while playing, plain lock-screen summary notices; the voiceprint keeps the screen on; the status names a missing offline model |
+| 3d22f90, 5a1f7e6, 97953dc | Every selection Copy of a summary marked sensitive; a photo or file named like the copy folder refused; a crash report dated ahead of the clock expires |
+| 860bdfd | The reminder restore log read line by line; a recording named like an audio folder refused |
 
 ### Resolved by the pre-release review fixes (3.22.0-beta1)
 
@@ -680,7 +736,7 @@ the version bump comes after it.
 | Run CI on the branch you merge | Done for 818d523 and for 3.22.0-beta1 (`cb0f186`). For 3.23.0-beta1 it is B1. |
 | Record the export after-figures | Superseded, not recorded: Batch 5 merged those libraries, and `ACCELERATION_FINDINGS.md` records the merged library's file sizes only, not the `.dynsym`, `.dynstr` or relocation figures. Run 45216817663 has them if wanted (arm64: 18 exports; `.dynsym` 4,824; `.dynstr` 2,807 or 2,811; `.gnu.hash` 136). |
 | Network state permission | Nothing to do: the network-state line is in both copies of the policy (`docs/privacy-policy.md` and `privacy_policy_body`), and from 3.23.0-beta1 both also say it is read to recognise the networks confirmed for a plain-http AI address, with a fingerprint of each kept on the phone. Still no declaration and no Data safety change. |
-| Republish the privacy policy with a new date | Does not apply yet: the policy has never been published (the GitHub API reports `has_pages=false`, and the placeholders are still there). Both copies carried every change from 3.16 to 3.22.0-beta1, checked word by word (PrivacyPolicyDriftTest compares only the section headings and the two placeholders); 3.23.0-beta1's docs commit changed both together, under the same headings. |
+| Republish the privacy policy with a new date | Does not apply yet: the policy has never been published (the GitHub API reports `has_pages=false`, and the placeholders are still there). Both copies carried every change from 3.16 to 3.22.0-beta1, checked word by word (PrivacyPolicyDriftTest compares only the section headings and the two placeholders); 3.23.0-beta1's docs commit changed both together, under the same headings, and so did the refresh for the review fixes. |
 | Fill the model pins (B55) | Stale by the owner's decision: model downloads stay unpinned, confirmed again for 3.23.0-beta1 (C2, model files), which adds an architecture check and a size ceiling instead. Not a Play requirement; the item can be closed in PLAY_RELEASE.md. |
 
 **Moved out of D since the triage draft:** "Check 16 KB alignment of every
