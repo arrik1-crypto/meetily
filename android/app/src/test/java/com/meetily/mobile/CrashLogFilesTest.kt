@@ -93,6 +93,22 @@ class CrashLogFilesTest {
     }
 
     @Test
+    fun aReportDatedThirtyDaysOrMoreAheadExpiresWithItsTombstone() {
+        // Written while the clock was ahead, then the clock was put right:
+        // it would otherwise stay, and stay the newest, for as long again.
+        val day = 24L * 60 * 60 * 1000
+        val now = 1_800_000_000_000L
+        val ahead = now + 30 * day
+        val soon = now + 30 * day - 1
+        touch("crash-$ahead-exit.txt")
+        touch("crash-$ahead-exit.tombstone1.pb")
+        touch("crash-$soon.txt")
+        touch("stray.bin").setLastModified(now + 31 * day)
+        assertEquals(3, CrashLog.expire(dir, now))
+        assertEquals(setOf("crash-$soon.txt"), dir.list()!!.toSet())
+    }
+
+    @Test
     fun expireGoesByFileTimeForAnyOtherName() {
         val day = 24L * 60 * 60 * 1000
         val now = 1_800_000_000_000L
