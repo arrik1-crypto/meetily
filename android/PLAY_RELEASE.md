@@ -1670,10 +1670,9 @@ Work through it before the first targetSdk 36 upload to any track.
   download now stops at its catalogue size plus 10% or 16 MB, whichever
   is larger.
 - [x] Bump llama.cpp to v1.1.0 or later with a whisper.cpp on the same
-  ggml, for CVE-2026-133710 (an integer overflow in the GGUF loader of
-  the hrm_text architecture, which no catalogue model uses; it affected
-  llama.cpp b11003 up to b12556, where it was fixed, and was first
-  released in v1.1.0). Done in code in 3.24.0-beta1: llama.cpp v1.1.1
+  ggml, for CVE-2026-133710 (a flaw in how llama.cpp loads one model
+  type that no catalogue model uses; first fixed in a release in
+  v1.1.0). Done in code in 3.24.0-beta1: llama.cpp v1.1.1
   and whisper.cpp master commit `140136ef`, on the same ggml 1.2.0,
   which every configure checks (section 2; why this pair and the
   fallbacks: Notes and gotchas, Native engines). The 3.23.0-beta1

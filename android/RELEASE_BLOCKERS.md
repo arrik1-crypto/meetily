@@ -37,7 +37,12 @@ words, not by line number: line numbers move with every edit.
   sources.
 
 No CI run has built 3.24.0-beta1 yet, no AAB has ever been built by CI,
-and nothing in 3.24.0-beta1 has run on a phone.
+and nothing in 3.24.0-beta1 has run on a phone. GitHub Actions was found
+turned off for the repository on 2026-12-11: the push of the merges and
+the bump (`cf4c981`) started no build, and a manual start was refused
+with "Actions has been disabled for this repository". B1 cannot run
+until the owner turns Actions back on (repository Settings, Actions,
+General).
 
 **What the classes mean**
 
