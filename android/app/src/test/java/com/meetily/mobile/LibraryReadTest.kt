@@ -7,6 +7,7 @@ import com.meetily.mobile.data.LibraryCards
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingFiles
 import com.meetily.mobile.data.MeetingStore
+import com.meetily.mobile.data.MeetingTrash
 import com.meetily.mobile.data.TranscriptSegment
 import com.meetily.mobile.data.WordStamp
 import com.meetily.mobile.search.HomeSearch
@@ -736,5 +737,38 @@ class LibraryReadTest {
         assertEquals(full.summary.isNotBlank(), card.hasSummary())
         assertNotNull(card.listed)
         assertNull(full.listed)
+    }
+
+    @Test
+    fun aReadWithoutTheTrashLockIsReadOnceMoreThenUnderTheLock() {
+        val lock = Any()
+        var changes = 0L
+        var reads = 0
+        val held = ArrayList<Boolean>()
+        // Reads "r1", "r2", ..., noting whether the lock is held; moves
+        // something while the first [overlapped] reads run.
+        fun read(overlapped: Int): () -> String = {
+            reads++
+            held.add(Thread.holdsLock(lock))
+            if (reads <= overlapped) changes++
+            "r$reads"
+        }
+        // Nothing moved meanwhile: the first read is used.
+        assertEquals("r1", MeetingTrash.readUnchanged(lock, { changes }, read(0)))
+        assertEquals(listOf(false), held)
+        // A move overlapped the first read only: read once more, without the lock.
+        reads = 0
+        held.clear()
+        assertEquals("r2", MeetingTrash.readUnchanged(lock, { changes }, read(1)))
+        assertEquals(listOf(false, false), held)
+        // Overlapped twice: the third read holds the lock, as all of them used to.
+        reads = 0
+        held.clear()
+        assertEquals("r3", MeetingTrash.readUnchanged(lock, { changes }, read(2)))
+        assertEquals(listOf(false, false, true), held)
+        // A meeting that cannot be read: null, and not read again.
+        reads = 0
+        assertNull(MeetingTrash.readUnchanged<String>(lock, { changes }) { reads++; null })
+        assertEquals(1, reads)
     }
 }

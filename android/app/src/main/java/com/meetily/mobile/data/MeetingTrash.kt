@@ -99,6 +99,7 @@ class MeetingTrash(private val context: Context) {
             // An older copy left here is only a file; the files it names are
             // the ones the meeting just moved here names.
             for (copy in older) folder.fileOf(copy).delete()
+            changes++
             Trash.Entry(id, stamp)
         }
         val hadReminders = forgetReminders(entry)
@@ -169,7 +170,9 @@ class MeetingTrash(private val context: Context) {
             if (!file.isFile) return Restore.GONE
             val store = MeetingStore(context)
             if (store.exists(entry.id)) return Restore.IN_LIBRARY
-            return if (store.moveIn(file, entry.id)) Restore.RESTORED else Restore.FAILED
+            if (!store.moveIn(file, entry.id)) return Restore.FAILED
+            changes++
+            return Restore.RESTORED
         }
     }
 
@@ -186,9 +189,20 @@ class MeetingTrash(private val context: Context) {
     /** Erases [entries] for good; how many went. */
     @WorkerThread
     fun deleteForever(entries: Collection<Trash.Entry>): Int {
+        if (entries.isEmpty()) return 0
+        // Who names what is read before the lock is taken: reading the whole
+        // library under it held every other move, restore and erase back
+        // for as long as it took ([withoutLock]). It is not checked again
+        // under the lock below, and need not be: a move or a restore made
+        // since only shifts a meeting between the library and here, and it
+        // is read in both; an erase made since only makes it keep files
+        // nobody names any more, which OrphanSweep frees later.
+        val prepared = withoutLock { OrphanFiles.Namers(File(context.filesDir, "meetings"), folder.dir) }
         val erased = synchronized(LOCK) {
-            val namers = namers()
-            entries.count { erase(it, namers) }
+            val namers = if (prepared != null) lazyOf(prepared) else namers()
+            val erased = entries.count { erase(it, namers) }
+            if (erased > 0) changes++
+            erased
         }
         if (erased > 0) forgetCards()
         return erased
@@ -237,8 +251,10 @@ class MeetingTrash(private val context: Context) {
     private fun purgeDueLocked(nowMs: Long): Int = synchronized(LOCK) {
         // Older copies of a meeting deleted twice (never expected): only the
         // file goes, since the files it names are the newer copy's too.
-        for (copy in folder.stale()) folder.fileOf(copy).delete()
+        val stale = folder.stale()
+        for (copy in stale) folder.fileOf(copy).delete()
         var erased = 0
+        var redated = false
         val namers = namers()
         for (entry in folder.entries()) {
             // The library is listed only when an entry needs a date.
@@ -249,11 +265,13 @@ class MeetingTrash(private val context: Context) {
             }
             if (date != null) {
                 folder.redate(entry, date)
+                redated = true
                 continue
             }
             val savedAt = folder.fileOf(entry).lastModified()
             if (Trash.isDue(entry.deletedAtMs, savedAt, nowMs) && erase(entry, namers)) erased++
         }
+        if (stale.isNotEmpty() || redated || erased > 0) changes++
         erased
     }
 
@@ -350,12 +368,19 @@ class MeetingTrash(private val context: Context) {
     /**
      * The ids of every meeting in the library and here, and every file they
      * name (OrphanFiles.references); null when any of them cannot be read.
-     * Under [LOCK], so a meeting moving between the two while this reads is
-     * seen in one of them.
+     * Read without [LOCK], which every move, restore and erase waits for: a
+     * whole-library read held them all back for as long as it took. A read
+     * that a move, restore or erase overlapped is not used; it is read once
+     * more, and then under [LOCK] as it always was ([readUnchanged]), so a
+     * meeting moving between the two while this reads is seen in one of
+     * them.
      */
     @WorkerThread
     fun references(): OrphanFiles.References? =
-        synchronized(LOCK) { OrphanFiles.references(File(context.filesDir, "meetings"), folder.dir) }
+        withoutLock { OrphanFiles.references(File(context.filesDir, "meetings"), folder.dir) }
+
+    /** [read] made as [readUnchanged] makes it, against this class's [LOCK] and [changes]. */
+    private fun <T : Any> withoutLock(read: () -> T?): T? = readUnchanged(LOCK, { changes }, read)
 
     /** What a backup restore must leave alone here; see Trash.RestoreGuard. */
     @WorkerThread
@@ -383,5 +408,31 @@ class MeetingTrash(private val context: Context) {
          * Taken before the store's write lock, never inside it.
          */
         private val LOCK = Any()
+
+        /**
+         * Moves, restores and erases made here, process-wide; written under
+         * [LOCK]. A read of the library and of Recently deleted made
+         * without the lock is used only when this did not change while it
+         * ran ([readUnchanged]).
+         */
+        private var changes = 0L
+
+        /**
+         * [read], run without [lock] and used only when [changes] (read
+         * under [lock]) did not move while it ran. When it moved, [read]
+         * runs once more the same way; when it moved again, [read] runs
+         * under [lock], as it did before it could run without it, so the
+         * worst case is the old wait. Null when [read] gives null (a
+         * meeting that cannot be read), which is not read again. Pure;
+         * unit-tested.
+         */
+        internal fun <T : Any> readUnchanged(lock: Any, changes: () -> Long, read: () -> T?): T? {
+            repeat(2) {
+                val before = synchronized(lock) { changes() }
+                val value = read() ?: return null
+                if (synchronized(lock) { changes() == before }) return value
+            }
+            return synchronized(lock) { read() }
+        }
     }
 }
