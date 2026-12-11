@@ -693,6 +693,15 @@ Java_com_meetily_mobile_llm_LlamaBridge_generateBytes(
             return NULL;
         }
         int32_t chunk = n_prompt - i < n_batch ? n_prompt - i : n_batch;
+        /*
+         * llama_batch_get_one and llama_decode are deprecated since
+         * llama.cpp v1.1.0 (for llama_batch_ext and llama_process), so these
+         * calls, and the same pair in the sampling loop below, warn at
+         * compile time. At v1.1.1 llama_decode converts the batch and runs
+         * the same decode as llama_process, with the same return codes (2 on
+         * abort); moving to the new API is separate work with its own device
+         * check.
+         */
         struct llama_batch batch = llama_batch_get_one(tokens + i, chunk);
         int32_t rc = llama_decode(llm->ctx, batch);
         if (rc == 2 || (rc != 0 && g_abort)) {
@@ -773,6 +782,7 @@ Java_com_meetily_mobile_llm_LlamaBridge_generateBytes(
             out_len += (size_t) plen;
             out[out_len] = '\0';
         }
+        /* Deprecated calls, kept on purpose: see the prompt loop above. */
         struct llama_batch batch = llama_batch_get_one(&tok, 1);
         int32_t rc = llama_decode(llm->ctx, batch);
         if (rc == 2 || (rc != 0 && g_abort)) {

@@ -13,8 +13,8 @@ set(CMAKE_CXX_STANDARD 17)
 #
 # Both projects bundle ggml, and both guard with `if (NOT TARGET ggml)`.
 # llama.cpp is added FIRST so its ggml becomes the shared one and whisper.cpp
-# reuses it instead of adding its own. The two tags embed the same released
-# ggml, 1.0.0 (see the FetchContent_Declare comment below).
+# reuses it instead of adding its own. The two pinned commits carry the same
+# ggml, 1.2.0 (see the FetchContent_Declare comment below).
 include(FetchContent)
 # Check the server's certificate on every download made from here: the two
 # engine archives below and ggml's own KleidiAI fetch. CMake before 3.31 (this
@@ -41,17 +41,17 @@ set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 # The unified `llama` binary, the server Web UI, llama-connect (downloads a
 # prebuilt binary) and the standalone mtmd library. All already default OFF
-# under FetchContent at v1.0.0; pinned here so a future default cannot add a
+# under FetchContent at v1.1.1; pinned here so a future default cannot add a
 # target or a download to this build.
 set(LLAMA_BUILD_APP OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_UI OFF CACHE BOOL "" FORCE)
 set(LLAMA_CONNECT OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_MTMD OFF CACHE BOOL "" FORCE)
 # No TLS stack. llama-common links vendor/cpp-httplib, which adds HTTPS when
-# LLAMA_OPENSSL (default ON at v1.0.0: find_package(OpenSSL)) finds one, or
+# LLAMA_OPENSSL (default ON at v1.1.1: find_package(OpenSSL)) finds one, or
 # fetches and builds BoringSSL / LibreSSL when asked to. Recap never
 # downloads anything through llama.cpp, and nothing here may reach the
-# network. LLAMA_CURL is gone at v1.0.0 (only a deprecation shim is left),
+# network. LLAMA_CURL is gone at v1.1.1 (only a deprecation shim is left),
 # so it is no longer set. LLGuidance (a cargo build) and subprocess spawning
 # (OFF by default on Android) stay off.
 set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
@@ -72,7 +72,7 @@ set(LLAMA_SUBPROCESS OFF CACHE BOOL "" FORCE)
 #
 # Costs roughly a megabyte and pulls in vendor/cpp-httplib (added under the
 # same option, built without TLS: see LLAMA_OPENSSL above; nothing here calls
-# its download code, and --gc-sections drops what is unreachable). At v1.0.0
+# its download code, and --gc-sections drops what is unreachable). At v1.1.1
 # llama.cpp also adds vendor/ unconditionally: header-only interface targets
 # (nlohmann, sheredom, stb, miniaudio) plus a static vendor-hash library
 # that nothing here links. Worth it: the alternative is transcribing each new
@@ -82,33 +82,46 @@ set(LLAMA_BUILD_COMMON ON CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
-# whisper.cpp b5907 also defines a `parakeet` library (its own NeMo port) on
+# whisper.cpp 140136ef also defines a `parakeet` library (its own NeMo port) on
 # every configure, with no option to drop it. Nothing here links it, and
 # both Gradle modules name only the JNI target in externalNativeBuild
 # `targets`, so it is never built.
 
 # llama.cpp is fetched FIRST and provides the shared ggml target;
 # whisper.cpp reuses it via its `if (NOT TARGET ggml)` guard (still there at
-# b5907; its WHISPER_USE_SYSTEM_GGML and llama.cpp's LLAMA_USE_SYSTEM_GGML
-# only find_package an installed ggml, which a FetchContent build has none
-# of). Both engines are then linked into ONE library over that ggml (see the
-# end of this file). The two must embed the same ggml: llama.cpp v1.0.0 and
-# whisper.cpp b5907 both carry ggml 1.0.0, and all 22 public ggml headers,
-# ggml/CMakeLists.txt, ggml-cpu/CMakeLists.txt and ggml.c are byte for byte
-# identical (the only ggml difference is one MATH_LIBRARY test in
-# ggml/src/CMakeLists.txt, unused here because whisper.cpp's copy is never
-# added). Re-check that with any bump of either tag. whisper.cpp had no
-# release tag on ggml 1.0.0 when this pair was chosen, hence the build tag;
-# v1.9.6 has since been tagged on ggml 1.0.0. The pinned versions stay as
-# they are here: a bump is separate work that needs testing on a phone.
-# llama.cpp v1.0.0 carries the gemma4 and qwen35 architectures. If this pair
-# ever fails, the fallback is llama.cpp v0.6.0 + whisper.cpp v1.9.5 (both
-# ggml 0.26.0).
+# the pinned commit; its WHISPER_USE_SYSTEM_GGML and llama.cpp's
+# LLAMA_USE_SYSTEM_GGML only find_package an installed ggml, which a
+# FetchContent build has none of). Both engines are then linked into ONE
+# library over that ggml (see the end of this file). So whisper.cpp runs on
+# llama.cpp's ggml, and its own project only ever built and tested it on the
+# ggml in its own tree: the two must be the same.
+#
+# llama.cpp v1.1.1 and whisper.cpp 140136ef (master, the "sync : sync ggml"
+# commit of 2026-12-07) both carry ggml 1.2.0, synced from the same ggml
+# commit (4b326040 in both projects' scripts/sync-ggml.last), and every ggml
+# file this build compiles is byte for byte the same in the two (the public
+# headers, ggml/CMakeLists.txt, ggml/cmake/, ggml/src/CMakeLists.txt, the
+# files directly in ggml/src/ and all of ggml/src/ggml-cpu/). The previous
+# pair (llama.cpp v1.0.0, whisper.cpp b5907) differed in one line of
+# ggml/src/CMakeLists.txt.
+#
+# v1.1.1 is the only versioned llama.cpp release with the fix for
+# CVE-2026-133710 (a GGUF loader overflow; fixed in b12556, first released
+# in v1.1.0) whose ggml whisper.cpp has synced: v1.1.0 carries ggml 1.1.1,
+# which no whisper.cpp sync reached. whisper.cpp has no release tag on ggml
+# 1.2.0 (its latest, v1.9.6, is on ggml 1.0.0), hence the master commit that
+# completed the sync, before any later whisper.cpp change. llama.cpp v1.1.1
+# carries the gemma4 and qwen35 architectures. If this pair ever fails, the
+# fallback is llama.cpp v1.1.0 + whisper.cpp 8e9c58ea (a commit inside that
+# sync whose ggml matches v1.1.0's in the same files; read PLAY_RELEASE.md,
+# Native engines, before using it). Never go back to llama.cpp v1.0.0: it
+# carries the CVE.
 #
 # Both are fetched by commit id, never by tag: a tag can be moved to other
-# code, a commit id cannot. The ids are the commits the two tags named when
-# they were pinned (llama.cpp v1.0.0, whisper.cpp b5907). With any bump,
-# change the id and empty the SHA-256 until CI has printed the new one.
+# code, a commit id cannot. The ids are the commit the llama.cpp v1.1.1 tag
+# named when it was pinned, and whisper.cpp's master commit 140136ef (no tag
+# names it). With any bump, change the id and empty the SHA-256 until CI has
+# printed the new one, and pick the other engine's commit by its ggml.
 #
 # MEETILY_*_SHA256 is the SHA-256 of the archive GitHub serves for that
 # commit, as printed by scripts/check_engine_sources.sh (the "Check engine
@@ -120,10 +133,10 @@ set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 # before recording a new one.
 #
 # One set() per line with the value on the same line: the script reads them.
-set(MEETILY_LLAMA_CPP_COMMIT b1b770d90d94cad9e9ea5b993bdbc383a522fb28)
-set(MEETILY_LLAMA_CPP_SHA256 "ae8556670b17c25931cd39eb7c95617650eaf6091bbcff206750583ddde1acb4")
-set(MEETILY_WHISPER_CPP_COMMIT 5eaee0cc9024eb9e9a99469199920c8b7f5cb9ec)
-set(MEETILY_WHISPER_CPP_SHA256 "2779bca626cadd18674fdd41ffa73e4fbf2dd90df5977d96fd36c97c1c9b68c9")
+set(MEETILY_LLAMA_CPP_COMMIT 1579b02545274244eb159d204218d8dfab37baf0)
+set(MEETILY_LLAMA_CPP_SHA256 "")
+set(MEETILY_WHISPER_CPP_COMMIT 140136efff9100c7888b276182073c138c4e4fde)
+set(MEETILY_WHISPER_CPP_SHA256 "")
 
 set(MEETILY_LLAMA_CPP_HASH "")
 if (NOT "${MEETILY_LLAMA_CPP_SHA256}" STREQUAL "")
@@ -185,7 +198,8 @@ endif()
 # kernel qualifies and every matmul stays on ggml's own path, so the
 # baseline library cannot SIGILL because of it.
 #
-# What it takes at v1.0.0 (ggml-cpu/kleidiai/kernels.cpp and kleidiai.cpp):
+# What it takes at v1.1.1 (ggml-cpu/kleidiai/kernels.cpp and kleidiai.cpp,
+# both unchanged since v1.0.0):
 # weight kernels for Q4_0 and Q8_0 (the Q8_0 ones also serve Q6_K) with
 # dotprod, i8mm or SME/SME2, and for Q4_K only with SME2+FP16. Its SVE
 # kernels need 256-bit vectors; phone cores have 128-bit SVE2. The
@@ -196,6 +210,18 @@ endif()
 # their bulk is the one catalogue bulk these kernels do take, packed
 # straight from the file's blocks at about the same size and with no
 # temporary copy (unmeasured; see ACCELERATION_FINDINGS.md).
+#
+# On a phone WITHOUT dotprod no KleidiAI kernel qualifies. Since llama.cpp
+# v1.1.0, ggml's own CPU_REPACK takes Q4_0 and Q8_0 matmul weights there
+# instead, with NEON kernels written for CPUs without dotprod
+# (ggml-cpu/repack.cpp, the `!ggml_cpu_has_dotprod()` branches). That test
+# is a compile-time one, true for the baseline library on every phone; on a
+# phone with dotprod KleidiAI comes first in the list and takes those
+# weights as before. On one without, CPU_REPACK reaches beyond the QAT
+# bulks: the Q8_0 tensors several of the Q4_K_M files carry, and a tied
+# Q8_0 output head (the second copy of token_embd, see below). They move
+# from the mmap'd file into anonymous memory at about the same size
+# (unmeasured). At v1.0.0 nothing took them on such a phone.
 #
 # What it does take from them, on any phone with dotprod (all of
 # :native-v82, and baseline-tier phones that have it), is every Q6_K
@@ -254,11 +280,11 @@ else()
     set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "" FORCE)
 endif()
 # CI passes a pre-fetched KleidiAI tree. It must be the version ggml pins at
-# this llama.cpp tag (v1.32.0 at v1.0.0, ggml-cpu/CMakeLists.txt
-# KLEIDIAI_COMMIT_TAG), or the glue and kernels would silently mismatch.
-# Update this check with any llama.cpp bump.
+# this llama.cpp tag (v1.32.0 at v1.1.1, as at v1.0.0, with the same MD5;
+# ggml-cpu/CMakeLists.txt KLEIDIAI_COMMIT_TAG), or the glue and kernels would
+# silently mismatch. Update this check with any llama.cpp bump.
 if (FETCHCONTENT_SOURCE_DIR_KLEIDIAI AND NOT FETCHCONTENT_SOURCE_DIR_KLEIDIAI MATCHES "kleidiai-v1\\.32\\.0/?$")
-    message(FATAL_ERROR "FETCHCONTENT_SOURCE_DIR_KLEIDIAI must be KleidiAI v1.32.0 (ggml's pin at llama.cpp v1.0.0)")
+    message(FATAL_ERROR "FETCHCONTENT_SOURCE_DIR_KLEIDIAI must be KleidiAI v1.32.0 (ggml's pin at llama.cpp v1.1.1)")
 endif()
 
 FetchContent_MakeAvailable(llama_cpp whisper_cpp)
@@ -313,5 +339,5 @@ if (MEETILY_KLEIDIAI_SME)
     target_compile_definitions(${NATIVE_LIB} PRIVATE MEETILY_KLEIDIAI_SME=1)
 endif()
 
-# llama-common (not "common") is the target name, still at v1.0.0.
+# llama-common (not "common") is the target name, still at v1.1.1.
 target_link_libraries(${NATIVE_LIB} PRIVATE whisper llama llama-common log)

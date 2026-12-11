@@ -48,8 +48,12 @@ SHERPA_VER = "v2.0.3"
 # Bundled in that sherpa-onnx release's libonnxruntime.so (its version string
 # reads 1.28.2), not chosen by us; update it with SHERPA_VER.
 ORT_VER = "1.28.2"
-WHISPER_VER = "b5907"
-LLAMA_VER = "v1.0.0"
+# whisper.cpp has no release tag on the ggml llama.cpp v1.1.1 carries, so it
+# is pinned to a master commit (MEETILY_WHISPER_CPP_COMMIT): WHISPER_VER is
+# that commit, for the licence URL, and WHISPER_LABEL how the screen names it.
+WHISPER_VER = "140136efff9100c7888b276182073c138c4e4fde"
+WHISPER_LABEL = "1.9.6+ (master, commit 140136ef)"
+LLAMA_VER = "v1.1.1"
 # Pinned by ggml at LLAMA_VER (ggml/src/ggml-cpu/CMakeLists.txt), not by us.
 KLEIDIAI_VER = "v1.32.0"
 # Vendored by llama.cpp at LLAMA_VER (vendor/nlohmann/json.hpp, "version
@@ -153,7 +157,7 @@ ONNX Runtime {ORT_VER}
     https://github.com/microsoft/onnxruntime
     Included as the native runtime distributed with sherpa-onnx.
 
-whisper.cpp {WHISPER_VER}
+whisper.cpp {WHISPER_LABEL}
     MIT License
     Copyright (c) 2023-2026 The ggml authors
     https://github.com/ggml-org/whisper.cpp

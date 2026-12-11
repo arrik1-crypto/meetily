@@ -80,7 +80,7 @@ jobs:
       - name: Check sherpa-onnx libs against the vendored API
         run: python3 android/scripts/check_sherpa_jni.py
 
-      # ggml-cpu (llama.cpp v1.0.0) fetches Arm KleidiAI v1.32.0 at CMake configure
+      # ggml-cpu (llama.cpp v1.1.1) fetches Arm KleidiAI v1.32.0 at CMake configure
       # time for every arm64 build (:app and :native-v82). Keep one verified copy
       # and point FetchContent at it. FETCHCONTENT_SOURCE_DIR skips ggml's URL_HASH,
       # so the MD5 (ggml's pin) is checked here.

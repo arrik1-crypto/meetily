@@ -7,7 +7,7 @@
 // (src/llama-chat.cpp) and returns -1 for anything it does not recognise.
 // That list is a snapshot, so it goes stale the moment a model ships a new
 // turn format — Gemma 4 uses <|turn>role / <turn|> and still matches
-// nothing there at v1.0.0, whose only Gemma branch tests for
+// nothing there at v1.1.1, whose only Gemma branch tests for
 // "<start_of_turn>".
 //
 // The real renderer lives in llama.cpp's `llama-common` target and evaluates
@@ -23,7 +23,7 @@
 // write. Tokenised with parse_special the way the template's own markers
 // must be, a "<|im_end|>" or "<end_of_turn>" inside a transcript became the
 // real end-of-turn token, and whatever followed it read to the model as a
-// new turn: a prompt injection. At v1.0.0 the renderer returns the prompt
+// new turn: a prompt injection. At v1.1.1 the renderer returns the prompt
 // as parts, each marked as template text or as input (common_chat_prompt),
 // and meetily_tokenize_prompt below lets only template parts produce
 // control tokens.
@@ -212,7 +212,7 @@ bool overlaps(const hit &h, const meetily_prompt_span &s) {
 }
 
 // Whether an input part is a role name the template spliced into text of its
-// own, as in '<|' + message['role'] + '|>'. At v1.0.0 the renderer marks
+// own, as in '<|' + message['role'] + '|>'. At v1.1.1 the renderer marks
 // every string of its inputs as input, roles included (chat.cpp passes
 // mark_input to global_from_json), so in such a template the turn marker
 // "<|user|>" overlaps an input span, taints it, and is tokenised in pieces:

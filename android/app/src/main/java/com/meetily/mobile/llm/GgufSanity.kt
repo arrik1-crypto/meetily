@@ -30,12 +30,13 @@ import java.io.RandomAccessFile
  * after it are not part of it.
  *
  * It is no more lenient than the reader llama.cpp itself uses (ggml's
- * gguf.cpp at v1.0.0), so the two cannot disagree about a file this
+ * gguf.cpp at v1.1.1), so the two cannot disagree about a file this
  * accepts. That reader keeps keys at their full length and refuses a
  * repeated one, but looks a key up as a C string, which ends at the first
  * NUL byte: a key with "general.architecture", a NUL and anything after it
  * would be the entry llama.cpp reads, and a different key to a plain
- * comparison. So a key with a NUL byte refuses the file, as does a second
+ * comparison (since v1.1.1 that reader refuses such a key itself; v1.0.0's
+ * did not). So a key with a NUL byte refuses the file, as does a second
  * architecture entry, one that is not a string, an array of arrays, an
  * unknown value type and a version other than 2 or 3.
  *

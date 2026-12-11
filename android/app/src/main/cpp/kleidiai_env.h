@@ -5,7 +5,7 @@
  * budget for). Its dotprod and i8mm kernels are unaffected.
  *
  * ggml has no build option for this, only the GGML_KLEIDIAI_SME variable
- * (llama.cpp v1.0.0, ggml-cpu/kleidiai/kleidiai.cpp): 0 drops the
+ * (llama.cpp v1.1.1, ggml-cpu/kleidiai/kleidiai.cpp): 0 drops the
  * SME-family kernels. The ggml both engines share in libmeetily_native reads
  * it once, the first time a model load asks for its buffer types, so every
  * entry point that loads a model calls this first: it does not matter which
