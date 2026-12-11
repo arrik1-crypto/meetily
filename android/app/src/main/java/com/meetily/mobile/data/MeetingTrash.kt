@@ -185,9 +185,34 @@ class MeetingTrash(private val context: Context) {
 
     /** Erases [entries] for good; how many went. */
     @WorkerThread
-    fun deleteForever(entries: Collection<Trash.Entry>): Int = synchronized(LOCK) {
-        val namers = namers()
-        entries.count { erase(it, namers) }
+    fun deleteForever(entries: Collection<Trash.Entry>): Int {
+        val erased = synchronized(LOCK) {
+            val namers = namers()
+            entries.count { erase(it, namers) }
+        }
+        if (erased > 0) forgetCards()
+        return erased
+    }
+
+    /**
+     * No card of an erased meeting stays in the home list's cache file
+     * (LibraryCards), whose cards hold titles and tags. Outside [LOCK].
+     */
+    private fun forgetCards() {
+        runCatching {
+            val cache = MeetingStore.cardsCache(context)
+            if (cache != null) {
+                LibraryCards.shared.forgetMissing(File(context.filesDir, "meetings"), cache)
+            } else {
+                // No cache file is written in this process; one an earlier
+                // one wrote goes whole.
+                context.cacheDir?.let { dir ->
+                    val file = File(dir, LibraryCards.FILE_NAME)
+                    file.delete()
+                    LibraryCards.tmpOf(file).delete()
+                }
+            }
+        }
     }
 
     /**
@@ -206,7 +231,10 @@ class MeetingTrash(private val context: Context) {
      * a stat per meeting. Returns how many went.
      */
     @WorkerThread
-    fun purgeDue(nowMs: Long = System.currentTimeMillis()): Int = synchronized(LOCK) {
+    fun purgeDue(nowMs: Long = System.currentTimeMillis()): Int =
+        purgeDueLocked(nowMs).also { if (it > 0) forgetCards() }
+
+    private fun purgeDueLocked(nowMs: Long): Int = synchronized(LOCK) {
         // Older copies of a meeting deleted twice (never expected): only the
         // file goes, since the files it names are the newer copy's too.
         for (copy in folder.stale()) folder.fileOf(copy).delete()

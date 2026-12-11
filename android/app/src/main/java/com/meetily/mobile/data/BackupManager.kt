@@ -239,6 +239,11 @@ object BackupManager {
         // What an earlier restore left when its process died goes before
         // anything else, even if this file then turns out to be unreadable.
         clearStaging(filesDir)
+        // The home list's cards are a cache of meeting files this restore
+        // may replace with ones of the same length and time: none is kept,
+        // here or on disk (LibraryCards). Before anything is staged, so a
+        // cache file written before the restore never outlives it.
+        LibraryCards.shared.forgetAll(context.cacheDir?.let { File(it, LibraryCards.FILE_NAME) })
         val zip = agreedArchive(input, passphrase, agreed)
         // Recently deleted is left as it is; see the class comment.
         val trash = MeetingTrash(context).restoreGuard()

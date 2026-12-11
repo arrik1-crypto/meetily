@@ -12,6 +12,9 @@ class MeetingStore(context: Context) {
 
     private val dir: File = File(context.filesDir, "meetings").apply { mkdirs() }
 
+    /** Where the home list keeps its cards between runs ([cardsCache]); null: not kept. */
+    private val cardsCache: LibraryCards.CacheFile? = cardsCache(context)
+
     /**
      * Every meeting, newest first. A file that cannot be read is left out,
      * and that includes one nested too deeply or too large to hold in memory
@@ -45,13 +48,14 @@ class MeetingStore(context: Context) {
      * The home list: every meeting as a card (Meeting.listed), newest first,
      * as the light listing that came before listed them, without holding a
      * single transcript, and reading only the files that changed since the
-     * last call (LibraryCards). A file longer than [maxListedBytes] is left
-     * out. [onRead] is given each card read from its file now, with the
-     * light copy it was made from (see LibraryCards.list). Worker threads
-     * only.
+     * last call (LibraryCards), or, first in a process, since the cards were
+     * last kept in the cache file ([cardsCache]). A file longer than
+     * [maxListedBytes] is left out. [onRead] is given each card read from
+     * its file now, with the light copy it was made from (see
+     * LibraryCards.list). Worker threads only.
      */
     fun listCards(onRead: (card: Meeting, read: Meeting) -> Unit = { _, _ -> }): List<Meeting> =
-        LibraryCards.shared.list(dir, null, maxListedBytes(), onRead)
+        LibraryCards.shared.list(dir, cardsCache, maxListedBytes(), onRead)
 
     /**
      * The meeting a home-list card ([listCards]) was read from, read again
@@ -633,6 +637,32 @@ class MeetingStore(context: Context) {
     companion object {
         /** Word timings: the member the light listings leave out. */
         private val WORD_TIMINGS = MeetingFiles.WORD_TIMINGS
+
+        /** PackageInfo.lastUpdateTime of the installed app, read once per process ([cardsCache]). */
+        @Volatile
+        private var installedAt: Long? = null
+
+        /**
+         * The home list's cache file (LibraryCards) in the app's cache
+         * directory, which holds the cards' titles, dates, tags, audio file
+         * names, flags and counts, never a transcript, notes or a summary.
+         * It belongs to the installed build, named by when the app was last
+         * installed or updated (read once per process): a file another
+         * build wrote is not used. Null, and no cache file, when either
+         * cannot be read.
+         */
+        internal fun cardsCache(context: Context): LibraryCards.CacheFile? {
+            val cacheDir: File = context.cacheDir ?: return null
+            val build = installedAt ?: (lastUpdateTime(context) ?: return null).also { installedAt = it }
+            return LibraryCards.CacheFile(File(cacheDir, LibraryCards.FILE_NAME), build)
+        }
+
+        @Suppress("DEPRECATION")
+        private fun lastUpdateTime(context: Context): Long? = try {
+            context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        } catch (_: Exception) {
+            null
+        }
 
         /**
          * The longest meeting file the home list reads ([listCards]): a

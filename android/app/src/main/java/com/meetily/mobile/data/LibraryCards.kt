@@ -31,8 +31,9 @@ import java.util.zip.CRC32
  * process makes goes through AtomicJson, which counts the writes begun and
  * the writes over ([writesStarted], [writesFinished]). A backup restore
  * replaces files without AtomicJson, so a restore begun since drops every
- * card ([restoresStarted]), nothing read while one runs is kept, and no
- * cache file is written while one runs or after one began ([save]).
+ * card ([restoresStarted]), nothing read while one runs is kept, no cache
+ * file is written while one runs or after one began ([save]), and the
+ * restore itself deletes the cache file first (BackupManager, [forgetAll]).
  * A read that fails for want of memory or for an I/O error is no verdict
  * on the file and is not kept; a file that cannot be parsed is kept as
  * having no card, so it is not parsed again at every refresh.
@@ -269,9 +270,9 @@ internal class LibraryCards(
     }
 
     /**
-     * Drops the cards of meetings no longer in [dir], here and in [cache],
-     * so that no title of an erased meeting stays behind in the cache.
-     * Worker threads only.
+     * Drops the cards of meetings no longer in [dir], here and in [cache]:
+     * Recently deleted calls it after erasing, so that no title of an
+     * erased meeting stays behind in the cache. Worker threads only.
      */
     fun forgetMissing(dir: File, cache: CacheFile) {
         synchronized(lock) {
@@ -287,16 +288,21 @@ internal class LibraryCards(
         save(cache, restoresStarted())
     }
 
-    /** Forgets every card, here and in [cacheFile] (and its temp file): a restore is about to replace files. */
-    fun forgetAll(cacheFile: File) {
+    /**
+     * Forgets every card, here and in [cacheFile] (and its temp file;
+     * null: here only): a restore is about to replace files (BackupManager).
+     */
+    fun forgetAll(cacheFile: File?) {
         synchronized(saveLock) {
             synchronized(lock) {
                 entries.clear()
                 dirty = false
                 diskRead = true
             }
-            cacheFile.delete()
-            tmpOf(cacheFile).delete()
+            if (cacheFile != null) {
+                cacheFile.delete()
+                tmpOf(cacheFile).delete()
+            }
         }
     }
 
