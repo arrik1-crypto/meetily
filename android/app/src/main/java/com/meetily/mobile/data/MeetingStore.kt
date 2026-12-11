@@ -63,6 +63,30 @@ class MeetingStore(context: Context) {
         MeetingFiles.forEach(MeetingFiles.list(dir), fields + "id", visit)
 
     /**
+     * The library as listed now, for a reader that reads every meeting once
+     * and then a few of them again by their place in this listing (Ask your
+     * library keeps only scores while it reads). Worker threads only.
+     */
+    fun lightScan(): LightScan = LightScan(MeetingFiles.list(dir))
+
+    /** One listing of the library's files; see [lightScan]. */
+    class LightScan internal constructor(private val files: Array<File>) {
+
+        /**
+         * Calls [visit] with each meeting that can be read, as [loadLight]
+         * reads it, and its place in this listing ([MeetingFiles.forEach]):
+         * one file in memory at a time.
+         */
+        fun forEach(visit: (Meeting, Int) -> Unit) = MeetingFiles.forEach(files, null, visit)
+
+        /** The meeting at [index] in this listing, read again; null when it can no longer be read. */
+        fun load(index: Int): Meeting? {
+            val file = files.getOrNull(index) ?: return null
+            return LightJson.orNull { MeetingFiles.read(file, null) }
+        }
+    }
+
+    /**
      * [id] as [listLight] reads it: every member but its word timings.
      * Display-only ([Meeting.loadedPartially]); null when missing,
      * unreadable or too large to hold (LightJson.orNull).

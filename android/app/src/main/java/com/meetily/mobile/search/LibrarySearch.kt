@@ -1,6 +1,7 @@
 package com.meetily.mobile.search
 
 import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.data.MeetingFiles
 import kotlin.math.ln
 
 /**
@@ -116,32 +117,94 @@ object LibrarySearch {
         if (terms.isEmpty()) return emptyList()
         val scored = mutableListOf<Pair<Meeting, Double>>()
         for (meeting in meetings) {
-            var score = 0.0
-            score += 5.0 * damped(countHits(meeting.title, terms))
-            score += 3.0 * damped(countHits(meeting.summary, terms))
-            score += 3.0 * damped(
-                countHits(meeting.actionItems.joinToString(" ") { it.task }, terms)
-            )
-            score += 4.0 * damped(countHits(meeting.tags.joinToString(" "), terms))
-            score += 2.0 * damped(countHits(meeting.notes, terms))
-            score += 2.0 * damped(
-                countHits(meeting.photoTexts.values.joinToString(" "), terms)
-            )
-            score += 2.0 * damped(countHits(meeting.attendeesText(), terms))
-            score += 1.0 * damped(countHits(meeting.transcriptText(), terms))
+            val score = score(meeting, terms, nowMs)
             if (score <= 0.0) continue
-            // Gentle recency boost: same-week ~1.3x, half-year-old ~1.0x.
-            val ageDays = ((nowMs - meeting.createdAtMs) / 86_400_000L)
-                .coerceAtLeast(0)
-            score *= 1.0 + 0.3 / (1.0 + ageDays / 30.0)
             scored.add(meeting to score)
         }
         // Excerpts and the moment scan transcripts again, so only for the
         // meetings kept.
-        return scored.sortedByDescending { it.second }.take(limit).map { (meeting, score) ->
-            val (segment, term) = firstMoment(meeting, terms)
-            Hit(meeting, score, excerpts(meeting, terms), segment, term)
+        return scored.sortedByDescending { it.second }.take(limit).map { (meeting, score) -> hit(meeting, score, terms) }
+    }
+
+    /**
+     * [search] over a library read one meeting at a time: [scan] calls its
+     * visitor with each meeting and the meeting's place in the listing
+     * (MeetingStore.LightScan), and only the scores of the best [limit] so
+     * far are kept, not their meetings, which [load] reads again by that
+     * place once the scan is over. The listing held every transcript in
+     * the library at once.
+     *
+     * With no file changed between the scan and the load, the hits are
+     * [search]'s over every meeting so read, newest first
+     * (MeetingFiles.listingOrder): the same meetings, scores, order and
+     * excerpts. [search] sorts stably, so meetings that score alike keep
+     * the listing's order, which is the place [scan] gives. A best meeting
+     * that [load] can no longer read is left out, and the next best does
+     * not take its place; one changed meanwhile is quoted as it is now,
+     * with the score it was scanned with.
+     */
+    fun searchEach(
+        scan: ((Meeting, Int) -> Unit) -> Unit,
+        load: (Int) -> Meeting?,
+        question: String,
+        limit: Int = 4,
+        nowMs: Long = System.currentTimeMillis()
+    ): List<Hit> {
+        val terms = tokenize(question)
+        if (terms.isEmpty()) return emptyList()
+        // The best so far, best first; never more than [limit].
+        val best = ArrayList<Ranked>(maxOf(limit, 0) + 1)
+        scan { meeting, index ->
+            val score = score(meeting, terms, nowMs)
+            if (score <= 0.0) return@scan
+            val ranked = Ranked(score, meeting.createdAtMs, index)
+            var at = best.size
+            while (at > 0 && RANKED.compare(ranked, best[at - 1]) < 0) at--
+            if (at < limit) {
+                best.add(at, ranked)
+                if (best.size > limit) best.removeAt(best.size - 1)
+            }
         }
+        return best.mapNotNull { ranked -> load(ranked.index)?.let { hit(it, ranked.score, terms) } }
+    }
+
+    /** A scanned meeting's score and what places it in the listing; its meeting is not kept. */
+    private class Ranked(val score: Double, val createdAtMs: Long, val index: Int)
+
+    /** [search]'s order: score, best first, then the listing's order (stable sort). */
+    private val RANKED: Comparator<Ranked> = run {
+        val listing = MeetingFiles.listingOrder<Ranked>({ it.createdAtMs }, { it.index })
+        Comparator { a, b ->
+            val byScore = b.score.compareTo(a.score)
+            if (byScore != 0) byScore else listing.compare(a, b)
+        }
+    }
+
+    private fun hit(meeting: Meeting, score: Double, terms: List<String>): Hit {
+        val (segment, term) = firstMoment(meeting, terms)
+        return Hit(meeting, score, excerpts(meeting, terms), segment, term)
+    }
+
+    /** How well [meeting] answers [terms]; 0 or less for not at all. */
+    private fun score(meeting: Meeting, terms: List<String>, nowMs: Long): Double {
+        var score = 0.0
+        score += 5.0 * damped(countHits(meeting.title, terms))
+        score += 3.0 * damped(countHits(meeting.summary, terms))
+        score += 3.0 * damped(
+            countHits(meeting.actionItems.joinToString(" ") { it.task }, terms)
+        )
+        score += 4.0 * damped(countHits(meeting.tags.joinToString(" "), terms))
+        score += 2.0 * damped(countHits(meeting.notes, terms))
+        score += 2.0 * damped(
+            countHits(meeting.photoTexts.values.joinToString(" "), terms)
+        )
+        score += 2.0 * damped(countHits(meeting.attendeesText(), terms))
+        score += 1.0 * damped(countHits(meeting.transcriptText(), terms))
+        if (score <= 0.0) return score
+        // Gentle recency boost: same-week ~1.3x, half-year-old ~1.0x.
+        val ageDays = ((nowMs - meeting.createdAtMs) / 86_400_000L)
+            .coerceAtLeast(0)
+        return score * (1.0 + 0.3 / (1.0 + ageDays / 30.0))
     }
 
     /** Log-damped so one term repeated 50 times doesn't drown everything. */

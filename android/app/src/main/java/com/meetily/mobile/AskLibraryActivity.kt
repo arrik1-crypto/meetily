@@ -287,10 +287,14 @@ class AskLibraryActivity : AppCompatActivity() {
             localOnly: Boolean,
             modelKey: String
         ): Answer {
-            // The light listing: everything retrieval, the answer's context
-            // and its notices read, without the word timings (most of a
-            // transcribed meeting's bytes and parse) that none of them use.
-            val hits = LibrarySearch.search(MeetingStore(app).listLight(), question)
+            // Every meeting read as the light listing read it: everything
+            // retrieval, the answer's context and its notices read, without
+            // the word timings (most of a transcribed meeting's bytes and
+            // parse) that none of them use. One at a time, keeping only the
+            // best scores; the four best are read again for the answer. The
+            // listing held every transcript in the library at once.
+            val scan = MeetingStore(app).lightScan()
+            val hits = LibrarySearch.searchEach(scan::forEach, scan::load, question)
             var answer: String? = null
             var failure: Exception? = null
             val notices = AiDisclaimers.texts(app, AiDisclaimers.union(hits.map { it.meeting }))
