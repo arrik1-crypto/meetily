@@ -17,9 +17,9 @@ import com.meetily.mobile.data.Meeting
  * It covers what people remember a meeting by: title, notes, summary (and
  * the summaries kept from other templates), attendees, tags, the transcript with its speaker labels, the text read
  * from attached photos (whiteboards, slides), action items and their owners,
- * and the names of attached files. Every one of those is in the home list's
- * light listing (MeetingStore.listLight leaves out only word timings), so
- * none of this needs a full parse of the library.
+ * and the names of attached files. Every one of those is in the light copy
+ * the home search reads (MeetingStore.loadListed leaves out only word
+ * timings), so none of this needs a full parse of the library.
  */
 object HomeSearch {
 

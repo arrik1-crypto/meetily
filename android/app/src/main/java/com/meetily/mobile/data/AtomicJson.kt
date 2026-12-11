@@ -43,11 +43,34 @@ internal object AtomicJson {
      * file since my own last write" apart from "someone else wrote it",
      * which a file timestamp cannot do: mtime can be whole seconds, and a
      * star toggled in the same second as an import batch would be missed.
+     * Written under [lock]; [writesStarted] reads it without.
      */
-    private val generations = HashMap<String, Long>()
+    private val generations = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * Writes over per file path, failed ones included: the number in
+     * [generations] each write had once it was over. Written under [lock],
+     * read without it ([writesFinished]).
+     */
+    private val finished = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** How many writes to [file] this process has attempted. See [generations]. */
     fun generation(file: File): Long = synchronized(lock) { generations[file.path] ?: 0L }
+
+    /**
+     * [generation] without waiting for the lock, for a reader that must not
+     * stall behind a writer: an import batch or a recording snapshot holds
+     * the lock through a whole load, merge and save. A write counts here
+     * before it touches the file. See LibraryCards.
+     */
+    fun writesStarted(file: File): Long = generations[file.path] ?: 0L
+
+    /**
+     * How many of [writesStarted] are over, failed ones included, read
+     * without the lock. Read before [writesStarted], a difference between
+     * the two means a write was under way, or ran, in between.
+     */
+    fun writesFinished(file: File): Long = finished[file.path] ?: 0L
 
     /**
      * Replaces [name] in [dir] with [json]. Returns false if the content
@@ -56,25 +79,31 @@ internal object AtomicJson {
     fun write(dir: File, name: String, json: String): Boolean = synchronized(lock) {
         val file = File(dir, name)
         val tmp = File(dir, "$name.tmp")
-        generations[file.path] = (generations[file.path] ?: 0L) + 1
-        val bytes = json.toByteArray(Charsets.UTF_8)
+        val generation = (generations[file.path] ?: 0L) + 1
+        generations[file.path] = generation
+        // Every way out, a throw included, marks this write over.
         try {
-            writeSynced(tmp, bytes)
-        } catch (_: Exception) {
-            tmp.delete()
-            return false
-        }
-        if (tmp.renameTo(file)) return true
-        // Rename failed (it does on some devices when the target exists).
-        // Writing in place is not atomic, so a crash mid-write loses the
-        // meeting — but refusing to save loses it for certain.
-        return try {
-            writeSynced(file, bytes)
-            true
-        } catch (_: Exception) {
-            false
+            val bytes = json.toByteArray(Charsets.UTF_8)
+            try {
+                writeSynced(tmp, bytes)
+            } catch (_: Exception) {
+                tmp.delete()
+                return false
+            }
+            if (tmp.renameTo(file)) return true
+            // Rename failed (it does on some devices when the target exists).
+            // Writing in place is not atomic, so a crash mid-write loses the
+            // meeting — but refusing to save loses it for certain.
+            return try {
+                writeSynced(file, bytes)
+                true
+            } catch (_: Exception) {
+                false
+            } finally {
+                tmp.delete()
+            }
         } finally {
-            tmp.delete()
+            finished[file.path] = generation
         }
     }
 

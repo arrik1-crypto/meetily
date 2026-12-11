@@ -111,7 +111,7 @@ class HomeSearchTest {
         assertEquals("", HomeSearch.blobFor(bare))
     }
 
-    /** As MeetingStore.listLight reads a meeting file. */
+    /** As MeetingStore.loadLight reads a meeting file. */
     private fun lightCopy(meeting: Meeting): Meeting =
         Meeting.fromJson(LightJson.parse(meeting.toJson().toString(), null, setOf("words")))
 

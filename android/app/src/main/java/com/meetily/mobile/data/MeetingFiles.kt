@@ -22,19 +22,58 @@ internal object MeetingFiles {
     val WORD_TIMINGS = setOf("words")
 
     /**
+     * Files longer than this are read one at a time across the process
+     * ([largeReads]): a thirty-second of the heap the app may use. Reading
+     * a file takes several times its size in memory for a moment (a 5.4 MB
+     * caption meeting about 67 MB on the JVM), and the home list and the
+     * home search read on threads of their own.
+     */
+    val LARGE_READ_BYTES: Long = Runtime.getRuntime().maxMemory() / 32
+
+    /** Held while a file longer than [LARGE_READ_BYTES] is read: two such reads never overlap. Fair. */
+    internal val largeReads = java.util.concurrent.Semaphore(1, true)
+
+    /**
      * The meeting files in [dir], in the order the directory lists them,
      * which is the order MeetingStore's listings have always started from.
      * Empty when it cannot be listed.
      */
-    fun list(dir: File): Array<File> =
-        dir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: emptyArray()
+    fun list(dir: File): Array<File> = listOrNull(dir) ?: emptyArray()
+
+    /** [list], or null when [dir] cannot be listed (an I/O error, not an empty library). */
+    fun listOrNull(dir: File): Array<File>? =
+        dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }
 
     /**
      * The meeting in [file] with only [keepTop] read (every member when
      * null) and no word timings. Display-only ([Meeting.loadedPartially]).
-     * Throws as LightJson.parse does; see [forEach] for the catching.
+     * A file longer than [gateAbove] waits for any other such read to end
+     * first ([largeReads]). Throws as LightJson.parse does; see [forEach]
+     * for the catching.
      */
-    fun read(file: File, keepTop: Set<String>?): Meeting =
+    fun read(file: File, keepTop: Set<String>?, gateAbove: Long = LARGE_READ_BYTES): Meeting {
+        if (file.length() <= gateAbove) return parse(file, keepTop)
+        // Worker threads only, none of which is interrupted to stop it.
+        largeReads.acquireUninterruptibly()
+        try {
+            return parse(file, keepTop)
+        } finally {
+            largeReads.release()
+        }
+    }
+
+    /**
+     * The file in [dir] a home-list card was read from (Meeting.Listed),
+     * so that what is read for it is that file even when two files carry
+     * the same id; `<id>.json` for a copy that is not a card. Null for a
+     * name that is not a plain file name (SafeFiles). Pure; unit-tested.
+     */
+    fun fileOf(dir: File, meeting: Meeting): File? {
+        val name = meeting.listed?.fileName ?: "${meeting.id}.json"
+        return if (SafeFiles.isPlainName(name)) File(dir, name) else null
+    }
+
+    private fun parse(file: File, keepTop: Set<String>?): Meeting =
         Meeting.fromJson(LightJson.parse(file.readText(), keepTop, WORD_TIMINGS))
             .also { it.loadedPartially = true }
 

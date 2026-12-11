@@ -228,9 +228,9 @@ class HomeSelection(
                         PassageService.isRemoving(meeting.id) ||
                         AlignService.isAligning(meeting.id),
                     queued = meeting.id in waiting,
-                    // The list's copy has every transcript line (only word
-                    // timings are left out).
-                    hasTranscript = meeting.segments.isNotEmpty(),
+                    // The list's copy is a card: it counts the lines it
+                    // does not hold (Meeting.listed).
+                    hasTranscript = meeting.lineCount() > 0,
                     unfinished = meeting.transcriptResumeMs != null
                 )
             }

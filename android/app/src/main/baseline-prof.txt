@@ -46,7 +46,10 @@ HSPLcom/meetily/mobile/A11y;->**(**)**
 HSPLcom/meetily/mobile/A11y$*;->**(**)**
 HSPLcom/meetily/mobile/A11yAnnounceKt;->**(**)**
 HSPLcom/meetily/mobile/data/LightJson;->**(**)**
+HSPLcom/meetily/mobile/data/LibraryCards;->**(**)**
+HSPLcom/meetily/mobile/data/LibraryCards$*;->**(**)**
 HSPLcom/meetily/mobile/data/MeetingFiles;->**(**)**
+HSPLcom/meetily/mobile/data/AtomicJson;->writ*(**)**
 HSPLcom/meetily/mobile/data/Meeting;->**(**)**
 HSPLcom/meetily/mobile/data/Meeting$*;->**(**)**
 HSPLcom/meetily/mobile/data/TranscriptSegment;->**(**)**
@@ -61,6 +64,8 @@ HSPLcom/meetily/mobile/data/FollowsEvent;->**(**)**
 HSPLcom/meetily/mobile/data/SavedSummary;->**(**)**
 HSPLcom/meetily/mobile/search/HomeSearch;->**(**)**
 HSPLcom/meetily/mobile/search/HomeSearch$*;->**(**)**
+HSPLcom/meetily/mobile/search/SearchTexts;->**(**)**
+HSPLcom/meetily/mobile/search/SearchTexts$*;->**(**)**
 HSPLcom/meetily/mobile/search/MeetingGroups;->**(**)**
 HSPLcom/meetily/mobile/search/MeetingGroups$*;->**(**)**
 HSPLcom/meetily/mobile/data/AppSettings;->get*(**)**
@@ -187,7 +192,8 @@ HSPLcom/meetily/mobile/data/MeetingStore;->activeId()Ljava/lang/String;
 HSPLcom/meetily/mobile/data/MeetingStore;->clearActive()V
 HSPLcom/meetily/mobile/data/MeetingStore;->exists(Ljava/lang/String;)Z
 HSPLcom/meetily/mobile/data/MeetingStore;->fileFor(Ljava/lang/String;)Ljava/io/File;
-HSPLcom/meetily/mobile/data/MeetingStore;->listLight()Ljava/util/List;
+HSPLcom/meetily/mobile/data/MeetingStore;->listCards(Lkotlin/jvm/functions/Function2;)Ljava/util/List;
+HSPLcom/meetily/mobile/data/MeetingStore;->loadListed(Lcom/meetily/mobile/data/Meeting;)Lcom/meetily/mobile/data/Meeting;
 HSPLcom/meetily/mobile/data/MeetingStore;->listParsed(Ljava/util/Set;)Ljava/util/List;
 HSPLcom/meetily/mobile/data/MeetingStore;->loadLight(Ljava/lang/String;)Lcom/meetily/mobile/data/Meeting;
 HSPLcom/meetily/mobile/data/MeetingStore;->load(Ljava/lang/String;)Lcom/meetily/mobile/data/Meeting;
@@ -732,6 +738,7 @@ Lcom/meetily/mobile/EdgeToEdge$Scope;
 Lcom/meetily/mobile/A11y;
 Lcom/meetily/mobile/data/MeetingStore;
 Lcom/meetily/mobile/data/LightJson;
+Lcom/meetily/mobile/data/LibraryCards;
 Lcom/meetily/mobile/data/MeetingFiles;
 Lcom/meetily/mobile/data/Meeting;
 Lcom/meetily/mobile/data/Meeting$Companion;

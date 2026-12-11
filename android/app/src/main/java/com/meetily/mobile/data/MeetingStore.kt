@@ -26,21 +26,11 @@ class MeetingStore(context: Context) {
     }
 
     /**
-     * Every meeting, newest first, WITHOUT word timings — which are most of a
-     * transcribed meeting's bytes and nearly all of its parse cost. Enough for
-     * anything that lists, counts, filters or searches the library.
-     *
-     * Reads the files themselves every time, so it can never be stale; it is
-     * just cheaper. The copies are display-only ([Meeting.loadedPartially]):
-     * load the meeting again before changing it.
-     */
-    fun listLight(): List<Meeting> = listParsed(keepTop = null)
-
-    /**
      * Every meeting with only [fields] (plus "id") read, newest first when
      * "createdAtMs" is among them. For whole-library scans that need a few
      * fields — titles for series matching, action items for reminders — and
-     * should not pay for transcripts at all. Display-only, like [listLight].
+     * should not pay for transcripts at all. Display-only
+     * ([Meeting.loadedPartially]): load the meeting again before changing it.
      */
     fun listPartial(fields: Set<String>): List<Meeting> = listParsed(keepTop = fields + "id")
 
@@ -49,6 +39,30 @@ class MeetingStore(context: Context) {
         // One unreadable file costs that file only; see [list].
         MeetingFiles.forEach(MeetingFiles.list(dir), keepTop) { meeting, _ -> out.add(meeting) }
         return out.sortedByDescending { it.createdAtMs }
+    }
+
+    /**
+     * The home list: every meeting as a card (Meeting.listed), newest first,
+     * as the light listing that came before listed them, without holding a
+     * single transcript, and reading only the files that changed since the
+     * last call (LibraryCards). A file longer than [maxListedBytes] is left
+     * out. [onRead] is given each card read from its file now, with the
+     * light copy it was made from (see LibraryCards.list). Worker threads
+     * only.
+     */
+    fun listCards(onRead: (card: Meeting, read: Meeting) -> Unit = { _, _ -> }): List<Meeting> =
+        LibraryCards.shared.list(dir, null, maxListedBytes(), onRead)
+
+    /**
+     * The meeting a home-list card ([listCards]) was read from, read again
+     * from that same file as [loadLight] reads one: every member but word
+     * timings. A copy that is not a card is read by its id. Display-only;
+     * null when the file is gone or cannot be read.
+     */
+    fun loadListed(card: Meeting): Meeting? {
+        val file = MeetingFiles.fileOf(dir, card) ?: return null
+        if (!file.isFile) return null
+        return LightJson.orNull { MeetingFiles.read(file, null) }
     }
 
     /**
@@ -87,7 +101,8 @@ class MeetingStore(context: Context) {
     }
 
     /**
-     * [id] as [listLight] reads it: every member but its word timings.
+     * [id] with every member read but its word timings, which are most of
+     * a transcribed meeting's bytes and nearly all of its parse cost.
      * Display-only ([Meeting.loadedPartially]); null when missing,
      * unreadable or too large to hold (LightJson.orNull).
      */
@@ -618,6 +633,21 @@ class MeetingStore(context: Context) {
     companion object {
         /** Word timings: the member the light listings leave out. */
         private val WORD_TIMINGS = MeetingFiles.WORD_TIMINGS
+
+        /**
+         * The longest meeting file the home list reads ([listCards]): a
+         * sixteenth of the heap the app may use ([heapBytes]), never more
+         * than a restore accepts. Reading a file takes several times its
+         * size in memory for a moment (a 5.4 MB caption meeting about 67 MB
+         * on the JVM); a longer one is left out of the list and its search
+         * and counted in the home screen's log line. The app itself can
+         * write one that long: a 4 MB caption import made of escaped
+         * characters becomes a meeting file of 8 to 24 MB, which a phone
+         * whose heap limit is under sixteen times that leaves out. Pure;
+         * unit-tested.
+         */
+        internal fun maxListedBytes(heapBytes: Long = Runtime.getRuntime().maxMemory()): Long =
+            minOf(BackupManager.MAX_MEETING_BYTES, heapBytes / 16)
 
         /** Enough to name and date a meeting (and to match it to a series). */
         val HEADER_FIELDS = setOf("id", "title", "createdAtMs")

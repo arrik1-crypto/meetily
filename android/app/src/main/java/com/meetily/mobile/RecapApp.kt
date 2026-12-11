@@ -154,5 +154,10 @@ class RecapApp : Application() {
         if (level >= TRIM_MEMORY_BACKGROUND) {
             com.meetily.mobile.llm.LocalLlm.release()
         }
+        // The home search's kept meeting text, up to a quarter of the heap;
+        // searches read the files again until they have kept it again.
+        if (com.meetily.mobile.search.SearchTexts.dropsOnTrim(level)) {
+            com.meetily.mobile.search.SearchTexts.shared.clear()
+        }
     }
 }

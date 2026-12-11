@@ -1,0 +1,203 @@
+package com.meetily.mobile.search
+
+import android.content.ComponentCallbacks2
+import com.meetily.mobile.data.Meeting
+
+/**
+ * What the home search reads: each meeting's text (HomeSearch.index) and
+ * the light copy its moments are taken from, kept for as many meetings as
+ * fit in [budgetBytes] and read from the meeting's file for the rest, one
+ * at a time.
+ *
+ * The home screen used to build and keep this for every meeting at every
+ * library load, on top of every transcript, which is what a large library
+ * ran out of memory on. Now the list holds cards (Meeting.listed), and the
+ * text is kept here, once for the whole process ([shared]), so a new home
+ * screen (a rotation, a theme or language change) starts from what the
+ * last one kept. It is filled from the files the list reads anyway
+ * ([offer]), by a background read of the rest after the list is shown,
+ * newest first ([prefill]), and by the searches themselves. A library that
+ * fits searches as fast as before; one that does not is searched partly
+ * from its files, with the same matches and moments.
+ *
+ * Each meeting is kept under its card's file and the read of that file the
+ * card came from (Meeting.Listed.readNumber), so kept text is never older
+ * than the card: a card read again drops it ([retain]). A file is read for
+ * this at most once per read of it by the list ([prefill] skips what was
+ * read already, kept or not), apart from searches, which read what is not
+ * kept every time.
+ *
+ * Searches and prefills run on one thread (MainActivity's search worker);
+ * [offer] and [clear] may come from any thread. Pure apart from the loads
+ * it is given; unit-tested.
+ */
+class SearchTexts(private val budgetBytes: Long) {
+
+    private class Kept(val readNumber: Long, val meeting: Meeting, val indexed: HomeSearch.Indexed, val cost: Long)
+
+    private val lock = Any()
+
+    /** By card file name. Guarded by [lock]. */
+    private val kept = HashMap<String, Kept>()
+
+    /** Card file name -> the read of it last offered here, kept or not. Guarded by [lock]. */
+    private val seen = HashMap<String, Long>()
+
+    /** What [kept] costs ([costOf]). Guarded by [lock]. */
+    private var used = 0L
+
+    /** What came back: the matching cards in list order, and their moments by id. */
+    class Result(val matched: List<Meeting>, val moments: Map<String, HomeSearch.Moment>)
+
+    /**
+     * The cards of [candidates] (in list order) whose meeting matches
+     * [query] (HomeSearch.normalizeQuery), each with its moment. A meeting
+     * not kept is read with [load] (MeetingStore.loadListed) and kept when
+     * it fits; one that can no longer be read does not match. Null as soon
+     * as [cancelled] says so: a newer search has started.
+     */
+    fun search(
+        candidates: List<Meeting>,
+        query: String,
+        load: (Meeting) -> Meeting?,
+        cancelled: () -> Boolean
+    ): Result? {
+        val matched = ArrayList<Meeting>()
+        val moments = HashMap<String, HomeSearch.Moment>()
+        for (card in candidates) {
+            if (cancelled()) return null
+            val key = keyOf(card)
+            val readNumber = readNumberOf(card)
+            var entry = synchronized(lock) { kept[key]?.takeIf { it.readNumber == readNumber } }
+            if (entry == null) {
+                val meeting = load(card)
+                if (meeting == null) {
+                    synchronized(lock) { seen[key] = readNumber }
+                    continue
+                }
+                entry = kept(readNumber, meeting)
+                keep(key, entry)
+            }
+            if (HomeSearch.matches(entry.indexed.blob, query)) {
+                matched.add(card)
+                HomeSearch.moment(entry.meeting, entry.indexed, query)?.let { moments[card.id] = it }
+            }
+        }
+        return Result(matched, moments)
+    }
+
+    /**
+     * Keeps [read], just read from [card]'s file for the list, when it fits
+     * the budget; whether it was kept. Noted as read either way, so
+     * [prefill] does not read the file again. Any thread.
+     */
+    fun offer(card: Meeting, read: Meeting): Boolean {
+        val key = keyOf(card)
+        val readNumber = readNumberOf(card)
+        val room = synchronized(lock) {
+            seen[key] = readNumber
+            used < budgetBytes
+        }
+        if (!room) return false
+        return keep(key, kept(readNumber, read))
+    }
+
+    /**
+     * Reads and keeps the text of [cards] (the list, newest first) that is
+     * not kept, until the budget is full or [cancelled] says stop (a search
+     * has started, the screen has gone); how many files it read. A card
+     * whose file was read already at that read of it, kept or not, is not
+     * read again. Search worker only.
+     */
+    fun prefill(cards: List<Meeting>, load: (Meeting) -> Meeting?, cancelled: () -> Boolean): Int {
+        var reads = 0
+        for (card in cards) {
+            if (cancelled()) break
+            val key = keyOf(card)
+            val readNumber = readNumberOf(card)
+            val full = synchronized(lock) {
+                if (seen[key] == readNumber) null else used >= budgetBytes
+            } ?: continue
+            if (full) break
+            reads++
+            val meeting = load(card)
+            if (meeting == null) {
+                synchronized(lock) { seen[key] = readNumber }
+                continue
+            }
+            if (!keep(key, kept(readNumber, meeting))) break
+        }
+        return reads
+    }
+
+    /** Forgets every meeting whose card is not among [cards] as listed now, or was read again since. */
+    fun retain(cards: List<Meeting>) {
+        val now = HashMap<String, Long>(cards.size * 2)
+        for (card in cards) now[keyOf(card)] = readNumberOf(card)
+        synchronized(lock) {
+            val gone = kept.entries.filter { now[it.key] != it.value.readNumber }
+            for (entry in gone) {
+                used -= entry.value.cost
+                kept.remove(entry.key)
+            }
+            seen.entries.removeAll { now[it.key] != it.value }
+        }
+    }
+
+    /**
+     * Drops every text kept (Android asked for memory back); what was read
+     * stays noted, so [prefill] does not read it all again. Searches keep
+     * what they read from then on. Any thread.
+     */
+    fun clear() {
+        synchronized(lock) {
+            kept.clear()
+            used = 0L
+        }
+    }
+
+    /** Keeps [entry] for [key] in place of what was kept for it, when it fits; whether it was kept. */
+    private fun keep(key: String, entry: Kept): Boolean = synchronized(lock) {
+        seen[key] = entry.readNumber
+        kept.remove(key)?.let { used -= it.cost }
+        if (used + entry.cost > budgetBytes) return false
+        kept[key] = entry
+        used += entry.cost
+        true
+    }
+
+    private fun kept(readNumber: Long, meeting: Meeting): Kept {
+        val indexed = HomeSearch.index(meeting)
+        return Kept(readNumber, meeting, indexed, costOf(meeting, indexed))
+    }
+
+    companion object {
+        /** The one the home screen uses, for the whole process: a quarter of the heap the app may use. */
+        val shared: SearchTexts by lazy { SearchTexts(Runtime.getRuntime().maxMemory() / 4) }
+
+        /**
+         * Whether Android asking for memory back at [level] (onTrimMemory)
+         * drops the kept text: once the app is in the background, and when
+         * memory is critically short while it runs (a level Android reports
+         * only before version 14). Never merely because the app's screens
+         * were hidden. Pure; unit-tested.
+         */
+        @Suppress("DEPRECATION") // The level that older releases still report.
+        fun dropsOnTrim(level: Int): Boolean =
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+
+        /**
+         * Roughly what keeping [meeting] and its [indexed] text costs, in
+         * bytes: measured on the JVM at about three bytes per character of
+         * text plus the objects of each line.
+         */
+        fun costOf(meeting: Meeting, indexed: HomeSearch.Indexed): Long =
+            3L * indexed.blob.length + 80L * meeting.segments.size
+
+        /** The file a card was read from; a copy that is not a card, by its id. */
+        private fun keyOf(card: Meeting): String = card.listed?.fileName ?: "${card.id}.json"
+
+        private fun readNumberOf(card: Meeting): Long = card.listed?.readNumber ?: -1L
+    }
+}
