@@ -9,10 +9,15 @@ Baseline, verified in this repo:
 
 - `app/src/main/cpp/CMakeLists.txt` enables no GPU backend. `ggml` builds
   CPU-only, and whisper.cpp and llama.cpp share that one target. Since
-  Batch 3 (2026-11) the pair is llama.cpp v1.0.0 and whisper.cpp b5907,
-  which embed the same released ggml, 1.0.0; before that it was b10089
-  (ggml 0.17.0) and v1.8.6 (ggml 0.13.1).
-- `llama_jni.c` never sets `mparams.n_gpu_layers`.
+  3.24.0-beta1 (2026-12) the pair is llama.cpp v1.1.1 and whisper.cpp at
+  master commit `140136ef` (its 2026-12-07 ggml sync; no whisper.cpp tag
+  carries this ggml), which carry the same ggml, 1.2.0, byte for byte in
+  every file the build compiles (the configure checks it). From Batch 3
+  (2026-11) it was llama.cpp v1.0.0 and whisper.cpp b5907, on the released
+  ggml 1.0.0; before that b10089 (ggml 0.17.0) and v1.8.6 (ggml 0.13.1).
+- `llama_jni.c` never sets `mparams.n_gpu_layers`. Since 3.24.0-beta1 it
+  sets `mparams.use_extra_bufts = false` in one case: the baseline library
+  on a CPU without dot-product instructions (see the KleidiAI bullet).
 - sherpa-onnx runs `provider = "cpu"` (`SherpaConfigs.kt`, which builds the
   configs `NemoEngine.kt`, `SherpaEmbedder.kt` and, since Batch 5, the Clear
   voice denoiser use). Since Batch 5 it is v2.0.3, bundling ONNX Runtime
@@ -54,7 +59,8 @@ Baseline, verified in this repo:
 - **KleidiAI (2026-11, Batch 3):** `GGML_CPU_KLEIDIAI` is on for arm64-v8a
   in both builds (ggml-cpu refuses it for x86_64). ggml fetches Arm's
   KleidiAI v1.32.0 at configure time (URL and MD5 pinned in
-  `ggml/src/ggml-cpu/CMakeLists.txt` at v1.0.0) and builds it with
+  `ggml/src/ggml-cpu/CMakeLists.txt`, unchanged from v1.0.0 to v1.1.1,
+  MD5 included) and builds it with
   KleidiAI's own CMake, which gives each kernel file its own `-march`
   (+dotprod, +i8mm, +sve, +sme...) and nothing else. ggml's glue keeps
   ggml's flags, reads `getauxval(AT_HWCAP/AT_HWCAP2)` once, and only calls
@@ -75,10 +81,38 @@ Baseline, verified in this repo:
   their own size and with no temporary copy, into the anonymous
   `CPU_KLEIDIAI` buffer. Not measured on a phone, against the unsloth
   Q4_K_M files or otherwise.
+  - **Phones without dotprod since llama.cpp v1.1.0 (3.24.0-beta1; read
+    from upstream's `ggml-cpu/repack.cpp`, nothing measured):** ggml's own
+    `CPU_REPACK` gained NEON kernels for CPUs without dot product (the
+    `!ggml_cpu_has_dotprod()` branches). That test is a compile-time one,
+    so it holds for the baseline `armv8-a` library on every phone, and
+    there `CPU_REPACK` would copy Q4_0 and Q8_0 matmul weights, a tied
+    Q8_0 output head included, out of the model file's mapping into
+    anonymous memory at about the same size; at v1.0.0 nothing took them
+    on such a phone. On a phone with dotprod KleidiAI comes first and
+    takes those weights as before. Upper-bound estimates from the
+    catalogue files' tensor tables of what would move on a phone without
+    dotprod: Qwen 2.5 0.5B about 139 MiB, Gemma 3 1B about 310 MiB, Qwen
+    3.5 2B/4B/9B about 100/250/450 MiB, Gemma 4 E2B QAT about 1.0 GiB and
+    E4B QAT about 2.1 GiB; nothing for Qwen 2.5 1.5B, Llama 3.2 3B, Llama
+    3.1 8B, Mistral 7B, Gemma 3 4B, MedGemma or the Gemma 4 Q4_K_M files.
+    Those phones have the least memory to spare and the trade was never
+    measured, so `llama_jni.c` (`keep_weights_mapped`) loads models with
+    `use_extra_bufts = false` when `ggml_cpu_has_dotprod()` is 0 (the
+    baseline library) and `AT_HWCAP` lacks `HWCAP_ASIMDDP` (what the
+    KleidiAI glue reads). Every weight then stays in the file mapping, the
+    placement 3.23.0-beta1 had there, with no `CPU_REPACK` or KleidiAI
+    copy, and `meetily_llama` logs `no dotprod: weight repacking off,
+    weights stay in the file mapping`. The cost: those phones do not get
+    the new kernels' speed-up. Phones with dotprod and `:native-v82` are
+    unchanged. A phone without dotprod has to confirm it (the log line,
+    and no `CPU_REPACK model buffer size` line); `NoDotprodWeightsTest`
+    pins the condition in the source.
   - **What it costs (2026-11 reviews, read from v1.0.0's
-    `ggml-cpu/kleidiai/kleidiai.cpp`, `repack()` and `get_alloc_size()`;
-    nothing measured):** on any phone with dotprod (the whole v82 tier, and
-    baseline-tier phones that have it), KleidiAI takes every Q6_K matmul
+    `ggml-cpu/kleidiai/kleidiai.cpp`, `repack()` and `get_alloc_size()`,
+    which are unchanged at v1.1.1; nothing measured):** on any phone
+    with dotprod (the whole v82 tier, and baseline-tier phones that have
+    it), KleidiAI takes every Q6_K matmul
     weight: the output head and about half the `ffn_down`/`attn_v`
     tensors. A tied head counts: llama.cpp loads a second copy of
     `token_embd` for the output matmul, and that copy goes to KleidiAI. It
@@ -176,6 +210,10 @@ Baseline, verified in this repo:
   `Java_` entry points. llama.cpp v1.0.0 and whisper.cpp b5907 carry
   byte-identical ggml (all 22 public headers and the CMake files match),
   and CMake now fails the configure if ggml comes from anywhere else.
+  From 3.24.0-beta1 (llama.cpp v1.1.1, whisper.cpp `140136ef`) every
+  configure also compares the two engines' ggml in every file the build
+  compiles (121 at this pair) and stops on any difference, and CI checks the record it
+  leaves (README, Building locally).
   Compile flags per level are unchanged, so the SIGILL tiering is the same.
   `engine_log.c` holds the log forwarder both engines install.
   `NativeEngines.kt` loads the library once per process (warmed off the

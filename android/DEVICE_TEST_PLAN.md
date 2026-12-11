@@ -1,4 +1,4 @@
-# Recap device test plan: 3.23.0-beta1 (versionCode 118)
+# Recap device test plan: 3.24.0-beta1 (versionCode 119)
 
 Run this on your own phone before every upload. It condenses the several
 hundred checks in [PLAY_RELEASE.md](PLAY_RELEASE.md) §11 "Device checks"
@@ -7,40 +7,56 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
 (AAB) and accessibility. What blocks the first submission as a whole is in
 [RELEASE_BLOCKERS.md](RELEASE_BLOCKERS.md).
 
-- **Build under test:** 3.23.0-beta1 (versionCode 118), the security
-  fixes and the fixes of their review, plus the maintainer's version
-  bump. Use the CI build of the bump
-  commit: `android/dist/meetily-android.apk` on the Android branch, or
-  the `v3.23.0-beta1` GitHub prerelease asset (arm64-v8a only). The x86_64
-  APK is only in that run's `meetily-android-apk` workflow artifact. A
-  build that still reports 3.22.0-beta1 (117) is the unbumped tree: test
-  it if you must, but expect 117 wherever this plan says 118.
-- **Release checks of 3.23.0-beta1:** none of its fixes has run on a
-  phone yet. These steps decide whether it ships: S1.3 and S1.4
-  (installing over 3.22.0-beta1) and S1.6 (the leftover-file sweep on
-  that updated phone), which sit in 1.1 because they need the previous
-  build installed first; P0-12 (a share from another app asks first, and
-  a malformed share leaves a recording running); P1-14 (the malformed
+- **Build under test:** 3.24.0-beta1 (versionCode 119): the llama.cpp
+  v1.1.1 upgrade with whisper.cpp `140136ef`, faster library loading for
+  very large libraries, and the microphone turned off during a pause,
+  plus the maintainer's version bump. Use the CI build of the newest
+  commit on the Android branch (the bump, or the later commit that
+  records the two engine digests): `android/dist/meetily-android.apk`,
+  or the `v3.24.0-beta1` GitHub prerelease asset (arm64-v8a only). The
+  x86_64 APK is only in that run's `meetily-android-apk` workflow
+  artifact. A build that still reports 3.23.0-beta1 (118) is the
+  unbumped tree: test it if you must, but expect 118 wherever this plan
+  says 119. For the engine gates use a phone that loads
+  `libmeetily_native_v82.so` (tag `meetily_native`), which needs dot
+  product and half-precision instructions on every core.
+- **Release gates of 3.24.0-beta1:** none of its changes has run on a
+  phone, or been built with the NDK, yet. These steps decide whether it
+  ships, and none may be skipped before a Play upload: **section 6**:
+  the engine gates (P0-4, then 6.E2 with one model per architecture,
+  6.E4 and 6.E5, on the phone with dot product, once both engine
+  digests are recorded and confirmed: RELEASE_BLOCKERS.md B1), the
+  microphone gates (6.M1, 6.M3 and 6.M7) and the large-library gates
+  (6.L1, 6.L2, 6.L4, 6.L5 and 6.L9, and 6.L7 where a phone with an app
+  heap of 128 MB or less is at hand); and S1.3, S1.4 and S1.6
+  (installing over 3.23.0-beta1, and the leftover-file sweep on that
+  updated phone), which sit in 1.1 because they need the previous build
+  installed first. The large-library steps restore thousands of made-up
+  meetings: run them on a test phone or a test profile only, never on a
+  phone with real meetings.
+- **Release checks of 3.23.0-beta1 still open:** unless they have passed
+  on a phone already, P0-12 (a share from another app asks first, and a
+  malformed share leaves a recording running); P1-14 (the malformed
   shares on Android 9 to 12, on a second phone, among them the launches
   with autofill extras and with unreadable extras that the review fixes
-  now refuse; without such a phone, the release needs a written
-  decision); and P1-15 (the approved
-  certificate, whose checks 1 to 5 decide whether that feature may be
-  described as working). Section 5 holds the rest of the fixes, by area.
+  refuse; without such a phone, the release needs a written decision);
+  and P1-15 (the approved certificate, whose checks 1 to 5 decide
+  whether that feature may be described as working). Section 5 holds the
+  rest of 3.23.0-beta1's fixes, by area.
 - **Not the shipping build:** until the support address and the policy's
   effective date are filled in (RELEASE_BLOCKERS.md A8, A9), the app still
   shows `support@example.com` and "[effective date]". Run section R on the
   build you finally upload.
-- **Budget:** about 3 hours for the core path: the security fixes of
-  3.23.0-beta1 roughly double what was a 90-minute pass. Items marked
-  **(+)** are extras: skip them first. With only 90 minutes, do 1.1
-  (it holds three release checks), 1.2 to 1.5 of Setup, then the other
-  release checks (P0-12, P1-15 if the server of S0.4 is set up, and P1-14
-  if you have the second phone), then P0-1 to P0-5, P0-9 to P0-11, P1-9
-  (crash recovery), 5.C2 (reminders) and 5.D2 (the recording
-  notification on a locked phone). That order puts what decides the
-  release first, then the paths where a failure would lose data or stop
-  a recording.
+- **Budget:** about 4 to 5 hours for the core path, plus model downloads
+  and making and restoring the large test library: 3.24.0-beta1's
+  gates add about an hour and a half to 3.23.0-beta1's 3 hours. Items
+  marked **(+)** are extras: skip them first. With only 90 minutes, do
+  1.1 (it holds three release checks), 1.2 to 1.5 of Setup, P0-1 to
+  P0-5 (P0-4 is an engine gate), then 6.M1, 6.M3, 6.M7 and 6.E4; the
+  other gates of section 6 need a session of their own (the model
+  downloads of 6.E and the test library of 6.L), and so do P0-12, P1-14
+  and P1-15. That order puts what decides the release first, then the
+  paths where a failure would lose data or stop a recording.
 
 | Part | Core | With (+) |
 |---|---|---|
@@ -49,6 +65,7 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
 | 3. P1 riskiest paths (Batches 2 to 7, the review fixes and two release checks) | 50 min, plus 15 on a second phone (P1-14) | 80 min |
 | 4. P2 platform specifics | 8 min | 25 min |
 | 5. Security fixes of 3.23.0-beta1 | 55 min (45 without the AI server) | about 8 hours more, plus model downloads, an hour's wait (5.C3), a 20-minute one (5.F14) and a two-day one (5.F15) |
+| 6. Changes of 3.24.0-beta1 (release gates) | 95 min (6.E 45, 6.L 30, 6.M 20), plus model downloads and the test library's restore | about 6 hours more, plus the other phones 6.E and 6.M name, a 2-hour pause (6.M5) and every catalogue model |
 | W. Wrap-up: clean-install restore | 5 min | 15 min |
 | R. Final-build re-smoke (on the build you upload) | 5 min | 5 min |
 
@@ -56,16 +73,16 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
 
 - Each step is an action, then **Expect:** what the app must do. Text in
   quotes is what the app shows, checked against `res/values/strings*.xml`
-  of 3.23.0-beta1; `…` stands for a variable part (a name, a time, a
+  of 3.24.0-beta1; `…` stands for a variable part (a name, a time, a
   count) or a sentence cut short. Wording that differs from this plan is a
   minor finding, not a failure. Every expectation comes from reading the
   code and its unit tests: nothing here has been watched on a device yet,
-  and nothing of 3.23.0-beta1 has run on one.
+  and nothing of 3.23.0-beta1 or 3.24.0-beta1 has run on one.
 - **Covers:** names the PLAY_RELEASE.md §11 "Device checks" items the step
   satisfies, as `GROUP n` (the n-th checkbox in that group; the legend is
   at the end), each marked **full** or **partial**. Tick an item in
   PLAY_RELEASE.md only when every step that covers it in full has passed.
-  For a partial one, add a dated note beside the item ("3.23.0-beta1, one
+  For a partial one, add a dated note beside the item ("3.24.0-beta1, one
   phone, no VLC") instead of ticking it. **PD** points to §11 "Product
   decisions": behaviour that is deliberate, so do not file it as a bug.
 - **Stop rule:** any P0 failure blocks the upload. A P1 or P2 failure
@@ -73,7 +90,8 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
   sends meeting content where the app promises not to (lock screen, media
   controls, a server it did not approve); otherwise triage it. Steps
   marked **(P0)** or **(P1)** outside sections 2 and 3 (in 1.1) count as
-  P0 or P1. A failure in section 5 follows the P1 rule.
+  P0 or P1. A failure in section 5 follows the P1 rule, and so does one
+  in section 6, except that a failed gate there blocks the upload.
 - **Three habits the app expects:**
   - In Settings, most switches take effect only when you tap **Save
     settings** at the bottom. Pickers and dialogs save at once (the theme,
@@ -103,17 +121,17 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
 
 ### 1.0 Before the session (on the computer, not timed)
 
-- [ ] **S0.1 Get the APKs and check the signer.** You need the 3.23.0-beta1
+- [ ] **S0.1 Get the APKs and check the signer.** You need the 3.24.0-beta1
   APK (above) and, for the upgrade in 1.1, the previous release, taken
   from git, where nothing can replace it:
-  `git fetch origin && git show a0c9df1:android/dist/meetily-android.apk > old.apk`
-  (the 3.22.0-beta1 build of `b37351c`). Not `gh release download
-  v3.22.0-beta1`: CI re-uploads that release's asset (`--clobber`) for
-  every build whose version still reads 3.22.0-beta1, and it already did
-  for the build changes of this release, so before the bump it holds
-  new code. Check that `aapt2 dump badging old.apk | head -1` (Android
-  build-tools, where `apksigner` is too) shows `versionCode='117'` and
-  `versionName='3.22.0-beta1'`.
+  `git fetch origin && git show a12c5d7:android/dist/meetily-android.apk > old.apk`
+  (the 3.23.0-beta1 build of `901b335`). Not `gh release download
+  v3.23.0-beta1`: CI re-uploads that release's asset (`--clobber`) for
+  every build whose version still reads 3.23.0-beta1, so a push of this
+  release's changes without the bump would have replaced it with new
+  code. Check that `aapt2 dump badging old.apk | head -1` (Android
+  build-tools, where `apksigner` is too) shows `versionCode='118'` and
+  `versionName='3.23.0-beta1'`.
   Run `apksigner verify --print-certs meetily-android.apk | grep SHA-256`
   on both and compare with the upload certificate in PLAY_RELEASE.md §1
   (`83:97:D1:…:F0:34`). `apksigner` prints the digest as lowercase hex
@@ -124,7 +142,7 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
   meetily-android.apk`.
   **Expect:** the same SHA-256 for both. `apk_cert.py` prints the upload
   certificate's fingerprint followed by `[v2]`, and `sha256sum` equals the
-  "SHA-256:" line of the `v3.23.0-beta1` release notes, which also name
+  "SHA-256:" line of the `v3.24.0-beta1` release notes, which also name
   the commit it was built from. A different certificate means a
   debug-signed APK, such as the `meetily-android-apk-debug-signed` run
   artifact: from 3.23.0-beta1 CI publishes only what its sign job signed
@@ -230,7 +248,7 @@ socat -v OPENSSL-LISTEN:8443,reuseaddr,fork,cert=cert.pem,key=key.pem,verify=0 T
 
 - [ ] **S0.5 Save the helpers for section 5.** `make_reminders.py` writes a
   plain backup holding one meeting whose action items have reminders, at
-  times counted from the moment you run it (5.C runs it, and S1.2c (+)).
+  times counted from the moment you run it (5.C runs it).
   `make_meetings.py` writes a plain backup of many meetings with one
   reminder each, or one meeting with a very long task (5.C6 to 5.C8 and
   5.I8, (+) only). The caption files are for 5.A5 (+) only. All three were run
@@ -300,9 +318,39 @@ with open("late_cue.vtt", "w") as f:
 EOF
 ```
 
-### 1.1 Upgrade from 3.22.0-beta1 (20 min; release checks)
+- [ ] **S0.6 Make the large test library (for 6.L; about 10 minutes).**
+  From the repository root:
+  `python3 android/scripts/make_test_backup.py --hours 3000 --captions 20 ~/recap-test/library.zip`
+  writes a plain, unencrypted Recap backup of made-up meetings: 3,000
+  one-hour recorded meetings (about 220 KB each, every word timed,
+  eight hours apart going back from now) and 20 meetings the size of a
+  caption import at the share limits (about 6 MB each), about 800 MB
+  unpacked; `--hours 1000 --captions 0` makes a quicker one. It uses
+  Python's standard library only and sends nothing anywhere. **Restore
+  it only on a test phone or a test profile** (a separate Android user
+  with nothing of yours in it), never on a phone or profile with real
+  meetings: the only way back is deleting thousands of meetings. For
+  6.L11 and 6.L14 also make caption files at the share limits, just
+  under 4 MB and 200,000 lines each, to share one at a time later (one
+  share takes at most 200,000 lines in all):
 
-Sideloaded beta users go from 117 to 118, so check the upgrade on a small
+```bash
+mkdir -p ~/recap-test/bigcaps && cd ~/recap-test/bigcaps
+python3 - <<'EOF'
+def ts(s):
+    return f"{s // 3600:02d}:{s // 60 % 60:02d}:{s % 60:02d}.000"
+for n in range(1, 46):
+    with open(f"cap_{n:02d}.vtt", "w") as f:
+        f.write("WEBVTT\n\n")
+        for i in range(66000):
+            f.write(f"{ts(2 * i)} --> {ts(2 * i + 1)}\nCaption line {i:05d} of file {n:02d}.\n\n")
+EOF
+ls -l | head -3   # each file is 4,092,008 bytes (under the 4 MB limit) and 198,002 lines
+```
+
+### 1.1 Upgrade from 3.23.0-beta1 (20 min; release checks)
+
+Sideloaded beta users go from 118 to 119, so check the upgrade on a small
 library made with the old build. S1.3 and S1.4 are release checks that
 count as P0, and S1.6 one that counts as P1 (stop rule in "How to read a
 step"); they sit here because they need the previous build installed
@@ -322,7 +370,7 @@ otherwise these release checks stay open.
   **Expect:** "Backup saved"; the picker suggests
   `recap-backup.recapbak`. This file is your way back in W4.
   Covers: setup.
-- [ ] **S1.2a Build a small library on 3.22.0-beta1.** Push the test
+- [ ] **S1.2a Build a small library on 3.23.0-beta1.** Push the test
   files first (1.3's command). `adb uninstall com.recap.mobile; adb
   install old.apk`, open it, **Choose later**. Download Whisper Base in
   Settings → Transcription; in Settings → Summaries turn "Use an LLM for
@@ -331,82 +379,80 @@ otherwise these release checks stay open.
   line's text. On that meeting add a photo (Photos → **Gallery**) and a
   file (Files → **Attach file** → `notes.txt`), and make a clear-voice
   copy (player → **Clear voice** → **Make copy**). Record a second short
-  meeting and delete it, so it sits in Recently deleted. Settings → Data →
-  **Export backup** → **Encrypt** → save it as `old-short.recapbak`, with
-  an 8-character passphrase (this build accepts 6).
+  meeting and delete it, so it sits in Recently deleted. Star the first
+  meeting and give it the tag `upgrade`. Settings → Data → **Export
+  backup** → **Encrypt** → save it as `old-short.recapbak`, with a
+  10-character passphrase (this build's minimum). Write down the home
+  list as it shows: each row's title, date, line count, speakers,
+  "Summary ready", tags and star, and the count line.
   **Expect:** nothing new; this is the old build.
 - [ ] **S1.2b (+)** With the server of S0.4 running: switch Settings →
   Summaries to **Private endpoint**, address `http://<IP>:11434/v1`,
-  model `llama3.2:1b`, **Save settings**, summarise the first meeting
-  once with another style, and switch back to **On-device**. Rename the
-  first meeting "Weekly sync" and summarise it with **Standup (by
-  person)**.
-- [ ] **S1.2c (+)** On the computer run `cd ~/recap-test && python3
-  make_reminders.py old-trash.zip "Old trash" 2 2880 1440` (two reminders,
-  two and three days ahead) and push it (`adb push old-trash.zip
-  /sdcard/Download/RecapTest/`). On the old build, Settings → Data →
-  **Restore** → `old-trash.zip`, then delete the "Old trash" meeting from
-  home, so it sits in Recently deleted with its alarms (this build leaves
-  them). Do not reboot. Run `adb shell dumpsys alarm | grep -c
-  com.meetily.mobile.reminder.ACTION_ITEM` and note the count.
-- [ ] **S1.2d** Long-press up to three of the first meeting's action items
+  model `llama3.2:1b`, **Save settings**, confirm the address and the
+  network when Save asks, summarise the first meeting once with another
+  style, and switch back to **On-device**. Rename the first meeting
+  "Weekly sync" and summarise it with **Standup (by person)**.
+- [ ] **S1.2c** Long-press up to three of the first meeting's action items
   → **Remind me…**, at 5, 6 and 7 minutes from now. (+) Then **Import a
   recording** → `team_sync_long.m4a`, and run `adb shell am force-stop
   com.recap.mobile` as soon as the import screen shows; do not open the
   old build again (this leaves a cut-off copy for S1.6). Go straight on
   to S1.3.
-- [ ] **S1.3 (P0) Install over 3.22.0-beta1.** `adb install -r
+- [ ] **S1.3 (P0) Install over 3.23.0-beta1.** `adb install -r
   meetily-android.apk`, then
   `adb shell dumpsys package com.recap.mobile | grep -E 'versionName|versionCode|targetSdk'`.
-  **Expect:** `Success`, `versionCode=118`, `targetSdk=36`,
-  `versionName=3.23.0-beta1`. `INSTALL_FAILED_UPDATE_INCOMPATIBLE` means a
+  **Expect:** `Success`, `versionCode=119`, `targetSdk=36`,
+  `versionName=3.24.0-beta1`. `INSTALL_FAILED_UPDATE_INCOMPATIBLE` means a
   different signing key: see S0.1.
   Covers: SEC 9 (partial: the install).
-- [ ] **S1.4 (P0)** Open Recap and stay on home for a few minutes. Look
-  over the first meeting, then record 30 seconds, Finish, and summarise
-  the new recording. (+) To check the update path without an app start
-  too, wait for the first of S1.2d's reminders before opening Recap. (+)
-  After S1.2c, run S1.2c's count again once Recap has opened.
+- [ ] **S1.4 (P0)** Run `adb logcat -s MainActivity meetily_native
+  meetily_llama` in a second terminal. Open Recap and stay on home for a
+  few minutes. Look over the first meeting, then record 30 seconds,
+  Finish, and summarise the new recording. (+) To check the update path
+  without an app start too, wait for the first of S1.2c's reminders
+  before opening Recap.
   **Expect:** no crash and no crash prompt, and no prompt about the
-  import cut off in S1.2d. The reminders arrive within a few minutes of
-  their times, each once. The first meeting plays, shows its summary,
-  keeps its edited line, shows its photo, opens its file and plays its
-  clear-voice copy; Recently deleted still holds the deleted one.
-  Settings still shows Whisper Base and Qwen 2.5 0.5B, downloaded and
-  selected. The new recording gets its transcript from Whisper Base, and
-  Qwen 2.5 0.5B writes its summary, with no "not the model Recap
-  expects" message (3.23.0-beta1 checks an on-device AI file before each
-  load, including one an older build downloaded). (+) The first reminder
-  arrives on time with Recap not yet opened. (+) After S1.2c the count is
-  two lower than noted: the first start cancelled the older build's
-  alarms for the meeting in Recently deleted.
+  import cut off in S1.2c. The reminders arrive within a few minutes of
+  their times, each once. The home list shows the same rows, in the same
+  order, as you wrote down in S1.2a, and the first `library: N meetings,
+  R read, 0 too large, T ms` line has R equal to N (the home list's
+  cards belong to the installed build, so the first list after an
+  update reads every meeting); a later one, after Home and back, has `0
+  read`. `meetily_native` logs `loaded libmeetily_native_v82.so` (or
+  `libmeetily_native.so` on a phone without dot product), with no
+  `UnsatisfiedLinkError` and no `did not load`. The first meeting plays,
+  shows its summary, keeps its edited line, star and tag, shows its
+  photo, opens its file and plays its clear-voice copy; Recently deleted
+  still holds the deleted one. Settings still shows Whisper Base and
+  Qwen 2.5 0.5B, downloaded and selected. The new recording gets its
+  transcript from Whisper Base, and Qwen 2.5 0.5B, the file the old
+  build downloaded, writes its summary on the new engine: `local model
+  loaded (…)` and `prompt: … jinja=1` (tag `meetily_llama`), with no
+  "not the model Recap expects" message. (+) The first reminder arrives
+  on time with Recap not yet opened.
   Covers: SEC 9 (full, with S0.1 and S1.3), SEC 10 (partial: reminders
   across the update), SEC 17 (partial: a model the old build
-  downloaded); the prerequisite for every upgrade item (PRIV 2,
-  SHERPA 4), no single item.
+  downloaded), ENGUP 1 (full), BIGLIB 2 (partial: a small library); the
+  prerequisite for every upgrade item (PRIV 2, SHERPA 4), no single
+  item.
 - [ ] **S1.5** Settings → Data → **Restore** → `old-short.recapbak` → its
-  8-character passphrase.
-  **Expect:** the passphrase is accepted: the 10-character minimum is for
-  new backups only (PD: backup passphrase). "Meetings already on this
+  passphrase.
+  **Expect:** the passphrase is accepted. "Meetings already on this
   phone" → **Keep this phone's** → "Restored 0 meeting(s)" and "1 meeting
-  already on this phone was kept as it is here."
-  Covers: SEC 11 (partial: an older, shorter passphrase).
+  already on this phone was kept as it is here." Back on home, the
+  `MainActivity` line has R equal to N again: a restore always deletes
+  the home list's card cache before it starts.
+  Covers: SEC 11 (partial: a backup the previous build made), BIGLIB 9
+  (partial: a small restore that keeps this phone's meetings).
 - [ ] **S1.5 (+)** If you did S1.2b: (a) switch Settings → Summaries to
   **Private endpoint** (the address is kept) and summarise the first
-  meeting. Then **Save settings**, answer, and summarise again. Switch
-  back to **On-device**. (b) Record 20 s, rename it "Weekly sync" and tap
-  **Summarize**. (c) If you have a cloud AI provider's https address and
-  key, you can run S1.2b with those instead, plus "Summarise after the
-  meeting" on (and **Send automatically**); then, here, open Settings, tap
-  **Save settings**, and end a short recording.
-  **Expect:** (a) a summary made on the phone, headed "Open Settings and
-  tap Save to confirm the plain http address <IP>. Until then nothing is
-  sent to it.", and no new line in Ollama's terminal; Save asks "Use this
-  address on this network?"; after **Use on this network**, the server
-  writes the summary. (b) "Summary style" has **Standup (by person)**
-  selected: the style remembered for a title survives the update (it is
-  now stored against a fingerprint of the title). (c) Save asks nothing,
-  and the automatic summary runs with the key sent (no 401 or 403).
+  meeting on the same network as in S1.2b. (b) Record 20 s, rename it
+  "Weekly sync" and tap **Summarize**.
+  **Expect:** (a) the server writes the summary without Save asking
+  anything first: the address and network confirmed on 3.23.0-beta1
+  survive the update. (b) "Summary style" has **Standup (by person)**
+  selected: the style remembered for a title survives the update.
+  Switch back to **On-device**.
   Covers: SEC 7 (partial: the update).
 - [ ] **S1.6 (P1) The leftover-file sweep on this updated phone.** Wait
   until nothing runs (no progress card on home). Settings → Data →
@@ -416,13 +462,12 @@ otherwise these release checks stay open.
   the date two days ahead. Run `adb shell am force-stop com.recap.mobile`,
   open Recap, wait a minute, then run `adb logcat -d -s OrphanSweep`. Set
   the date back to automatic.
-  **Expect:** the log has `nothing to remove`, or, after S1.2d's (+),
+  **Expect:** the log has `nothing to remove`, or, after S1.2c's (+),
   `removed: photos=0 attachments=0 audio=1`; it never names a file.
   (`skipped: busy` means something was still running: wait and repeat.)
   The first meeting still plays, with its clear-voice copy, photo and
   file; the 30-second one plays; the meeting in Recently deleted restores
-  with its audio. (+) After S1.2c, restore "Old trash" from Recently
-  deleted too and count again: two more, its reminders armed again. Storage shows the same "Photos and attachments", and the
+  with its audio. Storage shows the same "Photos and attachments", and the
   same "Meeting audio" less the cut-off copy, if there was one. A real
   file gone here is lost meeting data: a blocker (PD: leftover files).
   Covers: SEC 14 (partial: the sweep on an updated phone).
@@ -492,7 +537,7 @@ adb logcat -c
 # Terminal 1: everything, to attach to a failure report
 adb logcat -v threadtime > ~/recap-test/logcat-$(date +%Y%m%d-%H%M).txt
 # Terminal 2: what to watch while testing
-adb logcat -v time | grep --line-buffered -E 'com\.recap\.mobile|meetily_|SherpaEmbedder|RecapMeetingPlayback|sherpa-onnx|FATAL EXCEPTION|AndroidRuntime|DidNotStopInTime'
+adb logcat -v time | grep --line-buffered -E 'com\.recap\.mobile|meetily_|SherpaEmbedder|RecapMeetingPlayback|sherpa-onnx|MainActivity|OrphanSweep|FATAL EXCEPTION|AndroidRuntime|DidNotStopInTime'
 ```
 
 Recap logs only the shape of its work, never transcript or prompt text.
@@ -560,12 +605,16 @@ S1.3 and S1.4, in 1.1, are P0 steps too.
   then Resume. Press Home, pull down Quick Settings and tap the **Record
   meeting** tile. Then lock the phone for 30 s and unlock.
   **Expect:** while paused there is no Mark moment (Android 16: the chip
-  reads "Paused"); after Resume the time runs again. The tile opens the
+  reads "Paused"), and on Android 12 and later the microphone indicator
+  goes off within a few seconds and comes back on Resume (3.24.0-beta1:
+  Pause turns the microphone off; 6.M has the rest); after Resume the
+  time runs again. The tile opens the
   same recording screen, its timer still running (3.22.0-beta1: no second
   screen). After the lock the recording is still running and its time
   kept counting.
   Covers: MARK 3 (partial), LU 2 (partial: Paused), RF 13 (partial: the
-  tile; Back is checked in P0-2e).
+  tile; Back is checked in P0-2e), MICOFF 1 (partial: the screen's
+  Pause, live transcription off).
 - [ ] **P0-2e** Tap **Finish**.
   **Expect:** Android 16: the chip reads "Saving" briefly, then the
   notification goes. The meeting page opens (if "Does this follow on from
@@ -602,6 +651,10 @@ S1.3 and S1.4, in 1.1, are P0 steps too.
   only), CONT 14 (partial: marks land on lines), VAD 2 (partial: the
   after-meeting transcript; the live part is P1-10).
 ### P0-4 Summarise and ask (5 min)
+
+From 3.24.0-beta1 this is one of the engine gates (section 6.E): run it
+on the phone with dot-product instructions, on llama.cpp v1.1.1. The
+expected log lines are unchanged.
 
 - [ ] **P0-4a** On M1 tap the sparkle (**Summarize**) in the toolbar, or
   **Generate summary**.
@@ -1670,7 +1723,7 @@ While each job below runs, run
 The fixes of this release, and those of their review, that the earlier
 parts do not reach, by area.
 Its release checks are elsewhere: S1.3, S1.4 and S1.6 (installing over
-3.22.0-beta1, and the leftover-file sweep), P0-12 (sharing asks first),
+the previous build, and the leftover-file sweep), P0-12 (sharing asks first),
 P1-14 (malformed shares on Android 9 to 12) and P1-15 (the approved
 certificate). Build and install has no part of its own here: it is S0.1,
 S1.3, S1.4 and extra C. Run the parts in order: 5.D turns app lock on and
@@ -2704,6 +2757,490 @@ one.
   recordings, photos and attachments.
   Covers: SEC 14 (partial: erasing).
 
+## 6. Changes of 3.24.0-beta1 (95 min core; release gates)
+
+The three changes of this release. None has run on a phone, and the
+engines have not been built with the NDK before this build's CI run.
+Their gates (marked **gate**) block any Play upload, whatever else
+passes. Run 6.E on the main phone, which must have dot-product
+instructions; 6.L only on a test phone or a test profile with the
+generated library of S0.6, never on a phone with real meetings; and 6.M
+on the main phone, with the extra phones its steps name where you have
+them. Where a step compares with 3.23.0-beta1, take the 3.23.0-beta1
+figures on the same phone before S1.3, or on a second phone of the same
+model kept on `old.apk`.
+
+### 6.E Engine upgrade: llama.cpp v1.1.1 and whisper.cpp 140136ef (45 min core, plus model downloads)
+
+llama.cpp moves from v1.0.0 to v1.1.1, which fixes CVE-2026-133710, and
+whisper.cpp from b5907 to master commit `140136ef`, so both keep one
+ggml. ggml's ARM kernels, the Gemma 4 graph and the tokeniser changed
+upstream: summaries and transcripts may differ a little from
+3.23.0-beta1's, and speed may move either way. On a phone without dot
+product, models now load with weight repacking off, keeping
+3.23.0-beta1's memory layout. Phones: **P1**, the main phone (arm64 with
+dot product and fp16, 8 GB or more); **P2** (+), a 12 GB or larger
+flagship from 2025 or later, with SME2 if possible; **P3** (+), a phone
+without dot product (Cortex-A53/A73 class). Keep terminal 2 of 1.4
+running. The gates are P0-4, 6.E2, 6.E4 and 6.E5, on P1, once both
+engine digests are recorded and confirmed (RELEASE_BLOCKERS.md B1).
+
+- [ ] **6.E1** (1 min) After S1.4, or after S2.1's clean install, find
+  the first `meetily_native` line.
+  **Expect:** `loaded libmeetily_native_v82.so` on P1 (on a phone
+  without dot product, `loaded libmeetily_native.so`), and no
+  `UnsatisfiedLinkError`, `did not load` or `native engines
+  unavailable`.
+  Covers: ENGUP 1 (full, with S1.4).
+- [ ] **6.E2 Gate: one model per architecture** (25 min, plus about
+  5 GB of downloads) On P1, in Settings → Summaries → **Manage AI
+  models**, download and select in turn Qwen 2.5 0.5B (`qwen2`; Qwen 2.5
+  1.5B from S2.3 counts too), Llama 3.2 3B (`llama`), Gemma 3 1B
+  (`gemma3`), Gemma 4 E2B (`gemma4`) and Qwen 3.5 2B (`qwen35`). With
+  each, summarise M1 with **General minutes**, then on its Summary tab
+  ask what was decided, and ask a follow-up.
+  **Expect:** for each, `local model loaded (n_ctx=…, requested …,
+  trained …; n_swa=…)` and `prompt: … jinja=1` (tag `meetily_llama`),
+  never `jinja render unavailable … falling back to the matcher`; a sane
+  summary (no runaway repetition, no visible think block, no
+  `<|im_end|>`, `<turn|>`, `<|channel>` or `[INST]` text); an answer,
+  and `reusing N cached prompt tokens` on the follow-up. Content similar
+  to 3.23.0-beta1's for the same model and style, not identical. A model
+  that fails to load shows the same error as in 3.23.0-beta1, never a
+  crash. Delete the models you do not need afterwards.
+  Covers: ENGUP 2 (partial: one model per architecture), ENGUP 3
+  (partial: the `jinja=1` lines), ENG 1 (partial).
+- [ ] **6.E2b (+)** (1 hour or more, and the downloads) The rest of the
+  15 catalogue models where RAM allows: Gemma 3 4B and MedGemma 4B,
+  Gemma 4 E2B QAT, Qwen 3.5 4B; on P2 also Mistral 7B v0.3, Llama 3.1
+  8B, Gemma 4 E4B and E4B QAT; Qwen 3.5 9B on a 16 GB phone. The same
+  steps and expectations as 6.E2.
+  Covers: ENGUP 2 (full, with 6.E2).
+- [ ] **6.E3 (+)** (10 min) Chat templates and the control-token guard.
+  Import a transcript whose lines contain `<|im_end|>`, `<end_of_turn>`,
+  `<turn|>` and `[INST]` in their middle (a copy of `zoom_call.transcript.vtt`
+  with those added to its cue text), and summarise it with Qwen 2.5,
+  Gemma 3 and Gemma 4. Also summarise with Gemma 4 E2B QAT, a Qwen 3.5
+  model and, on P2, Mistral 7B v0.3.
+  **Expect:** logcat `prompt: N message span(s) spelled a control token;
+  tokenised them as plain text`, and each summary covers the text after
+  those markers. Gemma 4 (both builds) shows no thought-channel text,
+  Qwen 3.5 no `<think>` block, and Mistral 7B v0.3 says `jinja=1` and
+  follows the style's instructions.
+  Covers: ENGUP 3 (full, with 6.E2).
+- [ ] **6.E4 Gate: stopping a generation and a transcription** (5 min)
+  A summary on the phone is stopped by unplugging the charger when it
+  waits for one. With Gemma 3 4B or Qwen 3.5 4B selected, set
+  Settings → Transcription → "When to summarise" to the charging option
+  (its row reads "Run: …"), record 1 minute with the phone unplugged and
+  Finish; plug the charger in, and unplug it again within the first
+  seconds of the summary's progress (while it reads the prompt). Repeat,
+  unplugging during the writing. Then import `team_sync_long.m4a` with
+  Whisper Small Q and **Cancel** it midway; import it again with the
+  spoken language on Auto-detect and Cancel within the first seconds.
+  Put "When to summarise" back afterwards.
+  **Expect:** each summary stops within about a second, with "Stopped —
+  charger unplugged", no partial summary is saved, and logcat
+  (`meetily_llama`) shows `generation was stopped`; the summary waits
+  for the next charge. Each import stops promptly, with `whisper_full
+  stopped on request` (tag `meetily_whisper`). No crash, and the app
+  stays usable.
+  Covers: ENGUP 4 (full on P1; P3's load time is 6.E9).
+- [ ] **6.E5 Gate: each Whisper model** (14 min, plus about 2 GB of
+  downloads) Cut a 2-minute clip (`ffmpeg -ss 120 -t 120 -i "$SRC" -vn
+  -c:a aac -b:a 96k two_min.m4a`), push it, and import it once with each
+  of the 9 Whisper models (pick the model in the import's model sheet):
+  Tiny, Base, Small Q and Small, each English and multilingual, and
+  Large v3 Turbo Q.
+  **Expect:** each transcript has the same or nearly the same words as
+  3.23.0-beta1's from the same model. Logcat shows `whisper_full: 2
+  encoder pass(es)` on the first auto-language call of a file, then 1.
+  Covers: ENGUP 5 (full).
+- [ ] **6.E6 (+)** (5 min) Play one of those back with its transcript
+  open; record 2 minutes with live transcription on and Whisper Base;
+  import a Japanese or Chinese clip.
+  **Expect:** the word highlight follows the words; live words appear
+  as before; the CJK transcript has one record per character, never a
+  single 28-second "word".
+  Covers: ENGUP 6 (full).
+- [ ] **6.E7 (+)** (5 min) With Settings → Transcription → "Skip silence
+  with speech detection" on, import a file with long silences, with
+  Whisper and with Parakeet.
+  **Expect:** `VAD model loaded`, no `self-test failed` and no `speech
+  gate off` (tag `meetily_vad`); the same transcript in a similar time
+  as 3.23.0-beta1.
+  Covers: ENGUP 7 (full).
+- [ ] **6.E8 (+)** (10 min) KleidiAI and buffers on P1, and on P2 if you
+  have it. Load in turn Qwen 2.5 0.5B, Gemma 3 1B, Qwen 3.5 2B and Gemma 4
+  E2B QAT (a summary each), with `adb logcat -s meetily_ggml
+  meetily_llama` running.
+  **Expect:** `kleidiai: primary q8 kernel feature DOTPROD` or `I8MM`,
+  and `kleidiai: SME disabled`, once per process. Every `… model buffer
+  size = N MiB` line (`CPU_Mapped`, `CPU_REPACK`, `CPU_KLEIDIAI`) is
+  identical to 3.23.0-beta1's for the same model. No `no dotprod: weight
+  repacking off` line. On a phone that loads `libmeetily_native.so` but
+  has dot product, the lines are identical too.
+  Covers: ENGUP 8 (full).
+- [ ] **6.E9 (+)** (15 min) On P3, a phone without dot product: load Qwen
+  2.5 0.5B and Gemma 3 1B (and Gemma 4 E2B QAT if RAM allows), timing
+  each from the tap to `local model loaded`, and summarise M1-sized
+  meetings with them; transcribe with Whisper Base.
+  **Expect:** before each load, `no dotprod: weight repacking off,
+  weights stay in the file mapping` (tag `meetily_llama`); no
+  `CPU_REPACK model buffer size` line; buffer lines and load times like
+  3.23.0-beta1's; the summaries and the transcript complete without a
+  low-memory kill (`lowmemorykiller` or `am_kill` in logcat). Without
+  such a phone this stays unverified: say so in the sign-off.
+  Covers: ENGUP 9 (full).
+- [ ] **6.E10 (+)** (1 hour) Memory and speed against 3.23.0-beta1, same
+  phone, meeting, model and style, in airplane mode, charged, screen on:
+  Qwen 2.5 1.5B and Gemma 4 E2B QAT on P1, Llama 3.1 8B on P2. Run
+  `while true; do adb shell dumpsys meminfo com.recap.mobile | grep
+  'TOTAL PSS'; sleep 1; done` from the tap to the end. Also time a
+  Whisper Small Q import of a 10-minute file, and on P2 summarise a
+  30-minute meeting with Gemma 4 E4B.
+  **Expect:** time to the first word, total time, tokens/s if shown and
+  peak PSS within 15% (time) and 10% (PSS) of 3.23.0-beta1's; flag
+  anything beyond. No low-memory kill on P2.
+  Covers: ENGUP 10 (full).
+
+### 6.L Large library (30 min core, on a test phone or test profile only)
+
+The home list now holds a small card per meeting, read again only when
+its file changed and kept between runs in the app's cache storage; the
+home search keeps meeting text within a quarter of the app's memory and
+reads the rest from the files; whole-library features read one meeting
+at a time. The measuring tool is `adb logcat -s MainActivity`: one line
+per home-list load, `library: N meetings, R read, S too large, T ms` (R
+is how many meeting files that load read, S how many it left out for
+their size). Nothing here was measured on a phone; a desktop JVM listed
+3,000 hour-long meetings in 3.8 s the first time, 36 to 40 ms after
+that, and 105 ms from the cache file after a restart. Gates: 6.L1,
+6.L2, 6.L4, 6.L5 and 6.L9, and 6.L7 where a phone with an app heap of
+128 MB or less is at hand. Run 6.L2 first: it uninstalls Recap to
+install 3.23.0-beta1, which deletes everything Recap holds there,
+including the library 6.L0 restores.
+
+- [ ] **6.L0** (5 min, plus the restore) On the test phone or test
+  profile, run `adb shell getprop dalvik.vm.heapgrowthlimit` and note the
+  app heap (256 MB or less is the case to test; one with 512 MB to
+  compare, if you have it). `adb push ~/recap-test/library.zip
+  /sdcard/Download/RecapTest/`, then Settings → Data → **Restore** →
+  `library.zip`, answer the plain-zip question, and wait.
+  **Expect:** the restore reports the meetings it added (3,020 with
+  S0.6's command); note anything else it says. Back on home the list
+  appears, with the count line matching.
+  Covers: setup.
+- [ ] **6.L1 Gate: first and later loads** (4 min) Force-stop Recap,
+  clear its cache (Settings → Apps → Recap → Storage → **Clear cache**)
+  and open it. Then press Home and return. Then force-stop and open
+  again, with the cache kept.
+  **Expect:** first, a line with R equal to N (every file read) and a T
+  of seconds; after Home and back, `0 read` and T in tens of
+  milliseconds; after the force-stop, `0 read` (or a few: meetings saved
+  in the 2 s before the last list) and a short T. "N meetings" on the
+  count line equals the number of meetings each time, and no meeting is
+  missing or empty.
+  Covers: BIGLIB 1 (full).
+- [ ] **6.L2 Gate: the same list across the update** (6 min; run it
+  before 6.L0, since it reinstalls Recap) S1.4 checks this on a small
+  library; here on a larger one that 3.23.0-beta1 can still list. On the
+  test phone: `python3 android/scripts/make_test_backup.py
+  --hours 300 --captions 0 ~/recap-test/small.zip`, `adb uninstall
+  com.recap.mobile; adb install old.apk`, restore `small.zip`, and note
+  the first 20 rows (title, date, lines, speakers, "Summary ready",
+  tags, star) and the count. Then `adb install -r meetily-android.apk`
+  and open Recap.
+  **Expect:** the same 20 rows in the same order, and the same count.
+  The first line after the update has R equal to N: the cache belongs
+  to the build.
+  Covers: BIGLIB 2 (full, with S1.4).
+- [ ] **6.L3** (3 min) Star a meeting from the list; rename one on its
+  page and come back; tag three with multi-select; summarise one; record
+  a short meeting and come back during and after it.
+  **Expect:** each row shows its change on return, and each line says
+  `1 read` or a few.
+  Covers: BIGLIB 3 (partial: no unfinished transcript continued).
+- [ ] **6.L4 Gate: search** (3 min) Open a meeting from far down the list
+  and note a word from its transcript that the newest meetings do not
+  have; search for it from home. Then type a longer query fast, letter by
+  letter. Meanwhile run `adb shell dumpsys meminfo com.recap.mobile |
+  grep -E 'Java Heap|TOTAL'`.
+  **Expect:** the right meetings with their quoted line; tapping one
+  opens it at that line. A query may take seconds on this library: the
+  count line reads "Searching…" after a moment, then "n of N meetings
+  match". Typing fast shows only the last query's results. The Java heap
+  stays well under the heap you noted.
+  Covers: BIGLIB 4 (full).
+- [ ] **6.L5 Gate: search after a rotation** (4 min) Open the app and wait
+  for the list; rotate, or switch dark mode, and type a word at once;
+  note how long "Searching…" shows. Force-stop, open, and type at once.
+  Then wait about 30 s after the list appears and search again.
+  **Expect:** no crash, the same results each time. On the
+  3,000-meeting library a search may still take seconds after the wait
+  (it is larger than a quarter of the heap; PD: large libraries). (+)
+  Repeat on a library that fits a quarter of the heap: restore
+  `make_test_backup.py --hours 100 --captions 0 ~/recap-test/fits.zip`
+  in place of the large one (Restore, replace); there the search after
+  the 30 s wait answers at once.
+  Covers: BIGLIB 5 (full).
+- [ ] **6.L6 (+)** (2 min) Clear the cache, open the app and type a query
+  before the list appears.
+  **Expect:** no crash; the results appear once the list does.
+  Covers: BIGLIB 6 (full).
+- [ ] **6.L7 Gate where such a phone is at hand** (10 min, plus the
+  restore) On a phone with an app heap of 128 MB or less, restore
+  `make_test_backup.py --hours 0 --captions 20` and open the app three
+  times as in 6.L1. On a phone with an 80 MB heap, do the same.
+  **Expect:** at 96 to 128 MB, every meeting is listed, with the same N
+  and `0 too large` at every load. At 80 MB, the caption-sized meetings
+  are counted as too large and missing from the list (PD: large
+  libraries): check that the count matches, and that Ask your library
+  and Follow-ups still reach those meetings.
+  Covers: BIGLIB 7 (full).
+- [ ] **6.L8 (+)** (5 min) Android 14 or later, with the library of
+  6.L5's (+) part, which fits a quarter of the heap: wait about 30 s
+  after the list appears and search once (at once). Then press Home
+  and wait more than 60 s, or open another app, or on a debuggable
+  build run `adb shell am send-trim-memory
+  com.recap.mobile BACKGROUND`. Return, wait about 30 s and search again.
+  **Expect:** the same results, at once; a search right after the
+  return may show "Searching…" briefly. On Android 13 or older, Home and
+  back within a few minutes without memory pressure does not slow the
+  next search.
+  Covers: BIGLIB 8 (full).
+- [ ] **6.L9 Gate: restore** (5 min) Settings → Data → **Restore** →
+  `small.zip` from 6.L2, and choose to replace the meetings already on
+  the phone when it asks. On a debuggable build, run `adb shell run-as
+  com.recap.mobile ls -l cache/` as soon as the restore starts.
+  **Expect:** the home list shows the restored meetings' titles and
+  dates, not the replaced ones, with R equal to N on the first line
+  after the restore. `ls` shows no `library-cards` or
+  `library-cards.tmp`.
+  Covers: BIGLIB 9 (full).
+- [ ] **6.L10 (+)** (5 min) Right after a cold start on the large library,
+  while the leftover sweep runs, delete two meetings from the list and
+  restore one from Recently deleted; run `adb logcat -s OrphanSweep`.
+  Then Delete permanently a meeting with a distinctive title, and on a
+  debuggable build run `adb shell run-as com.recap.mobile grep -c '<that
+  title>' cache/library-cards`.
+  **Expect:** neither the delete nor the restore waits several seconds;
+  no "skipped: a meeting could not be read" for that pass, unless a
+  meeting file is damaged or a recording was discarded meanwhile; the
+  `grep` prints 0 at once.
+  Covers: BIGLIB 10 (full).
+- [ ] **6.L11 (+)** (20 min) Share 40 to 50 of S0.6's `cap_NN.vtt` files
+  to Recap, one per share (a share takes at most 200,000 lines), so they
+  are all from the same week. Open the home menu's weekly digest ("Your
+  week"), ask Ask your library a question, open a pre-meeting brief for
+  a series, Follow-ups, Storage, and run **Review clean-up**.
+  **Expect:** each completes and counts every meeting, with no crash;
+  the digest's text matches 3.23.0-beta1's on a library small enough for
+  both. On a small-heap phone note whether Ask quotes fewer than four
+  meetings (PD: large libraries).
+  Covers: BIGLIB 14 (full).
+- [ ] **6.L12 (+)** (5 min, debuggable build) Start a recording titled
+  "Zebra check", pause it, go to the home list until its row shows, and
+  come back a few seconds later, until `adb shell run-as com.recap.mobile
+  grep -c 'Zebra check' cache/library-cards` prints 1. Discard the
+  recording from its screen and run the command at once, without opening
+  the home list.
+  **Expect:** 0. An import that fails (a text file renamed to `.m4a`)
+  and shows its meeting on the list first leaves no title behind either.
+  Covers: BIGLIB 11 (full).
+- [ ] **6.L13 (+)** (3 min) Clear the cache and open the app on the large
+  library; while the list loads, open the app again from a notification
+  that opens the home screen (the playback notification of a meeting
+  played earlier), and type a word at once in the new screen.
+  **Expect:** "Searching…" may show, then the results, without waiting
+  for the older screen's background read.
+  Covers: BIGLIB 12 (full).
+- [ ] **6.L14 (+)** (5 min) On a phone with an app heap of 128 MB or less,
+  with some `cap_NN.vtt` imports: start the app and, in its first 30 s or
+  so, open a caption meeting and ask Ask your library a question; then
+  search for a word only a caption import has, and then for another word.
+  **Expect:** neither the meeting nor Ask stalls; the first search may
+  show "Searching…" for seconds (those files are read by searches, not in
+  the background); the second is faster if the caption meetings fit a
+  quarter of the heap.
+  Covers: BIGLIB 13 (full).
+- [ ] **6.L15 (+)** (2 min) Clear Recap's cache by hand (or fill the phone
+  until Android clears app caches) and open the app twice.
+  **Expect:** the first start lists every meeting, with R equal to N
+  once and slower; the next start is fast again.
+  Covers: BIGLIB 15 (full).
+- [ ] **6.L16** When done, remove the test library: delete the test
+  profile, or uninstall Recap on the test phone (`adb uninstall
+  com.recap.mobile`; this deletes everything Recap held there), then
+  reinstall it for the next steps.
+  Covers: clean-up.
+
+### 6.M Microphone off during a pause (20 min core)
+
+On the on-device engine, Pause now stops the microphone and Resume
+starts it again, so Android's microphone indicator (Android 12 and later)
+goes off during a pause. A failed restart is tried three times, 300 ms
+apart; then the recording stays paused and the recording screen says
+"Could not resume: the microphone is not available. Still paused. Tap
+Resume to try again, or Finish to save what was recorded." (the
+notification gives no reason). Device audio and the speech-service
+engine pause as before. Marking the capture privacy-sensitive was
+deferred (PD: the privacy-sensitive microphone), so nothing here tests
+it. Use the on-device engine with live transcription off unless a step
+says otherwise, note the time of each tap, and keep terminal 1 running.
+Gates: 6.M1, 6.M3 and 6.M7. Extra phones, where you have them: an
+Android 12 to 14 phone from another maker (Samsung if possible), an
+Android 11 one, and an Android 8 or 9 one (extra A's phone).
+
+- [ ] **6.M1 Gate: the indicator** (3 min, Android 12 and later) Start a
+  recording; look for the green microphone dot. Tap **Pause** on the
+  recording screen, wait 5 s and pull down Quick Settings; tap
+  **Resume**. Then open Settings → Security & privacy → Privacy
+  dashboard → Microphone (names vary). Repeat with live transcription
+  on.
+  **Expect:** the dot goes off within a few seconds of Pause, and the
+  privacy chip no longer lists Recap; Resume brings the dot back.
+  Recap's microphone use shows as separate periods.
+  Covers: MICOFF 1 (full on this phone; the other phones are (+)).
+- [ ] **6.M2** (3 min) Say "one two three", tap Pause, say "secret words"
+  for 10 s, tap Resume, wait about half a second, say "four five six",
+  Finish, and let the transcript be made. Then record again and say
+  "four" at the very moment you tap Resume.
+  **Expect:** playback has "three" complete, no "secret words", and
+  "four" complete; the transcript has no paused words; the meeting's
+  length is the recorded time only. With live transcription on, "one two
+  three" appears soon after Pause. Note whether the "four" said with the
+  tap is cut at its start: if it is, report it (the cure is to stop the
+  microphone only after about 2 s of pause; PD: the microphone during a
+  pause).
+  Covers: MICOFF 2 (full).
+- [ ] **6.M3 Gate: Resume from the notification in the background** (5
+  min; also on Android 11 and 16 where you can) Start a recording, press
+  Home and wait 30 s. Tap **Pause** in the notification, lock the phone
+  for 2 minutes, unlock, tap **Resume** in the notification without
+  opening Recap, speak for 20 s, and **Finish** from the notification.
+  On Android 16 do it once more from the Live Update.
+  **Expect:** the dot goes off at Pause and comes back at Resume; the
+  recording has the speech after Resume, not silence; no "No sound
+  reaching the microphone". On a locked Android 12 or later phone,
+  Resume asks for the unlock first, then resumes.
+  Covers: MICOFF 3 (full).
+- [ ] **6.M4** (1 min) With a paused recording and another app on screen,
+  tap the Quick Settings tile, then **Resume**.
+  **Expect:** the recording screen opens, paused; Resume records again,
+  with the dot on.
+  Covers: MICOFF 4 (full).
+- [ ] **6.M5 (+)** (30 minutes, and once 2 hours) Pause, turn the screen
+  off and leave the phone unplugged; then Resume from the notification,
+  speak and Finish.
+  **Expect:** the speech after Resume is recorded, the clock leaves out
+  the pause, and no "Recording stopped".
+  Covers: MICOFF 5 (full).
+- [ ] **6.M6** (3 min core) Do 20 Pause and Resume cycles about 2 s apart,
+  then Finish. (+) Then, with live transcription off, record again: 10
+  cycles about 2 s apart, then tap **Mark moment** (or the star) as you
+  start saying a distinctive word early in a long sentence; Finish and
+  let the transcript be made.
+  **Expect:** no crash, no "Recording stopped", no "Could not resume";
+  the file plays to the end, its length is the sum of the recorded
+  parts, and the timer never steps back by more than a second after a
+  Resume. (+) The starred line holds that word; a star on the next line
+  is acceptable if the word ended up near the end of its line (a small
+  drift per pause is known; PD: the microphone during a pause). Report
+  it if the star is two or more lines later.
+  Covers: MICOFF 6 (full with the (+) part).
+- [ ] **6.M7 Gate: Finish while paused** (4 min) Pause, wait 10 s, and
+  tap **Finish** on the screen. Again with live transcription on. Again
+  with Finish from the notification and Recap in the background. Once
+  more by swiping Recap away in Recents while paused.
+  **Expect:** "Saving" lasts about as long as from a running recording
+  (not 15 s), the meeting opens (or, from the background, is in the
+  list), and the audio ends at the pause; with live transcription on, the
+  last line before the pause is in the transcript.
+  Covers: MICOFF 7 (full).
+- [ ] **6.M8** (1 min) Pause, then **Discard**.
+  **Expect:** no crash, no dot, and the meeting is gone.
+  Covers: MICOFF 8 (full).
+- [ ] **6.M9 (+)** (10 min) (a) With a Bluetooth headset with a
+  microphone connected, record, Pause and Resume; tap the phone's
+  microphone, then the headset's, and listen. (b) During a pause, take a
+  phone call on the headset, hang up, Resume. (c) Choose a USB microphone
+  in Settings, record, Pause, unplug it and plug it back in, Resume, and
+  tap it. (d) The same with a wired headset.
+  **Expect:** (a) Recap records the phone's microphone throughout. (b)
+  Recording continues from the phone's microphone, and the headset plays
+  media normally afterwards. (c), (d) recording continues from the
+  external microphone.
+  Covers: MICOFF 9 (full).
+- [ ] **6.M10 (+)** (5 min; also on Android 8 or 9) Pause, take a cellular
+  call, hang up, Resume. Then Pause, take a call, and Resume during it.
+  **Expect:** after the first call recording continues. Resuming during
+  the call on Android 10 and later resumes but records silence ("No sound
+  reaching the microphone" after 45 s); the call is unaffected and sound
+  comes back after it. On Android 8 and 9 either the same, or "Could not
+  resume: the microphone is not available…", still paused, and Resume
+  after the call works. A hang, "Recording stopped" or a lost earlier
+  part is a failure.
+  Covers: MICOFF 10 (full).
+- [ ] **6.M11 (+)** (5 min; also on Android 8 or 9) Pause Recap, start
+  recording in a voice recorder app, go back to Recap and Resume. On
+  Android 8 or 9 also tap Resume in the notification with Recap in the
+  background.
+  **Expect:** Android 10 and later: Recap records, and the other app gets
+  silence while both are in the background; if the other app is on
+  screen it keeps the microphone, and Recap records silence and warns
+  after 45 s. Android 8 and 9: "Could not resume…", still paused, and
+  Resume after stopping the other app works; from the notification the
+  button goes back to Resume about a second later with no reason there,
+  and the recording screen shows the message.
+  Covers: MICOFF 11 (full).
+- [ ] **6.M12 (+)** (2 min, Android 12 and later) During a pause, turn
+  microphone access off in Quick Settings, then tap Resume. Turn it on
+  again afterwards.
+  **Expect:** either silence and the 45-second "No sound reaching the
+  microphone" warning, or Android's prompt to unblock the microphone; no
+  crash, and no repeating "Could not resume".
+  Covers: MICOFF 12 (full).
+- [ ] **6.M13 (+)** (3 min, Android 10 and later) In a device-audio
+  session play a video, Pause for 10 s while it plays, Resume, Finish.
+  **Expect:** no paused part in the audio; the screen-capture indicator
+  stays on during the pause (expected); no microphone dot at any time.
+  On Android 15 and later, locking the screen still ends the session as
+  before.
+  Covers: MICOFF 13 (full).
+- [ ] **6.M14 (+)** (2 min) With the Android speech service engine, Pause
+  and Resume.
+  **Expect:** the recognizer stops and restarts, as in 3.23.0-beta1.
+  Covers: MICOFF 14 (full).
+- [ ] **6.M15** (2 min, Android 12 and later) Pause a Recap recording,
+  record a voice note in a messaging app (or a voice recorder) and play
+  it back, then Resume Recap.
+  **Expect:** the note has sound, and while Recap is paused the
+  microphone indicator and privacy chip show only the other app; after
+  Resume, Recap records again.
+  Covers: MICOFF 15 (full).
+- [ ] **6.M16 (+)** (15 min, on extra A's phone and an Android 11 one) Run
+  6.M2, 6.M6 and 6.M7 there; while paused run `adb shell dumpsys
+  media.audio_policy` (there is no indicator before Android 12).
+  **Expect:** as in those steps; where the dump lists record clients,
+  no Recap client is active while paused.
+  Covers: MICOFF 16 (full).
+- [ ] **6.M17 (+)** (6 min) Settings → Transcription → microphone tuning
+  "Far-field", then "Raw": run 6.M2 and the first part of 6.M6 with each.
+  **Expect:** as in those steps.
+  Covers: MICOFF 17 (full).
+- [ ] **6.M18 (+) Known issue, informational, not a gate** (5 min) With
+  the tuning on "Far-field", start a recording, then a VoIP call with
+  another person (WhatsApp, Google Meet or Teams), with Recap's
+  recording screen on top. During the call run `adb shell dumpsys audio |
+  grep -i 'mode owner'`.
+  **Expect:** nothing to pass or fail: note whether the other side hears
+  you, the Android version, the app, and the mode owner's uid (1000
+  means a call Android's telecom service manages). This is older than
+  3.24.0-beta1 (README, Notes and limitations) and feeds the call-aware
+  follow-up.
+  Covers: MICOFF 18 (full).
+
 ## W. Wrap-up: clean-install restore (5 min)
 
 - [ ] **W1** Delete "zoom call" (it goes to Recently deleted). Settings →
@@ -2803,7 +3340,7 @@ A9 and the version bump, from the commit you tag):
 - [ ] `adb shell dumpsys package com.recap.mobile | grep -E 'versionName|versionCode'`
   shows the version you are uploading.
 
-## 6. Optional extras
+## 7. Optional extras
 
 ### A. A second, older phone: Android 8 to 12 (45 min)
 
@@ -3064,7 +3601,7 @@ codes are the "Pre-release review fixes (3.22.0-beta1)" group in §11.
   written answer (…). Showing the matching moments instead:"; rotate while
   an answer is being written: it arrives (RF 34, partial).
 
-## 7. How to report a failure
+## 8. How to report a failure
 
 - [ ] **Stop at the failing step.** Capture before retrying: a second try
   can change the state you need to show.
@@ -3076,7 +3613,7 @@ codes are the "Pre-release review fixes (3.22.0-beta1)" group in §11.
   crashed last time" or "Recap stopped unexpectedly last time" → **Share
   report…** → send it to yourself. At any time, Settings → **Report a
   bug** shares a "Recap bug report" with the app version ("App: Recap
-  3.23.0-beta1 (118)"), Android version, phone and ABI, and, when it asks
+  3.24.0-beta1 (119)"), Android version, phone and ABI, and, when it asks
   "Attach the last crash report?" and you tap **Attach**, the latest
   crash. Nothing leaves the phone unless you share it.
 - [ ] **Logcat:** stop terminal 1 and keep its file. Take the lines around
@@ -3095,7 +3632,7 @@ codes are the "Pre-release review fixes (3.22.0-beta1)" group in §11.
 
   ```text
   Step: P1-6c        Check: RETIME 1        Severity: blocker / major / minor
-  Build: 3.23.0-beta1 (118), APK sha256 <first 12 characters>
+  Build: 3.24.0-beta1 (119), APK sha256 <first 12 characters>
   Phone: <model>, Android <version> (SDK <n>), <build fingerprint>
   Steps: 1. …  2. …  3. …
   Expected (from this plan): …
@@ -3117,12 +3654,18 @@ codes are the "Pre-release review fixes (3.22.0-beta1)" group in §11.
 
 - [ ] Every P0 step passed on the Android 15 or 16 phone, S1.3 and S1.4
   included.
+- [ ] The release gates of 3.24.0-beta1 passed: 6.E2, 6.E4 and 6.E5 with
+  P0-4 on a phone with dot product, after both engine digests were
+  recorded and confirmed (RELEASE_BLOCKERS.md B1); 6.M1, 6.M3 and 6.M7;
+  6.L1, 6.L2, 6.L4, 6.L5 and 6.L9, and 6.L7 if a phone with an app heap
+  of 128 MB or less was at hand (otherwise say so here). 6.E9 is noted as
+  run or as not run for want of a phone without dot product.
 - [ ] The release checks of 3.23.0-beta1 have a result: S1.6 and P1-14
   passed (or P1-14 has a written decision, if no Android 9 to 12 phone
   was at hand), and P1-15's checks 1 to 5 passed, or the approved
   certificate stays described as untested.
-- [ ] Every P1, P2 and section 5 failure has a decision: fix before
-  upload, or ship.
+- [ ] Every P1, P2, section 5 and non-gate section 6 failure has a
+  decision: fix before upload, or ship.
 - [ ] The logcat file and notes are kept with the APK's SHA-256.
 - [ ] In PLAY_RELEASE.md §11 "Device checks", the items covered in
   **full** are ticked, and the partial ones carry a dated note instead.
@@ -3174,6 +3717,9 @@ number is the position of the checkbox in that group. **PD** = §11 →
 | A17 | Android 17 and 18 readiness (3.21.0-beta1) |
 | RF | Pre-release review fixes (3.22.0-beta1) |
 | SEC | Security fixes (3.23.0-beta1) |
+| ENGUP | Engine upgrade: llama.cpp v1.1.1 and whisper.cpp 140136ef (3.24.0-beta1) |
+| BIGLIB | Large libraries (3.24.0-beta1) |
+| MICOFF | Microphone off during a pause (3.24.0-beta1) |
 | A11Y | Accessibility |
 
 ## What this plan leaves out
@@ -3252,13 +3798,25 @@ On purpose, and why; the §11 items stay open for another pass.
    pre-meeting brief and the digest beyond 5.G7, Ask your library beyond
    extra E and 5.G7, the widget and shortcuts beyond 5.A1 and 5.D1, and
    home search by tags and attachments (HSEARCH beyond the photo search).
-8. The upgrade from 3.21.0-beta1 or older (RF 31's upgrade half, the old
-   example address): the previous build is now 3.22.0-beta1.
+8. The upgrade from 3.22.0-beta1 or older (RF 31's upgrade half, the old
+   example address, and the 3.23.0-beta1 update path's reminder alarms
+   and shorter backup passphrases): the previous build is now
+   3.23.0-beta1.
 9. Work that is not a phone check: moving the signing secrets into the
    `android-signing` environment and the dry-run tag (RELEASE_BLOCKERS.md
    A5 to A7 and B2), and confirming the 15 on-device AI model kinds
    against the files themselves (RELEASE_BLOCKERS.md A17); extra C reads
-   the signer of the bundle that tag builds.
+   the signer of the bundle that tag builds. From 3.24.0-beta1 also
+   recording the two engine digests from the first CI build and
+   confirming them with the next (RELEASE_BLOCKERS.md B1).
+10. From 3.24.0-beta1, kept to (+) steps or left out: the full sweep of
+   15 models (6.E2b), measurements against 3.23.0-beta1 (6.E8, 6.E10),
+   a phone without dot product (6.E9: without one, weights staying in the
+   file mapping there is unverified), the cache-file checks that read
+   `cache/library-cards` (6.L9, 6.L10, 6.L12; they need a debuggable
+   build), and the slowest pauses (6.M5). The privacy-sensitive
+   microphone was deferred (PD), so nothing tests it; the voice-profile
+   capture did not change.
 
 Also known and minor, from reading the code: the first transcript after a
 recording is posted by ImportService as a check, so its notification reads

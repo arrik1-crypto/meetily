@@ -2,11 +2,24 @@
 
 Everything needed to take Recap from this repo to the Play Store, in order.
 App ID: **com.recap.mobile** (permanent). Current release:
-**3.23.0-beta1** (versionCode 118), targetSdk 36 (Android 16):
-security fixes, with the fixes of an independent review of them on
-top. For users: files shared to Recap from another app are added only
-once the user taps Add on "Add N files to Recap?"; the buttons on
-Recap's notifications that pause or end work need the phone unlocked,
+**3.24.0-beta1** (versionCode 119), targetSdk 36 (Android 16): three
+follow-ups of 3.23.0-beta1, each reviewed and fixed, none run on a phone
+yet. The on-device engines move to llama.cpp v1.1.1, which fixes
+CVE-2026-133710, and whisper.cpp master commit `140136ef`, on the same
+ggml, which every configure now checks (section 2, Engine sources; the
+two archive digests are recorded from the first CI build); phones
+without dot-product instructions keep 3.23.0-beta1's model memory
+layout. Very large libraries load, search and summarise in bounded
+memory, with the home list's cards kept between runs in the app's cache
+storage. And Pause on the on-device engine turns the microphone off
+until Resume; marking the capture privacy-sensitive was deferred
+(section 11, Product decisions). The release gates are phone checks of
+all three (section 11, Device checks). The version bump is its own
+commit on top of the three merges. The previous release,
+**3.23.0-beta1** (versionCode 118), was the security fixes, with the
+fixes of an independent review of them on top. For its users: files
+shared to Recap from another app are added only once the user taps Add
+on "Add N files to Recap?"; the buttons on Recap's notifications that pause or end work need the phone unlocked,
 and with app lock on the playback controls outside the app cannot start
 playback while the lock holds, and an attachment's viewer closes when
 the user leaves it; a restore writes only what the meetings it restores
@@ -18,9 +31,8 @@ server of your own can now also be reached over https with a
 certificate you approve in Settings, which has not been checked on a
 phone yet (section 11, Device checks). The build pipeline signs in a
 job of its own that builds nothing, and fetches llama.cpp and
-whisper.cpp by commit id against recorded digests (section 2). The
-version bump is its own commit on top of the fixes. The previous
-release, **3.22.0-beta1** (versionCode 117), was the pre-release
+whisper.cpp by commit id against recorded digests (section 2).
+**3.22.0-beta1** (versionCode 117) was the pre-release
 review fixes (a restore asks before replacing meetings already on the
 phone, a recording keeps its first words and its audio when the
 microphone or the live model fails, reminders and nudges arrive on
@@ -207,11 +219,12 @@ import the backup. After that, updates install in place.
 ## 2. Build the signed bundle
 
 Push a tag named `android-v<versionName>` on the commit to release, from
-any branch. For 3.23.0-beta1, once the version bump is in:
+any branch. For 3.24.0-beta1, once the version bump is in and both
+engine digests are recorded (Engine sources, below):
 
 ```bash
-git tag android-v3.23.0-beta1 <release commit>
-git push origin android-v3.23.0-beta1
+git tag android-v3.24.0-beta1 <release commit>
+git push origin android-v3.24.0-beta1
 ```
 
 A tag push runs **Release Android (signed AAB)** from the tagged commit's
@@ -223,7 +236,7 @@ source is not recorded in `app/src/main/cpp/CMakeLists.txt` (below). It
 needs the four signing secrets (section 1): from 3.23.0-beta1 it no
 longer fails early without them, but in the sign job after the build.
 To build the same version again, delete the tag (`git push --delete
-origin android-v3.23.0-beta1` and `git tag -d android-v3.23.0-beta1`)
+origin android-v3.24.0-beta1` and `git tag -d android-v3.24.0-beta1`)
 and push it again.
 GitHub → Actions → Release Android (signed AAB) → that run → download
 the `meetily-android-release` artifact, laid out as before:
@@ -241,14 +254,16 @@ The workflow has never run in CI, so no AAB has been built there yet.
 Push a tag for a dry run well before the first upload and read the
 whole log: `bundleRelease -PuncompressedNativeLibs`, the JNI export
 check on the `.aab`, the 16 KB alignment check of every arm64-v8a and
-x86_64 library in the AAB and APKs (`scripts/check_16kb_alignment.py`)
-and the baseline profile check (section 11, Version and build). In the
+x86_64 library in the AAB and APKs (`scripts/check_16kb_alignment.py`),
+the baseline profile check (section 11, Version and build) and, from
+3.24.0-beta1, "Check both engines carry the same ggml" (Engine sources,
+below). In the
 sign job's log ("Sign AAB and APK / Sign") expect "Keystore present",
 "self-test passed", one "…app-release.aab: one signer, certificate
 SHA-256 83:97:…" line, "1 App Bundle(s) signed", and two "…: v2
 signature, one signer, upload certificate, aligned" lines, one per APK.
 Give the
-dry run a tag of its own, such as `android-v3.23.0-beta1-dryrun` (the run
+dry run a tag of its own, such as `android-v3.24.0-beta1-dryrun` (the run
 only warns that it does not match `versionName`), and delete it
 afterwards: the real tag goes on the later commit that fills in the
 placeholders, every run uploads an artifact of the same name, and a
@@ -316,28 +331,89 @@ separate jobs, and the job that builds never sees the key.
   Build-Tools version installed on the runner image; if it is missing,
   the sign job fails and lists the installed ones.
 
-**Engine sources.** CMake fetches llama.cpp (v1.0.0) and whisper.cpp
-(b5907) at configure time by full commit id, not by tag (a tag can be
-moved to other code, a commit id cannot), with certificate checking
-switched on, and holds each archive against the SHA-256 recorded in
-`app/src/main/cpp/CMakeLists.txt` (`MEETILY_LLAMA_CPP_SHA256`,
-`MEETILY_WHISPER_CPP_SHA256`) before anything in it runs. Both digests
-are recorded: the first branch build of the new pipeline printed them,
-and the second confirmed that CMake checks them. The branch build's
-"Check engine source archives" step prints both digests (its
-`engine-source` lines) and fails when a recorded one no longer matches;
-"Check how the engine sources were fetched" then fails if a download ran
-without certificate checking (its six "certificate check on:" lines).
-The release workflow downloads nothing to check, but refuses to start
-the build unless both digests are recorded, so every bundle for Play is
-built from archives held against a digest. To bump an engine: set its
-new full commit id in `CMakeLists.txt`, empty its SHA-256, push, read
-the `engine-source` line of that branch build's "Check engine source
-archives" step, record that digest and push again. A release tag works
-only on a commit with both digests recorded. GitHub builds these
-archives on request, so if a recorded digest ever stops matching, find
-out why before recording a new one. KleidiAI is still checked against
-ggml's MD5 pin, as before.
+**Engine sources.** CMake fetches llama.cpp (v1.1.1, commit
+`1579b02545274244eb159d204218d8dfab37baf0`) and whisper.cpp (master
+commit `140136efff9100c7888b276182073c138c4e4fde`, the "sync : sync
+ggml" commit of 2026-12-07) at configure time by full commit id, not by
+tag (a tag can be moved to other code, a commit id cannot), with
+certificate checking switched on, and holds each archive against the
+SHA-256 recorded in `app/src/main/cpp/CMakeLists.txt`
+(`MEETILY_LLAMA_CPP_SHA256`, `MEETILY_WHISPER_CPP_SHA256`) before
+anything in it runs. Until 3.23.0-beta1 they were llama.cpp v1.0.0 and
+whisper.cpp b5907, whose digests the first branch build of the new
+pipeline printed and the second confirmed. **For 3.24.0-beta1 both
+digests are empty**: they are recorded from the first CI build and
+confirmed by the next. The branch build's "Check engine source
+archives" step prints both (`engine-source llama.cpp
+commit=1579b025… sha256=<digest> bytes=<size>` and the same for
+whisper.cpp, with a warning that no SHA-256 is recorded yet); record
+each in `CMakeLists.txt` exactly as printed, push, and the next build
+must print "llama.cpp: matches the recorded SHA-256" and "whisper.cpp:
+matches the recorded SHA-256", with no warning about a missing digest
+in the CMake output. Do not invent or copy a digest from anywhere else.
+The step fails when a recorded digest no longer matches; "Check how the
+engine sources were fetched" then fails if a download ran without
+certificate checking (its six "certificate check on:" lines). The
+release workflow downloads nothing to check, but refuses to start the
+build unless both digests are recorded, so every bundle for Play is
+built from archives held against a digest; until both are recorded, no
+3.24.0-beta1 release tag can build. KleidiAI is still v1.32.0, checked
+against ggml's MD5 pin, which v1.1.1 did not change.
+
+**The ggml pair check (from 3.24.0-beta1).** whisper.cpp is compiled
+against llama.cpp's ggml, and its own project builds and tests it only
+on the copy in its own tree, so the two must be the same. Every CMake
+configure compares the two unpacked copies in everything the build
+compiles (`ggml/include`, `ggml/cmake`, `ggml/CMakeLists.txt`,
+`ggml/src/CMakeLists.txt`, the files directly in `ggml/src` and all of
+`ggml/src/ggml-cpu`: 121 files at this pair) and stops on any
+difference. When they match, the CMake output under `.cxx` has
+`-- ggml pair check: 121 ggml files identical in llama.cpp and
+whisper.cpp, set SHA-256 <hex>`, and the configure writes
+`ggml-pair.txt` into its build folder (both commit ids, the file count
+and one SHA-256 over the lines `sha256sum` prints for the sorted files
+from inside `ggml/`); an old one is deleted right after `project()`,
+before anything later in the configure can fail. After the build, both
+workflows run "Check both engines carry the same ggml":
+`scripts/check_ggml_pair.py --self-test`, which prints
+`check_ggml_pair self-test: OK`, then the script itself, which prints
+one line per CMake build folder, three on a normal build (the app's
+arm64-v8a and x86_64, and native-v82's arm64-v8a):
+
+```text
+ggml pair (app/.cxx/<…>/arm64-v8a): 121 files identical, set SHA-256 b2bc66c3c9bfd1019357a02f88b65d448914527c6c26fcb260398e6a437a1a41
+```
+
+That set SHA-256 is the one expected if GitHub's archives hold the same
+bytes as the two repositories (neither has a root `.gitattributes`); if
+all three lines print another value and nothing fails, note it here: it
+is informational. The step fails unless each module (app and native-v82)
+has at least one `ggml-pair.txt`, every one reads cleanly and names the
+two commits pinned in `CMakeLists.txt`, and all report the same set
+SHA-256. To bump an engine: set its new full commit id in
+`CMakeLists.txt`, empty its SHA-256, and pick the other engine's commit
+by its ggml, since the configure stops otherwise; never weaken the check
+to get a build through. Then push, read the `engine-source` line of that
+branch build's "Check engine source archives" step, record that digest
+and push again. A release tag works only on a commit with both digests
+recorded. GitHub builds these archives on request, so if a recorded
+digest ever stops matching, find out why before recording a new one.
+Run by hand after `assembleRelease`, the script needs fresh build
+folders: delete `android/app/.cxx` and `android/native-v82/.cxx` before
+the build, then run `python3 android/scripts/check_ggml_pair.py`.
+
+What an engine build failure means:
+
+| Failure | Meaning | Action |
+|---|---|---|
+| Configure: "… do not carry the same ggml, so whisper.cpp would run on a ggml it was not released with", then `differs:`, `only in llama.cpp:` or `only in whisper.cpp:` lines | The two pinned commits carry different ggml in a compiled file | Read the list; pin a whisper.cpp commit whose ggml matches, or use a fallback pair (Notes and gotchas, Native engines). Never weaken the check. |
+| Configure: "ggml pair check: … is not a ggml source tree" | An archive's layout changed, or extraction failed | Inspect the extracted sources under the build folder's `_deps`. |
+| Configure: "ggml pair check: listing the ggml files found no ggml/… (a [...] in the build path?)" | The checkout's path has a bracketed part such as `[old]`, which CMake's file listing reads as a pattern | Build from a path without square brackets (CI paths have none). Before 3.24.0-beta1's fixes such a path made the check pass with "0 ggml files identical". |
+| Pair step: "no ggml-pair.txt under android/<module>/.cxx" | No configure in that module ran the comparison, or nothing was built | Check that the build step configured both modules. |
+| Pair step: "compared llama.cpp … and whisper.cpp …, but CMakeLists.txt pins …" | A build folder from an earlier configure (other pins) | Locally, delete both `.cxx` folders and build again; in CI, look for a stale cache. |
+| Pair step: "the build folders report N different set SHA-256s" | The engines' ggml differed between configures | Treat it as a changed archive: find out why before going on. |
+| Unit test `EnginePairTest` or `NoDotprodWeightsTest` fails | An edit lost or weakened the comparison, put an `if:` or `continue-on-error` on the pair step, deleted the old record too late, or lost the no-dotprod loading switch | Restore what the test names; never weaken it. |
+| A compile error inside llama.cpp or ggml naming an undeclared libc function, or a libc++ member | New upstream code needs Android API above 26 or a libc++ newer than 18: upstream builds Android with NDK 29.0.14206865 and `-DANDROID_PLATFORM=android-28` (its `.github/workflows/release.yml` at v1.1.1), Recap with NDK r27 (clang 18, libc++ 18) at minSdk 26 | Do not raise minSdk or the NDK in an engine bump. Use a fallback pair (Notes and gotchas, Native engines) and report it. |
 
 **Local builds.** The native configure now checks certificates. On a
 machine where CMake finds no certificate store, the fetch fails with a
@@ -428,7 +504,16 @@ developer receives nothing from the app. "No data collected" is still not
 the right answer: the bundled Google ML Kit text-recognition SDK, which
 reads text in photos, sends Google diagnostics. The answers below match the
 code on this branch; re-check them whenever an SDK or a network path
-changes. Re-checked for 3.23.0-beta1 (the security fixes): no change;
+changes. Re-checked for 3.24.0-beta1: no change; owner to confirm
+against the merged build. It adds no permission, no foreground service
+type, no library, no data type and no network path at run time, and
+nothing new leaves the phone: the upgraded engines still run only on the
+phone (the build still downloads the same kind of sources, two GitHub
+archives by commit id plus KleidiAI); the home list's card cache
+(titles, dates, tags, audio file names, flags and counts) stays in the
+app's cache storage on the phone and is in no backup; and Pause on the
+on-device engine now turns the microphone off, which only shortens its
+use. Re-checked for 3.23.0-beta1 (the security fixes): no change;
 owner to confirm against the merged build. It adds no permission, no
 foreground service type, no library, no data type and no network path,
 and nothing it changes sends data off the phone. The AI endpoint sends
@@ -692,7 +777,10 @@ The console will ask about these (all have in-app justifications):
   3.21.0-beta1, or up to 60 s when Finish came while the live model was
   still loading. It then stays for the moment it takes to save the
   meeting, close its audio file (3 s at most) and start or queue its
-  transcript, check or summary.
+  transcript, check or summary. From 3.24.0-beta1, while a recording on
+  the on-device engine is paused, the service stays in the foreground
+  with its notification but the microphone is off (Android's microphone
+  indicator goes off on Android 12 and later), until Resume or Finish.
 - **FOREGROUND_SERVICE_MEDIA_PROJECTION**: "record device audio" mode for
   webinars — user grants via the system screen-capture dialog each time;
   audio only. On Android 15+, Recap first shows a warning that capture
@@ -888,6 +976,12 @@ The console will ask about these (all have in-app justifications):
   Recap's own use sends nothing about the network anywhere, and needs no
   location permission (it does not read the Wi-Fi name). The privacy
   policy's PERMISSIONS list names it.
+- **3.24.0-beta1** adds no permission, no foreground service type and
+  no manifest entry, and no Play Console declaration is expected. Its
+  one change to how a foreground service uses a permission: Pause on the
+  on-device engine stops the microphone until Resume (see
+  RECORD_AUDIO above), so the microphone is used for less time than
+  before.
 - **3.23.0-beta1** adds no permission and no foreground service type,
   and no Play Console declaration is expected. Manifest changes, none of
   them a permission: the import screen (ImportActivity) is no longer
@@ -1108,6 +1202,11 @@ closed track and production checks).
    `profileinstaller`.
    No fetched text changes (the forced aligner is part of the existing
    sherpa-onnx library), so a full run should change nothing else.
+   For 3.24.0-beta1 the script was run for the engine bump and changed
+   exactly the two engine lines: `llama.cpp v1.1.1`, and `whisper.cpp
+   1.9.6+ (master, commit 140136ef)`, since no whisper.cpp tag names that
+   commit (`WHISPER_VER` is now the commit id, for the licence URL, and
+   `WHISPER_LABEL` the name the screen shows).
 3. When adding a model to any catalogue (WhisperModels, NemoModels,
    DiarizationModels, LocalLlmModels, AlignerModels), add its licence to
    `licences/ModelLicences.kt` and to the MODELS text in
@@ -1130,6 +1229,21 @@ closed track and production checks).
 6. Play Console → the track → Create new release → upload AAB → release
    notes → roll out (after the accessibility pass in section 7 for
    anything beyond internal testing).
+
+Draft release notes for 3.24.0-beta1 (Play allows 500 characters per
+language; this is about 290):
+
+```
+• Large libraries load faster, list every meeting and use far less memory
+• On a very large library, search says "Searching…" while it reads older meetings
+• Pause now turns the microphone off until you tap Resume
+• Updated on-device engines (llama.cpp, whisper.cpp), with a security fix
+```
+
+All four describe release gates (section 11, Device checks): ship none
+of them until its phone checks have passed. If 3.23.0-beta1 never
+reached a track, add its last two lines (below) to these and leave out
+the rest of its notes: about 480 characters together.
 
 Draft release notes for 3.23.0-beta1 (Play allows 500 characters per
 language; this is about 490):
@@ -1372,9 +1486,12 @@ strongest conversion line this app has.
   prompt's `prompt: ... bytes, ... msgs, jinja=1, spans=..., guarded=...`,
   `prompt: N message span(s) spelled a control token; tokenised them as
   plain text` when meeting text spelled one, and `reusing N cached prompt
-  tokens of M`. `meetily_whisper` logs `whisper_full: N encoder pass(es)`
+  tokens of M`; from 3.24.0-beta1, on a phone without dot product running
+  the baseline library, also `no dotprod: weight repacking off, weights
+  stay in the file mapping` at each model load. `meetily_whisper` logs `whisper_full: N encoder pass(es)`
   (2 on a call that auto-detects the language, the first of a file: the
-  pass always existed, b5907 reports it) and `VAD model loaded`;
+  pass always existed, whisper.cpp reports it since b5907) and `VAD
+  model loaded`;
   `meetily_vad` logs one `speech gate off, transcribing every chunk: ...`
   warning when the speech detector cannot run. From 3.21.0-beta1 add
   `sherpa-onnx` while words are re-timed: the forced aligner's warnings
@@ -1385,7 +1502,10 @@ strongest conversion line this app has.
   names: `nothing to remove`, `skipped: busy`, `skipped: library or queue
   changed`, `skipped: queue or passage marker unreadable`, `skipped: a
   meeting could not be read`, `removed: photos=N attachments=N audio=N`
-  and `finished removals: N`.
+  and `finished removals: N`. From 3.24.0-beta1 add `MainActivity`, whose
+  one line per home-list load gives numbers only: `library: N meetings,
+  R read, S too large, T ms` (meetings listed, meeting files read for
+  this load, files left out for their size, and the time taken).
 - Check **reviews** weekly early on; reply to bug reports there and point
   users at Settings → Report a bug.
 
@@ -1396,24 +1516,89 @@ you can fill, a legal or clinical review, or a check on a real device.
 Work through it before the first targetSdk 36 upload to any track.
 
 - Before every upload, run [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md): a
-  pass on one phone of about 3 hours for its core path (its extras add
-  several hours more), which condenses the Device checks below and
-  starts with the release checks of 3.23.0-beta1 (S1.3, S1.4 and S1.6,
-  P0-12, P1-14 and P1-15). With 90 minutes only, run the order its
-  header gives.
+  pass on one phone of about 4 to 5 hours for its core path (its extras
+  add several hours more), which condenses the Device checks below and
+  starts with the release gates of 3.24.0-beta1 (its section 6: the
+  engines, the large library and Pause turning the microphone off, with
+  S1.3, S1.4 and S1.6 for the update from 3.23.0-beta1) and the release
+  checks of 3.23.0-beta1 that have not passed on a phone yet (P0-12,
+  P1-14 and P1-15). With 90 minutes only, run the order its header
+  gives.
 - [RELEASE_BLOCKERS.md](RELEASE_BLOCKERS.md) sorts this checklist by what
   blocks the first submission, what can wait, and what is already done.
 
 ### Version and build
 
+- [x] Bump `versionCode` to 119 and `versionName` to `3.24.0-beta1` in
+  `android/app/build.gradle.kts`, in its own commit on top of the three
+  merges (the llama.cpp upgrade, faster library loading, and the
+  microphone released during a pause): "Bump version to 3.24.0-beta1
+  (versionCode 119)". Push the merges and the bump in one push, as for
+  every release: `Build Android APK` publishes every Android-branch build
+  to the release named after its versionName.
+- [ ] Run CI on the 3.24.0-beta1 release commit: `testReleaseUnitTest`
+  (2,172 JVM tests passed locally on the merged tree, up from 2,087 at
+  3.23.0-beta1; new test classes among them CapturePause,
+  CapturePauseLoop, CapturePauseWiring, EnginePair, LibraryRead,
+  LibraryWiring and NoDotprodWeights), then `assembleRelease` with
+  `lintVital`, the native export check, the baseline profile check and
+  the new "Check both engines carry the same ggml" step, then the sign
+  and publish jobs. This is the first build of llama.cpp v1.1.1 and
+  whisper.cpp `140136ef` with the NDK: nothing in 3.24.0-beta1 was built
+  with it, so whether upstream compiles with NDK r27 at minSdk 26 for
+  armv8-a, armv8.2-a+dotprod+fp16 and x86_64, whether `<asm/hwcap.h>`
+  and `HWCAP_ASIMDDP` resolve from the NDK's headers, and whether
+  `llama_jni.c`'s new call to `ggml_cpu_has_dotprod()` links, only this
+  run shows (section 2's failure table says what each failure means).
+  Expect four deprecation warnings from `llama_jni.c` in every native
+  build (`llama_batch_get_one` and `llama_decode`, two each, deprecated
+  since llama.cpp v1.1.0); they do not fail it: NDK r27's
+  `build/cmake/flags.cmake`
+  (https://android.googlesource.com/platform/ndk/+/refs/heads/ndk-r27-release/build/cmake/flags.cmake)
+  adds `-Wformat -Werror=format-security`, adds
+  `-Werror=unguarded-availability` only with `ANDROID_WEAK_API_DEFS` (off
+  by default) and `-D__BIONIC_NO_PAGE_SIZE_MACRO` only with
+  `ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES`, and llama.cpp's, ggml's and
+  whisper.cpp's fatal-warning options default to off. The pair step must
+  print three `ggml pair (…): 121 files identical, set SHA-256 b2bc66c3…`
+  lines (section 2). Nothing in the three merges went through Gradle,
+  lint, aapt or R8 either; fix anything the real build turns up. They
+  add two strings (`search_searching`, `services_resume_failed_status`)
+  and change `baseline-prof.txt`, and no native entry point, so the JNI
+  export list is unchanged; the native libraries grow by an unmeasured
+  amount, which the export check's size lines show.
+- [ ] Record both engine digests from the first CI build of 3.24.0-beta1,
+  and confirm them with the next (section 2, Engine sources): the
+  "Check engine source archives" step prints `engine-source llama.cpp
+  commit=1579b025… sha256=…` and the same for whisper.cpp; record each
+  in `MEETILY_LLAMA_CPP_SHA256` and `MEETILY_WHISPER_CPP_SHA256` exactly
+  as printed, push, and check that the next run prints "matches the
+  recorded SHA-256" for both and no CMake warning about a missing
+  digest. Until then the release workflow refuses to build, and the
+  llama.cpp bump below stays a release blocker.
+- [ ] Run the release gates of 3.24.0-beta1 on phones (Device checks
+  below; DEVICE_TEST_PLAN.md section 6) before any Play upload, together
+  with the digests above. Engines, on a phone with dot-product
+  instructions: P0-4, then every catalogue architecture loads and
+  answers (one model each), stopping a summary during its prompt and
+  cancelling a transcription, and the same recording transcribed by each Whisper
+  model. Microphone: the indicator goes off during a pause (M-1),
+  Resume from the notification with Recap in the background (M-3), and
+  Finish while paused (M-7). Large library: first and later loads,
+  the same list across the update, search, search after a rotation,
+  restore, and a phone with a 128 MB or smaller app heap if one is
+  available. Nothing in 3.24.0-beta1 has run on a phone.
 - [x] Bump `versionCode` to 118 and `versionName` to `3.23.0-beta1` in
   `android/app/build.gradle.kts`, in its own commit on top of the
   security fixes, and push the fixes and the bump to the Android branch
   in one push: `Build Android APK` publishes every Android-branch build
   to the release named after its versionName, so the fixes pushed alone
   would replace the 3.22.0-beta1 download with an unbumped build.
-- [ ] Run CI on the release commit of the security fixes:
-  `testReleaseUnitTest` (2,087 JVM tests passed locally on the merged
+- [x] Run CI on the release commit of the security fixes (done: the
+  branch build of the 3.23.0-beta1 merge, `901b335`, passed every job,
+  and its publish job committed the signed APK as `a12c5d7` on
+  2026-12-05; the publish job runs only after the build and sign jobs
+  pass): `testReleaseUnitTest` (2,087 JVM tests passed locally on the merged
   tree, `ccfe6fd`, with the review fixes; 2,026 at the merge of the app
   fixes, `26ed3dc`, up from 1,606; 26 new test classes, among them
   ReminderCap, GgufSanity, LocalLlmArchitecture, EndpointApproval,
@@ -1484,23 +1669,22 @@ Work through it before the first targetSdk 36 upload to any track.
   catalogue size below the real file size either, since every model
   download now stops at its catalogue size plus 10% or 16 MB, whichever
   is larger.
-- [ ] Bump llama.cpp to v1.1.0 or later with a whisper.cpp on the same
-  ggml (whisper.cpp v1.9.6 is tagged on ggml 1.0.0; check which ggml
-  each newer pair shares), then record both digests (section 2, Engine
-  sources). The bundled llama.cpp v1.0.0 still carries CVE-2026-133710
-  in a model loader for an architecture Recap's catalogue does not use;
-  from 3.23.0-beta1 a downloaded file is refused before loading unless
-  it declares its catalogue entry's architecture, which keeps that
-  loader out of reach of downloaded files. Only that one entry is
-  checked, so a swapped file that names a catalogue architecture can
-  still reach, among other things, the loaders of the five catalogue
-  architectures, every tokeniser loader llama.cpp carries (chosen by the
-  file's own `tokenizer.ggml.model`, which Recap does not check), the
-  chat-template engine that evaluates the file's embedded template,
-  ggml's routines for the tensor types the file names, and the GGUF
-  parser itself. Not bumped in 3.23.0-beta1, by decision, because an
+- [x] Bump llama.cpp to v1.1.0 or later with a whisper.cpp on the same
+  ggml, for CVE-2026-133710 (an integer overflow in the GGUF loader of
+  the hrm_text architecture, which no catalogue model uses; it affected
+  llama.cpp b11003 up to b12556, where it was fixed, and was first
+  released in v1.1.0). Done in code in 3.24.0-beta1: llama.cpp v1.1.1
+  and whisper.cpp master commit `140136ef`, on the same ggml 1.2.0,
+  which every configure checks (section 2; why this pair and the
+  fallbacks: Notes and gotchas, Native engines). The 3.23.0-beta1
+  architecture check stays, and since v1.1.1 the GGUF reader also
+  refuses keys and tensor names that contain a NUL byte. It stays a
+  release blocker until both archive digests are recorded and confirmed
+  and the engine release gates pass on a phone (the two items at the
+  top of this list). Not bumped in 3.23.0-beta1, by decision, because an
   engine bump needs the device checks (chat templates, KleidiAI,
-  transcription accuracy) to be run again on phones.
+  transcription accuracy) to be run again on phones; they are this
+  release's engine gates.
 - [ ] Move the six workflow actions to their newer major versions
   (setup-java v4 is deprecated upstream), in tested steps, updating each
   commit id and its version comment together (section 2).
@@ -1569,12 +1753,12 @@ Work through it before the first targetSdk 36 upload to any track.
   `activity_storage.xml`. Done 2026-11-25: the run on the 3.22.0-beta1
   bump passed every step and published `cb0f186`.
 - [ ] Dry-run the release workflow by pushing a dry-run tag such as
-  `android-v3.23.0-beta1-dryrun` (section 2; not the release's own tag,
+  `android-v3.24.0-beta1-dryrun` (section 2; not the release's own tag,
   and never upload its bundle) well before the first upload: neither
   `bundleRelease -PuncompressedNativeLibs` nor `check_jni_exports.py` on
   an `.aab` has ever run in CI, and from 3.23.0-beta1 neither has the
-  sign job's bundle signing. Both engine digests are recorded, so the
-  run can start. From the first AAB, check that both ABIs
+  sign job's bundle signing. The run starts only once both 3.24.0-beta1
+  engine digests are recorded (above). From the first AAB, check that both ABIs
   pass the 16 KB check (item below), that the native debug symbols in
   BUNDLE-METADATA include `libmeetily_native_v82.so`, and keep the
   `check_jni_exports.py` output for the `.aab` (its per-ABI totals give
@@ -2789,7 +2973,9 @@ says what it costs.
   previous; the cost is that whoever can push to the Android branch
   still gets their code built, signed with the upload key and published
   (the environment's branch rule limits which branch, not who pushes).
-- [ ] *Decision* (3.23.0-beta1, model files): the `sha256` and
+- [ ] *Decision* (3.23.0-beta1, model files; its llama.cpp half
+  superseded by 3.24.0-beta1, which moves to llama.cpp v1.1.1 and fixes
+  the CVE, under Version and build): the `sha256` and
   `revision` pins stay empty, as already decided, and llama.cpp stays at
   v1.0.0 (its bump is under Version and build), with an architecture
   check before every on-device model load and a size ceiling on every
@@ -2828,7 +3014,8 @@ says what it costs.
   summary runs, so a backup exported while queued work runs contains it
   (a restore never writes it back); and while the sweep reads every
   meeting, a Delete, Restore or Delete permanently tapped then waits for
-  that read before Undo shows.
+  that read before Undo shows (no longer from 3.24.0-beta1, where the
+  sweep reads without holding Recently deleted's lock).
 - [ ] *Decision* (3.23.0-beta1, left as they are): these were looked at
   and not changed, each for the reason given.
   - The brief sight of a screen before the app lock covers it: a known
@@ -2848,7 +3035,9 @@ says what it costs.
     need native changes tested on phones.
   - Marking the microphone capture privacy-sensitive, and releasing the
     microphone during Pause on the on-device engine: both change the
-    microphone capture path, which needs a phone to test.
+    microphone capture path, which needs a phone to test. In
+    3.24.0-beta1 releasing the microphone during Pause is done, and the
+    privacy-sensitive mark is deferred, with the reason (both below).
   - In Ask your library, the pre-meeting brief and the weekly digest,
     meetings still travel in the same message as the instructions; only
     their labels were made unforgeable.
@@ -2933,12 +3122,16 @@ says what it costs.
   recording included. Android 13 and later block such launches. It
   needs a finding and a fix of its own (the exported receivers are
   exposed the same way).
-- [ ] Follow-up (3.23.0-beta1): the library listings still hold every
+- [x] Follow-up (3.23.0-beta1): the library listings still hold every
   transcript in memory (`MeetingStore.listParsed`). One share is now held
   to 20 transcripts, 16 MB and 200,000 lines, but several large
   transcript imports, or a restored backup, can still make the library
   slow or unable to load; load transcripts lazily, or skip oversized
-  ones, in a later release.
+  ones, in a later release. Done in 3.24.0-beta1: the home list holds
+  cards read only when their file changed, the home search keeps text
+  within a quarter of the heap, and the whole-library features read one
+  meeting at a time (README, Large libraries). Its known limits are the
+  large-library decision below; its phone checks are release gates.
 - [ ] Follow-up (3.23.0-beta1): a camera photo that arrives after its
   recording session has ended (RecordingActivity's photo callback) can be
   named after a living meeting without being added to it; the leftover
@@ -2957,6 +3150,109 @@ says what it costs.
   (`setting_app_lock_desc`), the status line for a missing offline
   speech model (`status_no_offline_model`) and the no-space restore
   failure (`restore_no_space`).
+- [ ] *Decision* (3.24.0-beta1, the microphone during a pause): Pause on
+  the on-device engine stops the microphone and Resume starts it again,
+  so Android's microphone indicator is off during a pause. Device audio
+  is excepted: it keeps its screen-capture session and drops what it
+  reads, as before, because it never lights the microphone indicator,
+  its projection must stay granted or Resume would need a new consent,
+  and stopping a playback capture mid-session is untested. A restart
+  that fails is tried 3 times, 300 ms apart; then the recording stays
+  paused with a message on the recording screen (the notification gives
+  no reason: accepted for the beta), rather than ending the capture,
+  because nothing is lost and the usual cause (another app or a call,
+  mostly on Android 8 and 9) goes away. The clock is not charged for the
+  failed tries, except when a Pause is tapped while they still run (up
+  to about a second; rare; not fixed), and after a successful restart it
+  moves to where the audio began (by at most 2 s). The costs, all in the
+  README (Background-safe recording): a small remainder stays with every
+  pause (the dropped part of the last frame before it, about 50 ms on
+  average, plus the input's own delay at the pause and at the restart,
+  not measured), which can make a mark land late, on the next line when
+  its word ends a line; a real cure (reporting the dropped frame, so
+  the clock stops where the kept audio does) needs its own ruling. On
+  Android 8 and 9 a Resume while another app records, or during a call
+  where the platform refuses a second capture, now fails and stays
+  paused, where Recap used to keep the microphone through the pause; on
+  Android 10 and later a resumed Recap takes the sound from another app
+  recording in the background. Whether the first syllable after a quick
+  Resume is clipped was not measured: if phone check M-2 shows it, the
+  cure is to stop the microphone only once a pause has lasted about
+  2 s. Release gates: M-1, M-3 and M-7 (Device checks). No new
+  permission and no change to the foreground service type (section 5).
+- [ ] *Decision* (3.24.0-beta1, the privacy-sensitive microphone):
+  deferred, not shipped in 3.24.0-beta1. A capture marked
+  privacy-sensitive takes the microphone away from other apps, and
+  Android's own code shows that on Android 12 to 16 this would silence a
+  VoIP call that Android's telecom service manages (the other person
+  stops hearing you) whenever Recap is on screen or was resumed after
+  the call's capture started, a case a release check could miss. It
+  would also silence voice-control accessibility services (such as
+  Voice Access) that are not on screen, for the whole recording. What a
+  future version needs: (1) a call-aware design that switches to an
+  unmarked capture when the audio mode leaves normal
+  (`AudioManager.addOnModeChangedListener`, Android 12, API 31), as a
+  new step in `CapturePause`; (2) an opt-out for voice-control users;
+  (3) its own phone gate with a telecom-managed VoIP app, confirmed by
+  `adb shell dumpsys audio` showing the mode owner uid 1000 during the
+  call, on Android 12 to 14 and on Android 16. A known issue older than
+  3.24.0-beta1, not fixed: the far-field tuning (`CAMCORDER`) is private
+  by default on Android, so it already behaves like a marked capture:
+  during a recording with far-field tuning, a telecom-managed VoIP call
+  (Android 12 to 16), or any VoIP call (Android 11), can lose its
+  microphone while Recap is on screen. The same call-aware design would
+  fix it; an informational phone check records it (Device checks).
+- [ ] *Decision* (3.24.0-beta1, large libraries): the known limits of
+  the new library loading (README, Large libraries), to accept and
+  document, or to schedule. (1) The per-file limit (a sixteenth of the
+  heap, at most 64 MB) has no floor, so on a phone with an 80 MB app heap
+  every caption import at the share limit (a meeting file of 5.4 MB or
+  more) is left out of the home list and its search; the meeting stays,
+  and Ask, the digest, Follow-ups, the clean-up plan and backups reach
+  it. Cards from a file's first bytes only were ruled out. (2) Ask your
+  library can quote three meetings instead of four on 80 to 96 MB heaps
+  when caption imports at the share limit are among the best four
+  (desktop JVM). (3) A library larger than a quarter of the heap is
+  searched partly from its files on every query: about 1 to 1.4 s per
+  query for 1,000 hour-long meetings and 7 to 8 s for 49 caption imports
+  at the share limit on a desktop JVM, slower on a phone. If that is too
+  slow on a real library, the next step is to keep only the searchable
+  text (`HomeSearch.Indexed`) for more meetings and read a meeting only
+  to quote its matching line. (4) On Android 14 and later the kept
+  search text is read again in the background on most returns after a
+  minute away (battery and storage cost not measured, still less than
+  3.23.0-beta1's full read at every refresh), and on heaps of 128 MB or
+  less caption imports at the share limit are never read in the
+  background, so the first search after each start or such return reads
+  them. (5) Every app update discards the card cache, so the first home
+  list after it reads every meeting file (3.8 s for 3,000 hour-long
+  meetings on a desktop JVM). (6) A recording discarded before any home
+  list has read the card cache in that process reads the whole file
+  (about 250 bytes per meeting, 2.5 MB at 10,000 meetings) once on the
+  main thread, and writes it again if the card was in it. (7) A delete
+  or erase made while a home list is loading can leave that card in the
+  cache file until the next home list. Release gates: the large-library
+  phone checks (Device checks).
+- [ ] *Decision* (3.24.0-beta1, engines): on a phone without
+  dot-product instructions running the baseline library, model weights
+  stay in the file mapping (logged as "no dotprod: weight repacking off,
+  weights stay in the file mapping"), so those phones keep 3.23.0-beta1's
+  memory layout and do without llama.cpp v1.1.1's new kernels for such
+  CPUs; revisit only if such a phone shows the speed is worth the memory
+  (what would move: README, Arm KleidiAI, and ACCELERATION_FINDINGS.md).
+  The two deprecated engine calls (`llama_batch_get_one`,
+  `llama_decode`) stay, with four expected compile warnings per build;
+  moving to their replacements (`llama_batch_ext`, `llama_process`) is
+  separate work with its own device check. whisper.cpp is pinned to the
+  commit that completed its ggml sync, not to master's later head, whose
+  next change alters greedy decoding at temperature 0 and should come
+  with an accuracy check of its own.
+- [ ] Review the wording of 3.24.0-beta1's two new strings on a device:
+  "Searching…" (`search_searching`, the home screen's count line while
+  a search reads meeting files) and "Could not resume: the microphone is
+  not available. Still paused. Tap Resume to try again, or Finish to
+  save what was recorded." (`services_resume_failed_status`, in
+  `strings_services.xml`).
 
 ### Device checks
 
@@ -4650,6 +4946,320 @@ a file to Recap, tap Add.
   words model still downloads without "larger than this model should
   be", and an interrupted download resumes.
 
+Engine upgrade: llama.cpp v1.1.1 and whisper.cpp 140136ef (3.24.0-beta1).
+Nothing of it has been built with the NDK or run on a phone. Phones: P1,
+arm64 with dot product and fp16 (it loads `libmeetily_native_v82.so`),
+8 GB or more; P2, a 12 GB or larger flagship from 2025 or later (SME2 if
+available); P3, a phone without dot product (Cortex-A53/A73 class, the
+baseline `libmeetily_native.so`), if one is available. Compare every
+result with 3.23.0-beta1 on the same phone. Keep logcat on the
+`meetily_` tags plus `FATAL EXCEPTION`, `UnsatisfiedLinkError`, `did not
+load` and `speech gate off`. Gates, on P1, before any Play upload and
+together with the two recorded digests (Version and build): P0-4 of
+DEVICE_TEST_PLAN.md and the second (one model per architecture), fourth
+and fifth items below. DEVICE_TEST_PLAN.md section 6.E has the steps.
+
+- [ ] Upgrade in place from 3.23.0-beta1 with its models kept, and open
+  the app: no `UnsatisfiedLinkError` and no `did not load` (tag
+  `meetily_native`). Note which library loaded (`loaded
+  libmeetily_native_v82.so` or `libmeetily_native.so`).
+- [ ] Gate (one model per architecture): every catalogue LLM loads and
+  answers, all 15 where RAM allows: `qwen2` (Qwen 2.5 1.5B, 0.5B),
+  `llama` (Llama 3.2 3B; Mistral 7B v0.3 and Llama 3.1 8B on P2),
+  `gemma3` (Gemma 3 1B, 4B, MedGemma 4B), `gemma4` (E2B and E2B QAT;
+  E4B and E4B QAT on P2), `qwen35` (Qwen 3.5 2B, 4B; 9B on a 16 GB
+  phone). Summarise the same meeting with each: `local model loaded
+  (n_ctx=…, requested …, trained …; n_swa=…)` and `prompt: … jinja=1`
+  (tag `meetily_llama`), and a sane summary: no runaway repetition, no
+  visible think block, no `<|im_end|>`, `<turn|>`, `<|channel>` or
+  `[INST]` text. Ask a question, then a follow-up: an answer, and
+  `reusing N cached prompt tokens` on the follow-up. A model that fails
+  to load takes the same error path as in 3.23.0-beta1, never a crash.
+- [ ] Chat templates: each architecture's `prompt:` line says `jinja=1`,
+  never `jinja render unavailable … falling back to the matcher`. Gemma 4
+  (unsloth and QAT) shows no thought-channel text, Qwen 3.5 no `<think>`
+  block, and Mistral 7B v0.3's summary follows the instructions. Import a
+  transcript with `<|im_end|>`, `<end_of_turn>`, `<turn|>` and `[INST]`
+  in the middle of lines and summarise it with Qwen 2.5, Gemma 3 and
+  Gemma 4: logcat `prompt: N message span(s) spelled a control token;
+  tokenised them as plain text`, and the summary covers the text after
+  those markers. One summary per architecture against 3.23.0-beta1's for
+  the same meeting and style: similar content and length, not identical.
+- [ ] Gate: stopping. A summary with a 4B model that waits for the
+  charger ("When to summarise" on its charging option) is stopped by
+  unplugging: unplugged while it reads the prompt, it stops within about
+  a second ("Stopped — charger unplugged"), no partial summary is saved,
+  and logcat shows `generation was stopped`; unplugged during generation,
+  the same. Import a 10-minute file with Whisper
+  Small Q and cancel midway: it stops promptly (`whisper_full stopped on
+  request`); with the language on Auto-detect, cancel within the first
+  seconds: it stops promptly too. On P3, or wherever loading is slow,
+  time the model load, which cannot be cancelled.
+- [ ] Gate: Whisper. Transcribe the same 2-minute recording with each of
+  the 9 models (Tiny, Base, Small Q and Small, each English and
+  multilingual, and Large v3 Turbo Q): the same or nearly the
+  same words as 3.23.0-beta1. Logcat shows `whisper_full: 2 encoder
+  pass(es)` on the first auto-language call, then 1.
+- [ ] Whisper, continued: on playback the word highlight follows the
+  words; live transcription with Base on P1 for 2 minutes shows words as
+  before; a Japanese or Chinese clip gives one record per character (no
+  single 28-second "word").
+- [ ] Speech detection: with "Skip silence with speech detection" on,
+  `VAD model loaded`, no `self-test failed` and no `speech gate off` (tag
+  `meetily_vad`). A file with long silences gives the same transcript in
+  a similar time as 3.23.0-beta1, with Whisper and with Parakeet.
+- [ ] KleidiAI and buffers on P1 and P2: logcat `meetily_ggml` shows
+  `kleidiai: primary q8 kernel feature DOTPROD` or `I8MM`, and
+  `kleidiai: SME disabled`. Record every `… model buffer size = N MiB`
+  line (`CPU_Mapped`, `CPU_REPACK`, `CPU_KLEIDIAI`) for Qwen 2.5 0.5B,
+  Gemma 3 1B, one Qwen 3.5 model and the Gemma 4 QAT model: identical to
+  3.23.0-beta1's. No `no dotprod: weight repacking off` line on P1 or
+  P2. If a baseline-tier phone with dot product is at hand (one that
+  loads `libmeetily_native.so`), compare its lines too: identical.
+- [ ] A phone without dot product (P3): before each load of Qwen 2.5 0.5B
+  and Gemma 3 1B (and Gemma 4 E2B QAT if RAM allows), `meetily_llama`
+  logs `no dotprod: weight repacking off, weights stay in the file
+  mapping`; there is no `CPU_REPACK model buffer size` line, and the
+  buffer lines match 3.23.0-beta1's. Time each load (tap to `local model
+  loaded`) against 3.23.0-beta1. Without such a phone this stays
+  unverified.
+- [ ] Memory and speed against 3.23.0-beta1 (same phone, meeting, model
+  and style; airplane mode, charged, screen on): Qwen 2.5 1.5B and Gemma
+  4 E2B QAT on P1, Llama 3.1 8B on P2. Record time from tap to first
+  word, total time, tokens/s if shown, and peak PSS (`adb shell dumpsys
+  meminfo com.recap.mobile` every second from tap to end). Flag a
+  slowdown over 15% or a PSS rise over 10%. Time a Whisper Small Q
+  import of a 10-minute file. Gemma 4 E4B on P2: no low-memory kill
+  (`lowmemorykiller` or `am_kill` in logcat) during a 30-minute meeting's
+  summary. On P3: a summary with each of Qwen 2.5 0.5B and Gemma 3 1B,
+  and a Base transcription, complete without a kill; record peak PSS and
+  any `lowmemorykiller` lines.
+
+Large libraries (3.24.0-beta1). Measured on a desktop JVM only. On a test
+phone or a test profile, never one with real meetings: `python3
+android/scripts/make_test_backup.py --hours 3000 --captions 20
+library.zip` (3,000 one-hour meetings and 20 caption-sized ones, about
+800 MB unpacked), restored with Settings → Data → Restore, plus 40 to 50
+caption files at the share limits (4 MB SRT or VTT of about 200,000
+lines each), imported in batches within the 16 MB per share. Note the
+app heap (`adb shell getprop dalvik.vm.heapgrowthlimit`); use a phone
+with 256 MB or less, and one with 512 MB to compare if possible. The
+measuring tool is logcat tag `MainActivity`: `library: N meetings, R
+read, S too large, T ms`. adb commands name the installed app,
+`com.recap.mobile`. Gates: the first, second, fourth, fifth and ninth
+items below, and the seventh where a phone with a 128 MB or smaller app
+heap is available. DEVICE_TEST_PLAN.md section 6.L has the steps.
+
+- [ ] Gate: first and later loads. Force-stop Recap, clear its cache
+  (Settings → Apps → Recap → Storage → Clear cache) and open it: the log
+  line has R equal to N. Press Home and return: `0 read`, and T in tens
+  of milliseconds. Force-stop and open again with the cache kept: `0
+  read` (or a few: meetings saved in the 2 s before the last list) and a
+  short T. The count line's "N meetings" equals the number of meetings
+  each time.
+- [ ] Gate: the same list across the update. Before updating from
+  3.23.0-beta1, note the home list's first 20 rows (title, date, lines,
+  speakers, "Summary ready", tags, star) and the count; after the update,
+  the same rows in the same order. The first list after the update reads
+  every file (R equals N): the cache belongs to the build.
+- [ ] Edits show at once: star a meeting from the list; rename one on its
+  page and come back; tag three with multi-select; summarise one;
+  continue an unfinished transcript; record a short meeting and come
+  back during and after. Each row shows the change on return, and the
+  log shows `1 read` or a few.
+- [ ] Gate: search. A word that appears only in an old meeting finds the
+  right meetings with their quoted line, and tapping one opens it at that
+  line. On the large library a query may take seconds: the count line
+  reads "Searching…" after a moment, then "n of N meetings match". Type
+  fast: only the last query's results appear. `adb shell dumpsys meminfo
+  com.recap.mobile`: the Java heap stays well under the limit while
+  searching.
+- [ ] Gate: search after a rotation. Open the app on the large library
+  and wait for the list; rotate, or switch dark mode, and type a word at
+  once; note how long "Searching…" shows. Repeat after a cold start
+  (force-stop, open, type at once), then wait about 30 s after the list
+  appears and search again: on a library that fits a quarter of the heap
+  the later search answers at once.
+- [ ] Search during a cold list: clear the cache, open the app and type a
+  query before the list appears: no crash, and the results appear once
+  the list does.
+- [ ] Gate where such a phone is available: a phone with an app heap of
+  128 MB or less, with 20 caption imports, lists every meeting, with the
+  same N and `0 too large` at every load. On a phone with an 80 MB heap,
+  caption imports at the share limit are counted as too large and are
+  missing from the list: check the count, and that Ask and Follow-ups
+  still reach those meetings.
+- [ ] Memory given back in the background (Android 14 or later, a library
+  that fits a quarter of the heap): open the app, wait about 30 s after
+  the list appears and search once (at once). Then press Home and wait
+  more than 60 s, or open another app, or on a debuggable build run `adb
+  shell am send-trim-memory com.recap.mobile BACKGROUND`. Return, wait
+  about 30 s and search again: the same results, at once (a search right
+  after the return may show "Searching…" briefly). On Android 13 or
+  older, Home and back within a few minutes without memory pressure must
+  not slow the next search.
+- [ ] Gate: restore. Restore a backup that replaces existing meetings
+  (Settings → Data → Restore, replace): the home list shows the restored
+  titles, not the old ones, with R equal to N on the first list after the
+  restore. On a debuggable build, `adb shell run-as com.recap.mobile ls
+  -l cache/` shows no `library-cards` or `library-cards.tmp` right after
+  the restore starts.
+- [ ] Recently deleted: right after a cold start on the large library,
+  while the sweep runs, delete two meetings from the list and restore one
+  from Recently deleted: neither waits several seconds, and `adb logcat
+  -s OrphanSweep` shows no "skipped: a meeting could not be read" for
+  that pass, unless a meeting file is damaged or a recording was
+  discarded meanwhile. Then Delete permanently a meeting with a
+  distinctive title: on a debuggable build, `adb shell run-as
+  com.recap.mobile grep -c '<that title>' cache/library-cards` prints 0
+  at once.
+- [ ] A discarded recording leaves the cache file (debuggable build):
+  start a recording titled "Zebra check", pause it, go to the home list
+  until its row shows and come back a few seconds later, until `adb shell
+  run-as com.recap.mobile grep -c 'Zebra check' cache/library-cards`
+  prints 1. Discard the recording from its screen and run the command at
+  once, without opening the home list: 0. If an import that fails (a text
+  file renamed to .m4a) shows its meeting on the home list first, check
+  the same way that its title is gone after the failure message.
+- [ ] Two home screens: clear the cache and open the app on the large
+  library; while the list loads, open the app again from a notification
+  that opens the home screen (the playback notification of a meeting
+  played earlier, say), so a second home screen opens over the first,
+  and type a word at once: "Searching…" may show, then the results,
+  without first waiting for the older screen's background read.
+- [ ] Large files and the background read, on a phone with an app heap of
+  128 MB or less and caption imports at the share limit: while the
+  background read runs (the first 30 s or so after start), open a caption
+  meeting and ask Ask your library a question: neither stalls behind it.
+  Search for a word only a caption import contains: "Searching…" may show
+  for seconds. Search for another word: faster, if the caption meetings
+  fit a quarter of the heap.
+- [ ] Whole-library features with the 40 to 50 caption imports in the
+  same week: "Your week" shows, with no crash, and its text matches
+  3.23.0-beta1's on a library small enough for both. Ask a question (on a
+  small-heap phone, note whether it quotes fewer than four meetings);
+  open a pre-meeting brief for a series, Follow-ups and Storage, and run
+  Review clean-up: each completes and counts every meeting.
+- [ ] Low storage: fill the phone until Android clears app caches, or
+  clear the cache by hand: the next start lists every meeting (R equal to
+  N once, slower), and later starts are fast again.
+
+Microphone off during a pause (3.24.0-beta1). Not run on a phone. Phones:
+one Android 16 (Pixel), one Android 12 to 14 from another maker (Samsung
+if possible), one Android 11, and one Android 8 or 9 if available. Use
+the on-device engine with live transcription off unless an item says
+otherwise; keep `adb logcat` running and note the time of each tap.
+Gates: the first, third and seventh items (M-1, M-3, M-7).
+DEVICE_TEST_PLAN.md section 6.M has the steps; the privacy-sensitive
+mark is deferred, so nothing here tests it.
+
+- [ ] Gate (M-1), Android 12 and later: start a recording; the green
+  microphone dot shows. Tap Pause on the recording screen: within a few
+  seconds the dot is gone, and the Quick Settings privacy chip no longer
+  lists Recap. Resume: the dot returns. Settings → Security & privacy →
+  Privacy dashboard → Microphone shows Recap's use as separate periods.
+  Again with live transcription on.
+- [ ] M-2, what is kept: say "one two three", Pause, say "secret words"
+  for 10 s, Resume, wait about half a second, say "four five six",
+  Finish. Playback has "three" complete, no "secret words" and "four"
+  complete; the transcript has no paused words; the meeting's length is
+  the recorded time only. With live transcription on, "one two three"
+  appears soon after Pause. Then say "four" as you tap Resume and note
+  whether its start is cut: if it is, report it (the cure is to stop the
+  microphone only after about 2 s of pause).
+- [ ] Gate (M-3), notification with Recap in the background (Android 11,
+  12 or later, and 16): start a recording, press Home, wait 30 s, Pause
+  from the notification (the dot goes off), lock the phone for 2
+  minutes, unlock, Resume from the notification without opening Recap,
+  speak for 20 s and Finish from the notification. The dot comes back on
+  Resume, the recording has the speech after Resume (not silence), and
+  there is no "No sound reaching the microphone". On Android 16 also from
+  the Live Update. On a locked Android 12 or later phone, Resume asks for
+  the unlock first, then resumes.
+- [ ] M-4, the tile: with a paused recording and another app on screen,
+  tap the Quick Settings tile: the recording screen opens, paused;
+  Resume records again, with the dot on.
+- [ ] M-5, a long pause: Pause, screen off, unplugged, for 30 minutes,
+  and once for 2 hours; Resume from the notification, speak, Finish. The
+  speech after Resume is recorded, the clock leaves out the pause, and
+  there is no "Recording stopped".
+- [ ] M-6, many cycles: 20 Pause and Resume cycles about 2 s apart, then
+  Finish: no crash, no "Recording stopped", no "Could not resume"; the
+  file plays to the end, its length is the sum of the recorded parts,
+  and the timer never steps back by more than a second after a Resume.
+  Then, audio-only (live transcription off): 10 cycles about 2 s apart,
+  then tap Mark (on screen or in the notification) as you start saying a
+  distinctive word early in a long sentence, Finish and let the
+  transcript be made. The starred line holds that word; a star on the
+  next line is acceptable if the word ended up near the end of its line
+  (a small drift per pause is known). Report it if the star is two or
+  more lines later.
+- [ ] Gate (M-7), Finish while paused: Pause, wait 10 s, Finish on the
+  screen. "Saving" lasts about as long as from a running recording (not
+  15 s), the meeting opens, and the audio ends at the pause; with live
+  transcription on, the last line before the pause is in the transcript.
+  Again with Finish from the notification and Recap in the background,
+  and by swiping Recap away in Recents while paused.
+- [ ] M-8, Discard while paused: no crash, no dot, and the meeting is
+  gone.
+- [ ] M-9, Bluetooth, USB and wired: (a) with a Bluetooth headset with a
+  microphone connected, record, Pause and Resume: Recap records the
+  phone's microphone throughout (tap the phone's, then the headset's,
+  and listen). (b) During a pause take a phone call on the headset, hang
+  up and Resume: recording continues from the phone's microphone, and
+  the headset plays media normally afterwards. (c) Choose a USB
+  microphone in Settings, record, Pause, unplug it and plug it back in,
+  Resume: recording continues from the USB microphone (tap it). (d) The
+  same with a wired headset.
+- [ ] M-10, a cellular call during a pause: Pause, take a call, hang up,
+  Resume: recording continues. Then Pause, take a call and Resume during
+  it: on Android 10 and later the recording resumes but records silence
+  ("No sound reaching the microphone" after 45 s), the call is
+  unaffected, and sound comes back after the call. On Android 8 and 9
+  either the same, or "Could not resume: the microphone is not
+  available…", still paused, and Resume after the call works. Both are
+  acceptable; a hang, "Recording stopped" or a lost earlier part is not.
+- [ ] M-11, another app holds the microphone at Resume: Pause Recap,
+  record in a voice recorder app, go back to Recap and Resume. Android 10
+  and later: Recap records, and the other app gets silence while both are
+  in the background; with the other app on screen it keeps the
+  microphone, and Recap records silence and warns after 45 s. Android 8
+  and 9: "Could not resume…", still paused, and Resume after stopping the
+  other app works; also tap Resume in the notification with Recap in the
+  background: the button goes back to Resume about a second later with
+  no reason given there (known), and the recording screen shows the
+  message.
+- [ ] The microphone switched off during a pause, Android 12 and later:
+  turn off microphone access in Quick Settings, then Resume: either
+  silence and the 45-second "No sound reaching the microphone" warning,
+  or Android's prompt to unblock the microphone. No crash, and no
+  repeating "Could not resume".
+- [ ] M-13, device audio: in a device-audio session play a video, Pause
+  for 10 s while it plays, Resume, Finish: no paused part in the audio,
+  the screen-capture indicator stays on during the pause (expected), and
+  no microphone dot at any time. On Android 15 and later, locking the
+  screen still ends the session as before.
+- [ ] M-14, the Android speech service engine: Pause and Resume stop and
+  restart the recognizer, as in 3.23.0-beta1.
+- [ ] Another app during a pause: Pause a Recap recording, record a voice
+  note in a messaging app (or use a voice recorder) and play it back:
+  the note has sound, and while Recap is paused the microphone indicator
+  and privacy chip show only the other app. Then Resume Recap: it
+  records again.
+- [ ] M-16, Android 11 and 8 or 9: run M-2, M-6 and M-7 there (there is
+  no indicator before Android 12). Where `adb shell dumpsys
+  media.audio_policy` lists record clients, no Recap client is active
+  while paused.
+- [ ] M-17, tunings: with "Far-field" and with "Raw", run M-2 and M-6.
+- [ ] Known issue, informational, not a gate: set the tuning to
+  Far-field, start a recording, then start a VoIP call with another
+  person (WhatsApp, Google Meet or Teams) with Recap's recording screen
+  on top. Does the other side hear you? Note the Android version, the
+  app, and the `- Mode owner:` uid from `adb shell dumpsys audio` during
+  the call (uid 1000 means a call Android's telecom service manages).
+  This is older than 3.24.0-beta1, recorded for the call-aware
+  follow-up (Product decisions).
+
 Accessibility:
 
 - [ ] Run Accessibility Scanner on the home, recording, meeting detail
@@ -4713,27 +5323,83 @@ Accessibility:
   notice. 3.23.0-beta1 adds no library, model or native code either,
   only Kotlin, strings and manifest entries: the engines are fetched by
   commit id instead of by tag, and the first build that way gave native
-  libraries of the same size as before. Every other
+  libraries of the same size as before. 3.24.0-beta1 adds no library or
+  model; its engine upgrade (llama.cpp v1.1.1, whisper.cpp `140136ef`)
+  grows the native libraries by an amount not yet measured: the first
+  CI build's "Check native library exports" step prints it. Every other
   speech/AI model is
   downloaded in-app at runtime, so Play's size limits are a non-issue —
   but the listing should mention large optional downloads.
-- **Native engines**: llama.cpp v1.0.0 and whisper.cpp b5907 (from
-  3.17.0-beta1; before that b10089 and v1.8.6), which embed the same
-  released ggml, 1.0.0. From 3.23.0-beta1 both are fetched by full
-  commit id against a recorded SHA-256 (section 2), not by tag.
-  whisper.cpp v1.9.6 has since been tagged on ggml 1.0.0; the pinned
-  versions stay until a bump can be tested on phones, together with the
-  llama.cpp bump section 11 recommends (Version and build). If
-  the fallback pair (llama.cpp v0.6.0 + whisper.cpp v1.9.5) is ever
-  needed, `chat_render.cpp`'s parts API (`common_chat_prompt` with
-  `is_input`) may not exist there, and the control-token guard would then
-  need its neutralise-everything path for Jinja prompts too. From
-  3.19.0-beta1 the two are linked into one library per CPU level,
-  `libmeetily_native.so` and (arm64) `libmeetily_native_v82.so`, over that
-  one ggml; CMake fails the configure if ggml ever comes from anywhere
-  else, so a future bump must keep the two projects on the same ggml or
-  split the library again. sherpa-onnx is a prebuilt: v2.0.3 (ONNX Runtime 1.28.2) from
-  3.19.0-beta1, v1.13.4 before.
+- **Native engines**: llama.cpp v1.1.1 (commit
+  `1579b02545274244eb159d204218d8dfab37baf0`) and whisper.cpp at master
+  commit `140136efff9100c7888b276182073c138c4e4fde` (from 3.24.0-beta1;
+  llama.cpp v1.0.0 and whisper.cpp b5907 from 3.17.0-beta1, b10089 and
+  v1.8.6 before that). Both carry ggml 1.2.0, synced from the same ggml
+  commit (`4b326040` in both projects' `scripts/sync-ggml.last`), and
+  every ggml file the build compiles is byte for byte the same in the
+  two, which every configure checks (section 2, The ggml pair check).
+  Why this pair: v1.1.1 is the only versioned llama.cpp release with the
+  CVE-2026-133710 fix whose ggml whisper.cpp has synced. v1.1.0 carries
+  ggml 1.1.1, which no whisper.cpp sync point reached, and whisper.cpp
+  has no release tag on ggml 1.2.0 (its latest, v1.9.6, is on ggml
+  1.0.0), hence the master commit that completed the sync on 2026-12-07
+  ("sync : sync ggml"), before any later whisper.cpp change; master's
+  head was not taken because a later commit there changes greedy
+  decoding at temperature 0. whisper.cpp's own version string at that
+  commit is still 1.9.6, so the open-source notices name it "whisper.cpp
+  1.9.6+ (master, commit 140136ef)". KleidiAI stays v1.32.0 with the same
+  MD5, and ggml's glue for it is unchanged. Both are fetched by full
+  commit id against a recorded SHA-256 (section 2), not by tag; for
+  3.24.0-beta1 the two digests are recorded from the first CI build and
+  confirmed by the next. Two engine calls `llama_jni.c` uses,
+  `llama_batch_get_one` and `llama_decode`, are deprecated since v1.1.0
+  (for `llama_batch_ext` and `llama_process`), so every native build
+  prints four deprecation warnings, on purpose; at v1.1.1
+  `llama_decode` still runs the same decode with the same return codes,
+  and moving to the new calls is separate work with its own device
+  check. They do not fail the build: NDK r27's `build/cmake/flags.cmake`
+  (https://android.googlesource.com/platform/ndk/+/refs/heads/ndk-r27-release/build/cmake/flags.cmake)
+  adds only `-Wformat -Werror=format-security` by default
+  (`-Werror=unguarded-availability` only with `ANDROID_WEAK_API_DEFS`,
+  `-D__BIONIC_NO_PAGE_SIZE_MACRO` only with
+  `ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES`), and the engines' own
+  fatal-warning options are off by default. Upstream builds its Android
+  release with NDK 29.0.14206865 and `-DANDROID_PLATFORM=android-28`;
+  Recap builds with NDK r27 (clang 18, libc++ 18) at minSdk 26. A
+  compile error inside llama.cpp or ggml that names an undeclared libc
+  function or a libc++ member means new upstream code needs a newer API
+  level or libc++: do not raise minSdk or the NDK in an engine bump, use
+  a fallback pair below and report it (section 2's failure table). On a
+  phone without dot-product instructions running the baseline library,
+  `llama_jni.c` loads models with weight repacking off, so those phones
+  keep 3.23.0-beta1's memory layout (section 11, Product decisions,
+  engines).
+  - **Fallback pairs**, only if this one fails (never go back to
+    llama.cpp v1.0.0: it carries the CVE). (1) llama.cpp v1.1.0
+    (`171527522610996f5f0acf12334e185156ca8f44`, ggml 1.1.1) with
+    whisper.cpp `8e9c58eab386051f6f5f00ffefc9344d929a6aff`, identical in
+    every compared ggml file. Weaker: it is a commit inside the
+    2026-12-07 sync, not a sync point; whisper.cpp's own sources there
+    equal `140136ef`'s; whisper.cpp's CI may never have run on it,
+    though in the design review it built whisper-cli and gave identical
+    transcripts and speech-detection output on x86_64. (2) llama.cpp
+    build tag b12755 (`c943331339fb503503b21cc490f08d986bfdb1cf`, 26 Nov
+    2026; it has the CVE fix, and its `llama.h` is identical to
+    v1.1.0's) with whisper.cpp `bd5d85f657b1874772357306fb6109b03402fe81`
+    ("sync : sync ggml", ggml 1.1.0; all 120 compared files identical).
+    Caveats: a build tag, not a v1.x release; that whisper.cpp lacks
+    upstream's #4218 (the use-after-free fix for a failed KV cache
+    re-allocation); its examples do not compile (fixed by `f9c9a890`;
+    Recap builds no examples); and neither its GGUF reader nor v1.1.0's
+    refuses NUL keys (GgufSanity refuses them anyway). Either way, set
+    both commit ids, empty both digests, and let the configure's pair
+    check confirm the ggml match.
+  - From 3.19.0-beta1 the two are linked into one library per CPU level,
+    `libmeetily_native.so` and (arm64) `libmeetily_native_v82.so`, over
+    that one ggml; CMake fails the configure if ggml ever comes from
+    anywhere else, and from 3.24.0-beta1 also if the two copies differ in
+    any compiled file. sherpa-onnx is a prebuilt: v2.0.3 (ONNX Runtime
+    1.28.2) from 3.19.0-beta1, v1.13.4 before.
 - **Target API level**: Play has required new apps and app updates to
   target Android 16 (API 36) since Aug 31, 2026; extensions ran only to
   Nov 1, 2026, so a targetSdk 35 bundle can no longer be uploaded. Recap

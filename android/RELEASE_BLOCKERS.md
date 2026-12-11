@@ -1,17 +1,17 @@
-# Release blockers: Recap 3.23.0-beta1
+# Release blockers: Recap 3.24.0-beta1
 
-Dated 2026-12-05. This file sorts the owner checklist in
+Dated 2026-12-11. This file sorts the owner checklist in
 [PLAY_RELEASE.md](PLAY_RELEASE.md) section 11 by what blocks the first
-Google Play submission. It reflects **3.23.0-beta1** (versionCode 118),
-the security fixes made on top of 3.22.0-beta1: ten fix chains in the
-app (reminders, restore, sharing to Recap, leftover files, the app lock,
-recording privacy, the AI endpoint, approved server certificates,
-exports and AI text, model files), merged at `26ed3dc`; the fixes of an
-independent review of them, merged at `ccfe6fd`; and the build
-pipeline's changes, already on the Android branch up to `55ec8f5`. The
-version bump to 3.23.0-beta1 (versionCode 118) is its own commit on top
-of the fixes, pushed together with them (B1). It is a snapshot:
-PLAY_RELEASE.md remains the source of truth.
+Google Play submission. It reflects **3.24.0-beta1** (versionCode 119):
+three follow-ups of 3.23.0-beta1, each reviewed, fixed and rechecked,
+merged as three lanes: the llama.cpp v1.1.1 upgrade with whisper.cpp
+`140136ef` on the same ggml (`b1b6570`), faster, memory-bounded library
+loading (`fe34a19`), and the microphone released while a recording is
+paused (`07897d3`). The version bump to 3.24.0-beta1 (versionCode 119)
+is its own commit on top (`cf4c981`), to be pushed together with them
+(B1). 3.23.0-beta1 (versionCode 118), the security fixes and their
+review fixes, is the previous release. It is a snapshot: PLAY_RELEASE.md
+remains the source of truth.
 
 **Where the items come from.** Sections 1 to 10 of PLAY_RELEASE.md have no
 checkboxes, so every open item is in section 11. Some prose steps in
@@ -20,26 +20,24 @@ marked *prose*. Items are named by their PLAY_RELEASE.md section and first
 words, not by line number: line numbers move with every edit.
 
 **How each item was checked.** Against:
-- the app code at `ccfe6fd` (3.22.0-beta1 plus the app's security
-  fixes and the review's fixes), and its JVM tests, compiled and run
-  locally against Android's implementation jar and hand-written
-  AndroidX stubs (2,087 tests passed; 2,026 at `26ed3dc`). That run
-  compiles no resources: an unescaped apostrophe that would have
-  stopped the release build from `80a24c3` was found only by the
-  review, and fixed in `9972c55`;
-- the build pipeline at `55ec8f5` and its two CI runs, Build Android APK
-  runs 47442402247 and 47444367777, both green. The first was the first
-  run with the separate sign job: it printed both engine digests, showed
-  the certificate check on for all six engine downloads, built native
-  libraries of the same size as before, signed the APK with the upload
-  key in the sign job and published it through the new gate. The second
-  showed both recorded digests matching. Both built 3.22.0-beta1's app
-  code;
-- the APK and CI log of 3.22.0-beta1, for everything this release did
-  not change.
+- the app code at `cf4c981` (3.23.0-beta1 plus the three merges and the
+  bump), and its JVM tests, compiled and run locally against Android's
+  implementation jar and hand-written AndroidX stubs (2,172 tests
+  passed, up from 2,087 at 3.23.0-beta1). That run compiles no
+  resources and no native code: nothing in 3.24.0-beta1 has been built
+  with the NDK, and both engine archive digests are still empty until
+  the first CI build prints them (B1);
+- the 3.23.0-beta1 release build: the branch build of its merge
+  (`901b335`) passed every job, and its publish job committed the signed
+  APK as `a12c5d7` on 2026-12-05;
+- the build pipeline as it was for 3.23.0-beta1, plus the new "Check
+  both engines carry the same ggml" step in both workflows, checked
+  only by `EnginePairTest` and by running the configure-time check in
+  CMake script mode (3.22.1 and 3.28.3) on the two engines' fetched
+  sources.
 
-No CI run has built the app's security fixes yet, no AAB has ever been
-built by CI, and nothing in 3.23.0-beta1 has run on a phone.
+No CI run has built 3.24.0-beta1 yet, no AAB has ever been built by CI,
+and nothing in 3.24.0-beta1 has run on a phone.
 
 **What the classes mean**
 
@@ -54,37 +52,46 @@ built by CI, and nothing in 3.23.0-beta1 has run on a phone.
     can make one C1 item blocking.
   - **C2:** after the first upload, or later.
 - **D. Stale or already done**, with the evidence. Items resolved for
-  3.23.0-beta1 are at the top of D, with their commit, then those the
-  3.22.0-beta1 review fixes resolved.
+  3.24.0-beta1 are at the top of D, with their commit, then those
+  resolved for 3.23.0-beta1, then those the 3.22.0-beta1 review fixes
+  resolved.
 
 ## Counts
 
 | Class | Open checklist items | Prose steps (sections 1–10) | Not in the checklist |
 |---|---|---|---|
-| A. Blocks, owner only | 11 | 7 | 1, plus the device pass and its gates and release checks (A18) |
-| B. Blocks, Claude can do | 3 | 0 | 0 |
-| C. Can wait | 85 (C1: 30, C2: 55) | 0 | 5 known leftovers, plus the Accessibility checks in C1 |
+| A. Blocks, owner only | 12 | 7 | 1, plus the device pass and its gates and release checks (A18) |
+| B. Blocks, Claude can do | 4 | 0 | 0 |
+| C. Can wait | 88 (C1: 32, C2: 56) | 0 | 5 known leftovers, plus the Accessibility checks in C1 |
 | D. Stale or done | 12 | 4 | 0 |
-| **Total** | **111** | **11** | |
+| **Total** | **116** | **11** | |
 
-3.23.0-beta1 adds 28 items (4 in A, 2 in B, 11 in C1, 11 in C2; the
-version bump in B is already ticked, so 27 of them are open),
-three of them from the review of its fixes (the AI reply limit in C1;
-the review notes left as they are and the Android 12 launch follow-up
-in C2), and ticks 3 that were open (D, first table). D also lists two parts of items
-that stay open (the nlohmann/json half of a licence item, the
-backup-name half of a product decision).
+3.24.0-beta1 adds 9 items (1 in A, 3 in B, 3 in C1, 2 in C2; the
+version bump in B is already ticked, so 8 of them are open): in A, the
+release gates on phones (A18); in B, the CI run of the bump and
+recording the two engine digests (B1); in C1, the decisions on the
+microphone during a pause and on large libraries, and the review of
+its two new strings; in C2, the deferred privacy-sensitive microphone
+and the engines decision. It ticks 3 that were open (D, first table):
+the CI run of 3.23.0-beta1 (was B1), the llama.cpp bump (was C1, done
+in code and still blocking through B1 and A18), and the library
+listings follow-up (was C2). D also lists two parts of items that stay
+open (the nlohmann/json half of a licence item, the backup-name half
+of a product decision); the 3.23.0-beta1 model-files decision stays
+open in C2, with its llama.cpp half marked superseded.
 
 Not triaged here:
-- The 333 open **Device checks** under section 11, 17 of them new for
+- The 376 open **Device checks** under section 11, 43 of them new for
+  3.24.0-beta1 (three groups: the engine upgrade, large libraries, and
+  the microphone off during a pause; their gates are A18) and 17 for
   3.23.0-beta1 (its "Security fixes" group, which the review fixes
   extended in place: three gates and three more release checks, see
   A18). Run [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md) instead (A18): it
   condenses them into one pass, and says which ones a step covers in
   full.
-- The 16 items already ticked in section 11 (the 3.22.0-beta1 and
-  3.23.0-beta1 version bumps among them, and the three that D lists as
-  resolved for this release).
+- The 20 items already ticked in section 11 (the 3.22.0-beta1,
+  3.23.0-beta1 and 3.24.0-beta1 version bumps among them, and the three
+  that D lists as resolved for 3.24.0-beta1).
 
 ## A. Owner only, in the order to do them
 
@@ -123,7 +130,7 @@ Not triaged here:
      from it.
 5. **Signing secrets in the `android-signing` environment** (§11
    Version and build, "Move the four signing secrets"; §1 step 1)
-   - Do, after the first green run of the 3.23.0-beta1 pipeline (B1): in
+   - Do, after a green run of the pipeline (B1): in
      GitHub → Settings → Environments → `android-signing`, add
      `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
      `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` as environment
@@ -174,8 +181,10 @@ Not triaged here:
      date.
    - Why: otherwise the published policy and Settings → Privacy policy
      both show a placeholder. 3.23.0-beta1 changed the policy text in
-     many places (the same in both copies), and the review fixes changed
-     it again, so pick the date after this release's final text.
+     many places (the same in both copies), its review fixes changed it
+     again, and 3.24.0-beta1 adds the home list's card cache and the
+     microphone during a pause, so pick the date after this release's
+     final text.
 10. **Host the privacy policy and Terms of Use** (§11 Placeholders, "Host
     the privacy policy"; after A8 and A9)
     - Do: follow §3: GitHub Pages from the Android branch,
@@ -220,11 +229,12 @@ Not triaged here:
     - Why: ML Kit text recognition sends Google diagnostics, so "No data
       collected" would be false.
     - Checked: the 818d523 APK's permission list matches §5, with no
-      `ACCESS_LOCAL_NETWORK`. §4 was re-checked for 3.22.0-beta1 and for
-      3.23.0-beta1: no permission, data type or network path was added,
-      and the security fixes send nothing new off the phone (the network
-      fingerprints and an approved certificate stay in the phone's
-      settings).
+      `ACCESS_LOCAL_NETWORK`. §4 was re-checked for 3.22.0-beta1, for
+      3.23.0-beta1 and for 3.24.0-beta1: no permission, data type or
+      network path was added, and nothing new leaves the phone (the
+      network fingerprints and an approved certificate stay in the
+      phone's settings; 3.24.0-beta1's card cache stays in its cache
+      storage and in no backup).
 14. **AI-generated content: the reporting flow** (§11 Play Console
     declarations)
     - Do: decide whether Report AI output meets Play's requirement that
@@ -265,6 +275,9 @@ Not triaged here:
       - 3.23.0-beta1 adds no type. Pause, Finish, Cancel and Stop on
         Recap's notifications now ask for the unlock on a locked phone
         (Android 12+), which a video recorded on a lock screen will show.
+      - 3.24.0-beta1 adds no type either. While a recording on the
+        on-device engine is paused, the service stays in the foreground
+        with the microphone off (§5 says so under RECORD_AUDIO).
     - Then record the videos (unlisted YouTube is fine). Only the
       mediaProcessing videos need an Android 15+ phone; plan the
       mediaProjection and dataSync ones too. DEVICE_TEST_PLAN.md walks
@@ -277,7 +290,8 @@ Not triaged here:
     - Do, in Main store listing:
       - name and short description (§6);
       - full description from `PLAY_LISTING.txt` (3,993 characters, under
-        the 4,000 limit; unchanged by 3.22.0-beta1 and 3.23.0-beta1);
+        the 4,000 limit; unchanged by 3.22.0-beta1, 3.23.0-beta1 and
+        3.24.0-beta1);
       - 512×512 icon and 1024×500 feature graphic: §6 says they are
         "delivered separately", and neither `play-icon-512.png` nor
         `play-feature-1024x500.png` is in the repository, so supply or
@@ -308,10 +322,37 @@ Not triaged here:
       environment), so a wrong one would make that model impossible to
       download.
 18. **Device pass, the release gates and the release checks** (§11
-    Device checks, through DEVICE_TEST_PLAN.md)
-    - Do: run DEVICE_TEST_PLAN.md on the 3.23.0-beta1 build on one arm64
-      Android 15 or 16 phone, and decide on every failure. Three checks
-      of §11's "Security fixes (3.23.0-beta1)" group are gates:
+    Version and build, "Run the release gates of 3.24.0-beta1 on
+    phones"; §11 Device checks, through DEVICE_TEST_PLAN.md)
+    - Do: run DEVICE_TEST_PLAN.md on the 3.24.0-beta1 build on one arm64
+      Android 15 or 16 phone with dot-product instructions, plus the
+      extra phones its section 6 names where you have them, and decide on
+      every failure. The gates of 3.24.0-beta1 (§11 Device checks, its
+      three new groups; DEVICE_TEST_PLAN.md section 6) block any Play
+      upload:
+      - **Engines** (6.E), on the phone with dot product, after both
+        engine digests are recorded and confirmed (B1): P0-4, every
+        catalogue architecture loading and answering (one model each),
+        stopping a summary during its prompt and cancelling a
+        transcription, and the same recording transcribed by each of the
+        9 Whisper models. A
+        failure here keeps llama.cpp v1.1.1 out of Play: tell Claude,
+        who can move to a fallback pair (PLAY_RELEASE.md, Notes and
+        gotchas, Native engines). On a phone without dot product, if
+        you have one, check that weights stay in the file mapping (its
+        log line, and no `CPU_REPACK` buffer); without one that stays
+        unverified.
+      - **The microphone during a pause** (6.M): the indicator goes off
+        while paused (M-1), Resume from the notification with Recap in
+        the background records again (M-3), and Finish while paused
+        saves as quickly as from a running recording (M-7).
+      - **Large libraries** (6.L), on a test phone or test profile with
+        the generated library, never one with real meetings: first and
+        later loads, the same list across the update, search, search
+        after a rotation, and restore, plus a phone with an app heap of
+        128 MB or less if one is available.
+    - The gates of 3.23.0-beta1, unless they have already passed on a
+      phone: three checks of §11's "Security fixes (3.23.0-beta1)" group:
       - **The share question** (its first item): a file shared to Recap
         from Files must ask "Add 1 file to Recap?" before anything is
         added. If no question appears, stop the release: the new share
@@ -355,9 +396,10 @@ Not triaged here:
         sign-off asks for it.
     - Then, on the build with A8 and A9 filled in, the plan's short
       final-build re-smoke.
-    - Why: nothing in 3.23.0-beta1 has run on a device; every expectation
-      comes from the code and its JVM tests.
-19. **First upload** (§2 and §7, *prose*; after A8, A9, B1 and B2)
+    - Why: nothing in 3.24.0-beta1 has run on a device (nor, as far as
+      these files record, has 3.23.0-beta1); every expectation comes from
+      the code and its JVM tests.
+19. **First upload** (§2 and §7, *prose*; after A8, A9, A18, B1 and B2)
     - Do:
       1. Push the `android-v<versionName>` tag on the commit that carries
          A8, A9 and the version bump, once CI is green on it (§2). B2's
@@ -397,46 +439,54 @@ Not triaged here:
 
 ## B. Claude can do (the maintainer, in the repository)
 
-1. **A green CI on the 3.23.0-beta1 bump** (§11 Version and build, "Run
-   CI on the release commit of the security fixes"; the "Bump
-   `versionCode` to 118" item is done, in its own commit on top of
-   `fb1f738`)
-   - Do: merge the app's security fixes, with the review round's fixes
-     on top of them, into the Android branch, which already has the
-     build pipeline's changes, and put the bump of `versionCode` and
-     `versionName` in `android/app/build.gradle.kts` in its own commit
-     on top. Push both in one push: CI publishes every Android-branch
-     build to the release named after its versionName, so the fixes
-     pushed alone would replace the 3.22.0-beta1 download with an
-     unbumped build. Then get `Build Android APK` green: unit tests,
-     `assembleRelease` with `lintVital`, the export and baseline profile
-     checks, the sign job ("Keystore present", "self-test passed", the
-     APKs' "v2 signature, one signer, upload certificate, aligned"
-     lines) and the publish gate. The §11 item lists the calls the
-     local check could not verify. AAPT2 must compile the resources with
-     no "unescaped apostrophe" error, in `assembleRelease` here and in
-     B2's `bundleRelease`.
-   - Why: Play rejects a versionCode it has seen, and none of the app's
-     security fixes has been through Gradle, lint, aapt or R8. The local
-     tests do not compile resources: from `80a24c3` until `9972c55` one
-     unescaped apostrophe stopped every release build, and
-     StringApostropheTest now catches only that rule. The pipeline itself
-     has run green twice, on 3.22.0-beta1's app code.
+1. **A green CI on the 3.24.0-beta1 bump, and the two engine digests**
+   (§11 Version and build, "Run CI on the 3.24.0-beta1 release commit"
+   and "Record both engine digests from the first CI build"; the "Bump
+   `versionCode` to 119" item is done, in its own commit `cf4c981` on
+   top of the three merges)
+   - Do: push the three merges and the bump to the Android branch in
+     one push: CI publishes every Android-branch build to the release
+     named after its versionName, so the merges pushed alone would
+     replace the 3.23.0-beta1 download with an unbumped build. In that
+     first run, read the "Check engine source archives" step: its
+     `engine-source llama.cpp commit=1579b025… sha256=…` and
+     `engine-source whisper.cpp commit=140136ef… sha256=…` lines give
+     the two digests. Record each in `MEETILY_LLAMA_CPP_SHA256` and
+     `MEETILY_WHISPER_CPP_SHA256` in `app/src/main/cpp/CMakeLists.txt`,
+     exactly as printed and from nowhere else, and push again: that run
+     must print "llama.cpp: matches the recorded SHA-256" and
+     "whisper.cpp: matches the recorded SHA-256", with no CMake warning
+     about a missing digest. Get `Build Android APK` green on it: unit
+     tests (2,172 locally), the native build of both modules with NDK
+     r27 (the first ever for this engine pair; expect four deprecation
+     warnings from `llama_jni.c`, which do not fail it), `assembleRelease`
+     with `lintVital`, "Check both engines carry the same ggml" (three
+     `ggml pair (…): 121 files identical, set SHA-256 b2bc66c3…` lines;
+     another value on all three lines with no failure is informational,
+     to note), the export and baseline profile checks, the sign job and
+     the publish gate. PLAY_RELEASE.md §2 has a table of what each engine
+     build failure means; a compile error that needs a newer NDK or
+     minSdk means a fallback pair, never raising either.
+   - Why: Play rejects a versionCode it has seen; nothing in 3.24.0-beta1
+     has been through Gradle, lint, aapt, R8 or the NDK; and the release
+     workflow refuses to build until both digests are recorded, which
+     also keeps the llama.cpp bump (D) blocking until then. The pipeline
+     built and published 3.23.0-beta1 (`a12c5d7`).
 2. **Dry-run the release workflow and inspect the first AAB** (§11 Version
    and build, "Dry-run the release workflow", and the 16 KB item)
-   - Do: push a dry-run tag, `android-v3.23.0-beta1-dryrun`, on the
-     bumped commit, once the owner agrees to a signed build with the
-     stored key, and preferably after A5 to A7, so that the run also
+   - Do: push a dry-run tag, `android-v3.24.0-beta1-dryrun`, on the
+     commit that records both engine digests (B1), once the owner agrees
+     to a signed build with the stored key, and preferably after A5 to A7, so that the run also
      shows that the environment lets a release tag through. Not
-     `android-v3.23.0-beta1`: that is A19's tag, on the later A8/A9
+     `android-v3.24.0-beta1`: that is A19's tag, on the later A8/A9
      commit, and both runs upload an artifact of the same name. The run
      warns that the tag does not match versionName, which is expected
-     here; both engine digests are recorded, so it gets past its first
-     check. Its bundle still has the placeholder support address and
-     effective date compiled in and must never be uploaded to Play;
-     delete the tag when done (`git push --delete origin
-     android-v3.23.0-beta1-dryrun` and `git tag -d
-     android-v3.23.0-beta1-dryrun`). Read the whole log, then check:
+     here; with both engine digests recorded (B1) it gets past its
+     first check, and without them it stops there. Its bundle still has
+     the placeholder support address and effective date compiled in
+     and must never be uploaded to Play; delete the tag when done (`git push --delete origin
+     android-v3.24.0-beta1-dryrun` and `git tag -d
+     android-v3.24.0-beta1-dryrun`). Read the whole log, then check:
      both ABIs pass `check_16kb_alignment.py`; the uncompressed `.so`
      entries of the APKs generated from the AAB (bundletool
      `build-apks`) pass `zipalign -c -P 16 -v 4`; the native debug
@@ -461,7 +511,7 @@ Not triaged here:
 
 ## C. Can wait
 
-### C1. Before the production (paid) rollout (30, plus the Accessibility checks)
+### C1. Before the production (paid) rollout (32, plus the Accessibility checks)
 
 | Item | Section | Why it can wait until production |
 |---|---|---|
@@ -475,7 +525,6 @@ Not triaged here:
 | Check the Batch 5 licence and notices changes | Legal | Publisher pages, plus the Open-source licences screen on a phone. |
 | Approve the terms' GTCRN wording | Legal | Part of the terms review; set "Last updated" in both copies of the terms (`terms_of_use.txt` and `docs/terms-of-use.md`) when it is approved. |
 | Batch 7 licences: the MFA CC BY 4.0 credit, and a decision on the eSpeak NG phrase readings | Legal | The lexicon reaches the phone from sherpa-onnx's GitHub release, not from Recap; decide before paying users get Re-time words. |
-| Bump llama.cpp to v1.1.0 or later, with a whisper.cpp on the same ggml, for CVE-2026-133710 | Version and build | From 3.23.0-beta1 a downloaded model file cannot reach the affected loader (its declared architecture must match the catalogue's), so the CVE is out of reach of downloaded files; the bump needs the engine device checks run again on phones. Do it before paying users rely on the build. |
 | *Decision*: keep ML Kit or replace it | Product decisions | The build and the §4 answers assume it stays; decide before production if the public listing should say "No data collected". |
 | *Decision*: "Meetily app" in the Markdown export | Product decisions | An old product name visible to users. The backup file names, the other place it showed, are fixed (D). Claude can change it together with ExportTextTest. |
 | *Decision*: "Keep meeting audio" off now removes an audio-only recording's audio after its first complete transcript | Product decisions | Deletes user data automatically; the privacy policy now says so. Confirm before paying users rely on it. |
@@ -491,13 +540,16 @@ Not triaged here:
 | *Decision*: calendar prefill keeps invitations the user has not answered, cleaned and capped (3.23.0-beta1) | Product decisions | Matches how people use invitations; the cost is that a short line from an invitation's author can reach an AI prompt as a name. |
 | *Decision*: 10-character minimum for new encrypted backups, key derivation unchanged (3.23.0-beta1) | Product decisions | Old backups still restore; a stronger key derivation would need a new file format. |
 | *Decision*: branch builds keep being signed with the upload key (3.23.0-beta1) | Product decisions | Lets each beta install over the previous one; who can push to the Android branch decides what gets signed, so keep that list short. |
+| *Decision*: the microphone during a pause: off on the on-device engine, device audio excepted, three restart tries then paused with a message (3.24.0-beta1) | Product decisions | The behaviour ships behind its gates (A18: M-1, M-3, M-7); confirm its costs before paying users rely on it: a small clock drift per pause that can move a mark by a line, a failed Resume explained only on the recording screen, and the changes on Android 8 and 9 (a Resume while another app records fails) and 10 and later (a resumed Recap takes the sound from a background recorder). |
+| *Decision*: the limits of large-library loading (3.24.0-beta1) | Product decisions | Each is documented in the README (Large libraries); the owner should know them before paying users with large libraries or small phones rely on the build: caption imports left out of the home list on 80 MB heaps, Ask quoting three instead of four on small heaps, seconds-long searches on libraries over the budget, a background re-read on most returns on Android 14 and later, the full re-read after every update, and a discard reading the card cache on the main thread. |
+| Review the 3.24.0-beta1 strings on a phone | Product decisions | Wording only: "Searching…" and the failed-Resume status. |
 | Review the 3.23.0-beta1 strings on a phone | Product decisions | Wording only; many are new questions at Save and on sharing. |
 | Review the Batch 7 strings on a phone | Product decisions | Wording only. |
 | Review the Batch 6 strings on a phone | Product decisions | Wording only; LiveUpdatesTest already enforces the 6-character chip limit. |
 | Review the Batch 5 strings on a phone | Product decisions | Wording only. |
 | Accessibility Scanner and TalkBack pass (Device checks, Accessibility) | Device checks | Blocks promotion past internal testing (§7), so before the closed test and production; also before claiming screen-reader support. |
 
-### C2. After the first upload, or later (55)
+### C2. After the first upload, or later (56)
 
 | Item | Section | Why it can wait |
 |---|---|---|
@@ -548,14 +600,15 @@ Not triaged here:
 | *Decision*: the import changes (Cancel all deletes staged copies, a deleted model falls back to Settings, start-over keeps the stored language, the Import button always opens the picker) | Product decisions | Each is the safer of the two behaviours; confirm. |
 | *Decision*: line edits refused while a meeting is recorded or transcribed | Product decisions | Avoids edits a transcription's next save would undo; confirm. |
 | *Decision*: automatic summary waits for the charger on low battery | Product decisions | Avoids a meeting never getting its summary; confirm the Settings wording. |
-| *Decision*: model files: download pins stay empty and llama.cpp stays at v1.0.0, with an architecture check and a size ceiling instead (3.23.0-beta1) | Product decisions | Confirms the earlier decision on pins; the llama.cpp bump itself is in C1. |
+| *Decision*: model files: download pins stay empty and llama.cpp stays at v1.0.0, with an architecture check and a size ceiling instead (3.23.0-beta1) | Product decisions | Confirms the earlier decision on pins. Its llama.cpp half is superseded: 3.24.0-beta1 moves to llama.cpp v1.1.1, which fixes the CVE (D); the architecture check stays. |
 | *Decision*: only the nearest 50 reminders hold an alarm, and restored reminders already due are not posted (3.23.0-beta1) | Product decisions | Matters only past 50 pending reminders, or for a restore of overdue ones. |
 | *Decision*: the leftover-file sweep's limits, and the audio-removal retry only after a clean first transcript (3.23.0-beta1) | Product decisions | Conservative on purpose: it never deletes a file anything still refers to; what it leaves costs only space. |
 | *Decision*: hardening left as it is in 3.23.0-beta1 (listed below) | Product decisions | Each part needs a phone, a native change or a larger redesign. |
-| Follow-up: load transcripts lazily in the library listings | Product decisions | One share is now bounded; only many large transcript imports, or a large restore, can make the library slow. |
 | Follow-up: a camera photo that arrives after its recording session ended | Product decisions | Rare; the photo is kept, not lost, until its meeting is erased. |
 | *Decision*: review notes left as they are (3.23.0-beta1) | Product decisions | Each is documented in the README and §11; changing any would change what an ordinary user sees, or be a larger change than the risk warrants. |
 | Follow-up: on Android 12 and 12L, Android reads some launches from another app before Recap's check runs (older than these fixes) | Product decisions | Found in the review; Android 13 and later block such launches. Needs a finding and a fix of its own. |
+| *Decision*: the privacy-sensitive microphone, deferred (3.24.0-beta1) | Product decisions | Not shipped: a marked capture takes the microphone from other apps, and Android's own code shows that on Android 12 to 16 it would silence a VoIP call that Android's telecom service manages (the other person stops hearing you) whenever Recap is on screen or was resumed during the call, and voice-control accessibility services that are not on screen, for the whole recording. A future version needs a call-aware design (switch to an unmarked capture when the audio mode leaves normal, `AudioManager.addOnModeChangedListener`, API 31, as a new step in `CapturePause`), an opt-out for voice-control users, and its own phone gate with a telecom-managed VoIP app (mode owner uid 1000 in `adb shell dumpsys audio`) on Android 12 to 14 and on Android 16. The same design would fix the older far-field known issue (its informational phone check is in §11). |
+| *Decision*: engines: weights stay in the file mapping on phones without dot product; the deprecated calls stay (3.24.0-beta1) | Product decisions | Keeps 3.23.0-beta1's memory layout on the phones with the least memory; revisit only if such a phone shows the new kernels' speed is worth the memory. Moving off the deprecated calls is separate work with its own device check. |
 
 **Known leftovers from the pre-release review** (not in the checklist,
 none blocking; C2):
@@ -599,7 +652,10 @@ it is"; one line each on why):
   reach the model as stray bytes: a fidelity issue, and a native change.
 - The microphone capture is not marked privacy-sensitive, and the
   microphone stays open during Pause on the on-device engine: both
-  change the capture path, which needs a phone to test.
+  change the capture path, which needs a phone to test. In
+  3.24.0-beta1 the microphone is released during Pause (its phone checks
+  are gates, A18), and the privacy-sensitive mark is deferred, with the
+  reason, as a C2 row of its own.
 - In Ask your library, the brief and the digest, meetings still travel in
   the same message as the instructions; only their labels were made
   unforgeable, as decided.
@@ -617,10 +673,45 @@ it is"; one line each on why):
 
 ## D. Stale or already done
 
+### Resolved for 3.24.0-beta1 (ticked in section 11)
+
+These three were open in 3.23.0-beta1's count and are now ticked, so the
+Counts table takes them out of the open items.
+
+| Item | Evidence |
+|---|---|
+| *Was B1*: Run CI on the release commit of the security fixes (§11 Version and build) | The branch build of the 3.23.0-beta1 merge (`901b335`) passed: its publish job, which runs only after the build and sign jobs pass, committed the signed APK as `a12c5d7` on 2026-12-05. |
+| *Was C1*: Bump llama.cpp to v1.1.0 or later, with a whisper.cpp on the same ggml, for CVE-2026-133710 (§11 Version and build) | Done in code: `0216ace` (llama.cpp v1.1.1, whisper.cpp `140136ef`), `a5110a5` (weights stay in the file mapping on phones without dot product), `a192467`, `ad055ac` and `55d30d9` (the ggml pair check and its CI step), merged at `b1b6570`. It still blocks the release, through B1 (both archive digests recorded from the first CI build and confirmed by the next; the release workflow refuses to build until then) and A18 (the engine gates on a phone). Never go back to v1.0.0, which carries the CVE. |
+| *Was C2*: Follow-up: load transcripts lazily in the library listings (§11 Product decisions) | `5e5d1a5`, `68b03df`, `9fc7e09`, `9925fa6`, `62c5278` and their fixes, merged at `fe34a19`: whole-library scans read one meeting at a time, Ask keeps only scores, the home list holds cards read only when their file changed (kept between runs in the cache), and the home search keeps text within a quarter of the heap. Measured on a desktop JVM only; its phone checks are gates (A18) and its limits a C1 decision. |
+
+The 3.24.0-beta1 commits, for reference. Each lane was designed,
+critiqued, implemented, reviewed by two reviewers and a verifier, fixed
+and rechecked; nothing ran on a phone or with the NDK. The commit bodies
+of `9fb70ff` and `62c5278` overstate two points that later commits
+correct: `ec569a7` (marks do not stay on the audio's timeline however
+often a meeting is paused, and a Pause during a failing Resume's retries
+charges the clock for them) and `94f3721` (the sweep could still skip a
+pass when a meeting file it had listed was moved before it was read).
+
+| Commit | Area |
+|---|---|
+| 0216ace | Engines: llama.cpp v1.1.1 and whisper.cpp `140136ef` on ggml 1.2.0; notices |
+| a5110a5 | Engines: weights stay in the file mapping on phones without dot product |
+| a192467, ad055ac, 55d30d9 | Engines: the configure-time ggml pair check, the CI step, and tests that pin both |
+| 5e5d1a5, 68b03df | Library: whole-library scans one meeting at a time; Ask keeps only scores |
+| 9fc7e09, 9925fa6 | Library: home list cards read only when their file changed, kept between runs; home search within a quarter of the heap |
+| 62c5278, 94f3721 | Library: Recently deleted reads without holding its lock, and reads again after an overlap |
+| 4bc5bb5 | Library: a discarded recording's or failed import's card leaves the cache file |
+| cdc7d98, f06a755 | Library: home search text refilled after Android takes it back; the background read leaves large files to searches |
+| b80cfeb | Library: tests for write counts, card flags and scan orders |
+| 6d047e0 | Library: `make_test_backup.py`, a large synthetic test backup (test phone only) |
+| b4c8159, 9fb70ff | Microphone: the pause state machine, and the microphone stopped during a pause |
+| f174004, ec569a7, 0343573 | Microphone: tests of the paused read loop; comments on what the clock keeps after a Resume |
+| cf4c981 | Version 3.24.0-beta1 (versionCode 119) |
+
 ### Resolved for 3.23.0-beta1 (ticked in section 11)
 
-These three were open in 3.22.0-beta1's count and are now ticked, so the
-Counts table takes them out of the open items.
+These three were open in 3.22.0-beta1's count and were ticked then.
 
 | Item | Evidence |
 |---|---|
@@ -737,10 +828,10 @@ the version bump comes after it.
 | Run CI on `b4/integration` | Superseded: every build from 3.18.0-beta1 to 3.21.0-beta1 contains Batch 4 and built green. |
 | Watch Batch 3's first KleidiAI CI run | Run 45216817663 restored KleidiAI v1.32.0 from the cache, its MD5 check printed "OK", and neither configure downloaded it. |
 | The 5 new JNI exports pass NativeExportsTest and `check_jni_exports.py` | All five are in `cpp/jni_exports.txt`; the check printed "OK" with 18 `Java_` exports per library. |
-| Run CI on the branch you merge | Done for 818d523 and for 3.22.0-beta1 (`cb0f186`). For 3.23.0-beta1 it is B1. |
+| Run CI on the branch you merge | Done for 818d523, for 3.22.0-beta1 (`cb0f186`) and for 3.23.0-beta1 (`a12c5d7`). For 3.24.0-beta1 it is B1. |
 | Record the export after-figures | Superseded, not recorded: Batch 5 merged those libraries, and `ACCELERATION_FINDINGS.md` records the merged library's file sizes only, not the `.dynsym`, `.dynstr` or relocation figures. Run 45216817663 has them if wanted (arm64: 18 exports; `.dynsym` 4,824; `.dynstr` 2,807 or 2,811; `.gnu.hash` 136). |
 | Network state permission | Nothing to do: the network-state line is in both copies of the policy (`docs/privacy-policy.md` and `privacy_policy_body`), and from 3.23.0-beta1 both also say it is read to recognise the networks confirmed for a plain-http AI address, with a fingerprint of each kept on the phone. Still no declaration and no Data safety change. |
-| Republish the privacy policy with a new date | Does not apply yet: the policy has never been published (the GitHub API reports `has_pages=false`, and the placeholders are still there). Both copies carried every change from 3.16 to 3.22.0-beta1, checked word by word (PrivacyPolicyDriftTest compares only the section headings and the two placeholders); 3.23.0-beta1's docs commit changed both together, under the same headings, and so did the refresh for the review fixes. |
+| Republish the privacy policy with a new date | Does not apply yet: the policy has never been published (the GitHub API reports `has_pages=false`, and the placeholders are still there). Both copies carried every change from 3.16 to 3.22.0-beta1, checked word by word (PrivacyPolicyDriftTest compares only the section headings and the two placeholders); 3.23.0-beta1's docs commit changed both together, under the same headings, and so did the refresh for the review fixes and 3.24.0-beta1's docs commit (the home list's card cache, and the microphone during a pause). |
 | Fill the model pins (B55) | Stale by the owner's decision: model downloads stay unpinned, confirmed again for 3.23.0-beta1 (C2, model files), which adds an architecture check and a size ceiling instead. Not a Play requirement; the item can be closed in PLAY_RELEASE.md. |
 
 **Moved out of D since the triage draft:** "Check 16 KB alignment of every
