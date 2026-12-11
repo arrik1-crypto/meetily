@@ -274,18 +274,42 @@ internal class LibraryCards(
      * Recently deleted calls it after erasing, so that no title of an
      * erased meeting stays behind in the cache. Worker threads only.
      */
-    fun forgetMissing(dir: File, cache: CacheFile) {
-        synchronized(lock) {
+    fun forgetMissing(dir: File, cache: CacheFile) = forgetWhere(cache) { !File(dir, it).isFile }
+
+    /**
+     * Drops the card of the meeting file named [name], which MeetingStore
+     * has just deleted (a discarded recording, a failed import's meeting),
+     * here and in [cache] (null: here only), so that its title does not
+     * stay behind in the cache until the next list.
+     */
+    fun forget(name: String, cache: CacheFile?) {
+        if (cache == null) {
+            synchronized(lock) { entries.remove(name)?.let { if (onDisk(it)) dirty = true } }
+            return
+        }
+        forgetWhere(cache) { it == name }
+    }
+
+    /**
+     * Drops the cards of the files [gone] names, here and in [cache], with
+     * the cache file's temp file. The cache file is written only as a list
+     * would write it: against the restores the cards were last checked
+     * against ([restoresSeen]), so cards a list read while a restore ran
+     * are never written once it is over.
+     */
+    private fun forgetWhere(cache: CacheFile, gone: (String) -> Boolean) {
+        val restores = synchronized(lock) {
             if (!diskRead) {
                 diskRead = true
                 for ((name, entry) in readDisk(cache)) entries.putIfAbsent(name, entry)
             }
-            if (entries.entries.removeAll { (name, entry) -> !File(dir, name).isFile && onDisk(entry) }) dirty = true
-            entries.keys.removeAll { !File(dir, it).isFile }
+            if (entries.entries.removeAll { (name, entry) -> gone(name) && onDisk(entry) }) dirty = true
+            entries.keys.removeAll { gone(it) }
+            restoresSeen
         }
         // A save a process death cut off may have left titles in the temp file.
         synchronized(saveLock) { cache.tmp.delete() }
-        save(cache, restoresStarted())
+        save(cache, restores ?: restoresStarted())
     }
 
     /**

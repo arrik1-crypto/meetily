@@ -524,6 +524,83 @@ class LibraryReadTest {
         assertFalse(cache.tmp.exists())
     }
 
+    /**
+     * A list begun before a restore keeps in memory what it reads while the
+     * restore runs (its own save refuses). An erase or a delete after the
+     * restore, before the next list, must not write those cards to the cache
+     * file, which a new process would trust.
+     */
+    @Test
+    fun anEraseOrDeleteAfterARestoreDoesNotSaveCardsReadWhileItRan() {
+        val forgets = listOf<(LibraryCards, File, LibraryCards.CacheFile) -> Unit>(
+            { cards, dir, cache -> cards.forgetMissing(dir, cache) },
+            { cards, _, cache -> cards.forget("gone.json", cache) }
+        )
+        for ((round, forget) in forgets.withIndex()) {
+            val dir = folder.newFolder("meetings$round")
+            val cache = LibraryCards.CacheFile(File(folder.root, "cards$round"), 1L)
+            val file = File(dir, "a.json")
+            file.writeText(Meeting(id = "a", title = "Plan A", createdAtMs = now).toJson().toString())
+            val time = file.lastModified()
+            var restoring = false
+            var restores = 0L
+            var beginRestore = true
+            lateinit var cards: LibraryCards
+            cards = LibraryCards({ restoring }, { restores }, {
+                if (beginRestore) {
+                    // The restore begins while the list reads (BackupManager:
+                    // count, flag, then forgetAll).
+                    beginRestore = false
+                    restores++
+                    restoring = true
+                    cards.forgetAll(cache.file)
+                }
+                time + 5_000L
+            })
+            assertEquals("Plan A", cards.list(dir, cache, unlimited).single().title)
+            // The restore puts back a meeting of the same length and time, then ends.
+            file.writeText(Meeting(id = "a", title = "Plan B", createdAtMs = now).toJson().toString())
+            file.setLastModified(time)
+            restoring = false
+            forget(cards, dir, cache)
+            // A new process starts from the cache file.
+            val fresh = LibraryCards({ false }, { 0L }, { time + 60_000L })
+            assertEquals("round $round", "Plan B", fresh.list(dir, cache, unlimited).single().title)
+        }
+    }
+
+    @Test
+    fun aDeletedMeetingsCardLeavesTheCacheFile() {
+        val dir = folder.newFolder("meetings")
+        library(dir, 3, 6)
+        val cache = LibraryCards.CacheFile(File(folder.root, "cards"), 1L)
+        val cards = cards { now * 2 }
+        cards.list(dir, cache, unlimited)
+        assertEquals(3, LibraryCards.decode(cache.file.readBytes(), 1L)!!.size)
+        // A save cut off by a process death left its temp file.
+        cache.tmp.writeBytes(cache.file.readBytes())
+        // MeetingStore.delete or deleteReturning: the file goes, then its card.
+        File(dir, "m1.json").delete()
+        cards.forget("m1.json", cache)
+        assertEquals(setOf("m0.json", "m2.json"), LibraryCards.decode(cache.file.readBytes(), 1L)!!.keys)
+        assertFalse(cache.tmp.exists())
+        // First thing in a process, before any list: read from the cache file, dropped there.
+        File(dir, "m2.json").delete()
+        cards { now * 2 }.forget("m2.json", cache)
+        assertEquals(setOf("m0.json"), LibraryCards.decode(cache.file.readBytes(), 1L)!!.keys)
+        // Not written while a restore runs (it deletes the file itself).
+        val restoring = LibraryCards({ true }, { 0L }, { now * 2 })
+        restoring.forget("m0.json", cache)
+        assertEquals(setOf("m0.json"), LibraryCards.decode(cache.file.readBytes(), 1L)!!.keys)
+        // With no cache file named, only the cards held here go.
+        File(dir, "m0.json").delete()
+        val written = cache.file.lastModified()
+        cards.forget("m0.json", null)
+        assertEquals(written, cache.file.lastModified())
+        cards.list(dir, cache, unlimited)
+        assertTrue(LibraryCards.decode(cache.file.readBytes(), 1L)!!.isEmpty())
+    }
+
     @Test
     fun aRestoreForgetsTheCacheFileAndItsTempFile() {
         val dir = folder.newFolder("meetings")

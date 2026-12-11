@@ -498,7 +498,8 @@ class MeetingStore(context: Context) {
      * Removes the meeting file and remembers the id for the life of the
      * process, so a job still holding the meeting (a summary, an import
      * batch, a staged accuracy check) cannot write it back. Ids are random
-     * UUIDs, so a remembered one is never legitimately reused.
+     * UUIDs, so a remembered one is never legitimately reused. Its home-list
+     * card goes too ([forgetCard]).
      */
     fun delete(id: String) {
         val file = fileFor(id) ?: return
@@ -507,6 +508,7 @@ class MeetingStore(context: Context) {
             if (lastTranscribed?.id == id) lastTranscribed = null
             file.delete()
         }
+        forgetCard(file)
     }
 
     /**
@@ -517,7 +519,7 @@ class MeetingStore(context: Context) {
      */
     fun deleteReturning(id: String, fields: Set<String>): Meeting? {
         val file = fileFor(id) ?: return null
-        return AtomicJson.exclusive {
+        val meeting = AtomicJson.exclusive {
             val stored = try {
                 if (file.isFile) fromFields(file.readText(), fields) else null
             } catch (_: Throwable) {
@@ -528,6 +530,19 @@ class MeetingStore(context: Context) {
             file.delete()
             stored
         }
+        forgetCard(file)
+        return meeting
+    }
+
+    /**
+     * No card of a meeting [delete] or [deleteReturning] removed stays in
+     * the home list's cards or their cache file (LibraryCards), whose cards
+     * hold titles and tags. After the write lock, never inside it. The
+     * cache file is read only when no list has read it in this process
+     * yet, and written only when the cards it should hold changed.
+     */
+    private fun forgetCard(file: File) {
+        runCatching { LibraryCards.shared.forget(file.name, cardsCache) }
     }
 
     /**
