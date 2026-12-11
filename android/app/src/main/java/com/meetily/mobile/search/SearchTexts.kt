@@ -24,8 +24,9 @@ import com.meetily.mobile.data.Meeting
  * card came from (Meeting.Listed.readNumber), so kept text is never older
  * than the card: a card read again drops it ([retain]). A file is read for
  * this at most once per read of it by the list ([prefill] skips what was
- * read already, kept or not), apart from searches, which read what is not
- * kept every time.
+ * read already, kept or not) and once more after each time Android asks
+ * for the memory back ([clear]), apart from searches, which read what is
+ * not kept every time.
  *
  * Searches and prefills run on one thread (MainActivity's search worker);
  * [offer] and [clear] may come from any thread. Pure apart from the loads
@@ -105,9 +106,11 @@ class SearchTexts(private val budgetBytes: Long) {
     /**
      * Reads and keeps the text of [cards] (the list, newest first) that is
      * not kept, until the budget is full or [cancelled] says stop (a search
-     * has started, the screen has gone); how many files it read. A card
-     * whose file was read already at that read of it, kept or not, is not
-     * read again. Search worker only.
+     * has started, the screen has gone); how many cards it asked [load]
+     * for. A card whose file was read already at that read of it, kept or
+     * not, is not read again, nor is one [load] gave nothing for (gone,
+     * unreadable, or a file the caller leaves to the searches for its
+     * size). Search worker only.
      */
     fun prefill(cards: List<Meeting>, load: (Meeting) -> Meeting?, cancelled: () -> Boolean): Int {
         var reads = 0
@@ -145,13 +148,18 @@ class SearchTexts(private val budgetBytes: Long) {
     }
 
     /**
-     * Drops every text kept (Android asked for memory back); what was read
-     * stays noted, so [prefill] does not read it all again. Searches keep
-     * what they read from then on. Any thread.
+     * Drops every text kept (Android asked for memory back), and forgets
+     * what was read, so the next [prefill] (after the home screen's next
+     * list, in the background) reads it again within the budget. Until
+     * then searches read what is not kept, and keep it. From Android 14 on
+     * this comes about a minute after the app leaves the screen, or at
+     * once when another app is opened, not only when memory is short.
+     * Any thread.
      */
     fun clear() {
         synchronized(lock) {
             kept.clear()
+            seen.clear()
             used = 0L
         }
     }

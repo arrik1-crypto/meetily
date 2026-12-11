@@ -1027,8 +1027,11 @@ class MainActivity : AppCompatActivity() {
      * newest first, on the search worker at background priority, so the
      * first search after a start finds it kept: as much as the budget
      * holds, each file at most once per change of it (SearchTexts.prefill).
-     * Stops at the next search (which goes on from what is kept), the next
-     * prefill, or when this screen goes.
+     * Stops at the next search on any home screen (which goes on from what
+     * is kept), the next prefill, or when this screen goes. A file longer
+     * than MeetingFiles.LARGE_READ_BYTES is left to the searches: read here
+     * it would hold the one large read at a time (MeetingFiles.largeReads)
+     * at background priority while other readers wait for it.
      */
     private fun prefillSearchTexts() {
         val turn = ++searchTextsTurn
@@ -1037,7 +1040,10 @@ class MainActivity : AppCompatActivity() {
             if (turn != searchTextsTurn || isDestroyed) return@execute
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
             try {
-                SearchTexts.shared.prefill(cards, { store.loadListed(it) }) {
+                SearchTexts.shared.prefill(
+                    cards,
+                    { store.loadListed(it, com.meetily.mobile.data.MeetingFiles.LARGE_READ_BYTES) }
+                ) {
                     turn != searchTextsTurn || isDestroyed
                 }
             } catch (_: Throwable) {
@@ -1148,10 +1154,6 @@ class MainActivity : AppCompatActivity() {
      */
     @Volatile
     private var filterGeneration = 0
-
-    /** Bumped by each search and each prefill started: an earlier prefill stops. See [prefillSearchTexts]. */
-    @Volatile
-    private var searchTextsTurn = 0
 
     /** The count line says "Searching…" once a search has been reading meetings for a moment. */
     private val showSearching = Runnable { meetingCount.setText(R.string.search_searching) }
@@ -1544,6 +1546,16 @@ class MainActivity : AppCompatActivity() {
             java.util.concurrent.TimeUnit.SECONDS,
             java.util.concurrent.LinkedBlockingQueue()
         ) { Thread(it, "library-search") }.apply { allowCoreThreadTimeOut(true) }
+
+        /**
+         * Bumped by each search and each prefill started, on any home
+         * screen: an earlier prefill stops, also one that another home
+         * screen of the process started (one opened from a notification
+         * over a stopped one), since both run on [searchWorker]. Written on
+         * the main thread only. See [prefillSearchTexts].
+         */
+        @Volatile
+        private var searchTextsTurn = 0
 
         // Long-press sheet entries handled here rather than on the detail
         // screen; the rest are MeetingDetailActivity.ACTION_* values.

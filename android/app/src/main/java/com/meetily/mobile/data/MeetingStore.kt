@@ -61,13 +61,11 @@ class MeetingStore(context: Context) {
      * The meeting a home-list card ([listCards]) was read from, read again
      * from that same file as [loadLight] reads one: every member but word
      * timings. A copy that is not a card is read by its id. Display-only;
-     * null when the file is gone or cannot be read.
+     * null when the file is gone or cannot be read, or is longer than
+     * [maxBytes] (MeetingFiles.readListed).
      */
-    fun loadListed(card: Meeting): Meeting? {
-        val file = MeetingFiles.fileOf(dir, card) ?: return null
-        if (!file.isFile) return null
-        return LightJson.orNull { MeetingFiles.read(file, null) }
-    }
+    fun loadListed(card: Meeting, maxBytes: Long = Long.MAX_VALUE): Meeting? =
+        MeetingFiles.readListed(dir, card, maxBytes)
 
     /**
      * Calls [visit] with every meeting, [fields] (plus "id") read, and its

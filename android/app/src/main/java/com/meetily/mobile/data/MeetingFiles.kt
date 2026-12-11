@@ -73,6 +73,17 @@ internal object MeetingFiles {
         return if (SafeFiles.isPlainName(name)) File(dir, name) else null
     }
 
+    /**
+     * The meeting a home-list card was read from ([fileOf]), as [read]
+     * reads it with every member; null when that file is gone or cannot be
+     * read, and, without reading it, when it is longer than [maxBytes].
+     */
+    fun readListed(dir: File, card: Meeting, maxBytes: Long = Long.MAX_VALUE): Meeting? {
+        val file = fileOf(dir, card) ?: return null
+        if (!file.isFile || file.length() > maxBytes) return null
+        return LightJson.orNull { read(file, null) }
+    }
+
     private fun parse(file: File, keepTop: Set<String>?): Meeting =
         Meeting.fromJson(LightJson.parse(file.readText(), keepTop, WORD_TIMINGS))
             .also { it.loadedPartially = true }

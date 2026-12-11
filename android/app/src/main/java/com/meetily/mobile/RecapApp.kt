@@ -155,7 +155,8 @@ class RecapApp : Application() {
             com.meetily.mobile.llm.LocalLlm.release()
         }
         // The home search's kept meeting text, up to a quarter of the heap;
-        // searches read the files again until they have kept it again.
+        // the home screen's next list reads it again in the background, and
+        // searches read what is not kept until then.
         if (com.meetily.mobile.search.SearchTexts.dropsOnTrim(level)) {
             com.meetily.mobile.search.SearchTexts.shared.clear()
         }

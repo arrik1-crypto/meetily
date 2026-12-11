@@ -746,7 +746,7 @@ class LibraryReadTest {
     }
 
     @Test
-    fun prefillReadsEachFileOnceForEachReadOfItByTheList() {
+    fun prefillReadsEachFileOncePerReadOfItByTheListAndAgainAfterADrop() {
         val rnd = Random(5)
         val meetings = (0 until 6).map { meeting("q$it", now - it * 1_000L, rnd) }
         val byId = meetings.associateBy { it.id }
@@ -757,18 +757,50 @@ class LibraryReadTest {
         assertEquals(6, texts.prefill(cards, load) { false })
         // Read already: a later prefill (the next resume) reads nothing.
         assertEquals(0, texts.prefill(cards, load) { false })
-        // Android asked for memory back: dropped, and not read all again.
+        // Android asked for memory back (on Android 14 and later, about a
+        // minute after the app left the screen): dropped, and the next
+        // prefill, after the next list, reads it all again.
         texts.clear()
-        assertEquals(0, texts.prefill(cards, load) { false })
-        // Searches read and keep what they need from then on.
+        loads = 0
+        assertEquals(6, texts.prefill(cards, load) { false })
+        texts.search(cards, "budget", load) { false }
+        assertEquals(6, loads)
+        // A search before that prefill reads what it needs and keeps it,
+        // and the prefill then has nothing left to read.
+        texts.clear()
         loads = 0
         texts.search(cards, "budget", load) { false }
         texts.search(cards, "plan", load) { false }
         assertEquals(6, loads)
+        assertEquals(0, texts.prefill(cards, load) { false })
         // A meeting read again by the list (it changed) is read again.
         cards = cards.toMutableList().also { it[4] = card(meetings[4], 2L) }
         texts.retain(cards)
         assertEquals(1, texts.prefill(cards, load) { false })
+    }
+
+    @Test
+    fun thePrefillLeavesFilesOverItsLimitToTheSearches() {
+        val dir = folder.newFolder("meetings")
+        library(dir, 5, 13)
+        val cards = cards().list(dir, null, unlimited)
+        val sizes = cards.associate { it.id to File(dir, it.listed!!.fileName).length() }
+        val limit = sizes.values.max() - 1
+        val over = sizes.filterValues { it > limit }.keys
+        assertTrue(over.isNotEmpty() && over.size < cards.size)
+        for (card in cards) {
+            val read = MeetingFiles.readListed(dir, card, limit)
+            if (card.id in over) assertNull(read) else assertEquals(card.id, read!!.id)
+            // With no limit (the searches) every one is read.
+            assertEquals(card.id, MeetingFiles.readListed(dir, card)!!.id)
+        }
+        // The prefill reads every file but those, and the first search reads only those.
+        val texts = SearchTexts(unlimited)
+        texts.prefill(cards, { MeetingFiles.readListed(dir, it, limit) }) { false }
+        val searched = ArrayList<String>()
+        texts.search(cards, "budget", { searched.add(it.id); MeetingFiles.readListed(dir, it) }) { false }
+        assertEquals(over, searched.toSet())
+        assertEquals(over.size, searched.size)
     }
 
     @Suppress("DEPRECATION") // Levels older releases still report.

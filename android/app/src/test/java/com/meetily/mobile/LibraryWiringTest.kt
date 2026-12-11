@@ -1,5 +1,6 @@
 package com.meetily.mobile
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -45,5 +46,29 @@ class LibraryWiringTest {
         }
         val forget = body(store, "private fun forgetCard(file: File)")
         assertTrue(forget, "LibraryCards.shared.forget(file.name, cardsCache)" in forget)
+    }
+
+    @Test
+    fun aSearchOnAnyHomeScreenStopsEveryPrefill() {
+        // The prefill's stop turn is the process's, like the search thread,
+        // not one home screen's: a search on a second home screen must stop
+        // the prefill the first one started.
+        val main = source("MainActivity.kt")
+        val companion = "\n    companion object {\n"
+        assertTrue(companion in main)
+        assertTrue("private var searchTextsTurn = 0" in main.substringAfter(companion))
+        assertFalse("private var searchTextsTurn" in main.substringBefore(companion))
+        val prefill = body(main, "private fun prefillSearchTexts()")
+        assertTrue(prefill, "turn != searchTextsTurn || isDestroyed" in prefill)
+    }
+
+    @Test
+    fun thePrefillLeavesLargeFilesToTheSearches() {
+        val main = source("MainActivity.kt")
+        val prefill = body(main, "private fun prefillSearchTexts()")
+        assertTrue(prefill, "store.loadListed(it, com.meetily.mobile.data.MeetingFiles.LARGE_READ_BYTES)" in prefill)
+        // The searches read every file.
+        val search = body(main, "private fun applyFilter()")
+        assertTrue(search, "SearchTexts.shared.search(candidates, query, { store.loadListed(it) })" in search)
     }
 }
