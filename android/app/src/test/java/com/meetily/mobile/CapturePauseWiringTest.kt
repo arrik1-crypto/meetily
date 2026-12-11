@@ -41,6 +41,51 @@ class CapturePauseWiringTest {
         assertTrue("if (capture.pauseRequested)" in recorder)
     }
 
+    /** The text of one step's branch in the read loop, from [from] to [to]. */
+    private fun branch(from: String, to: String): String =
+        recorder.substringAfter(from, "").substringBefore(to, "")
+
+    /**
+     * The branch's last statement is `continue`, as deep as its first one,
+     * so no path through it falls through to the read.
+     */
+    private fun endsWithContinue(branch: String): Boolean {
+        val lines = branch.substringAfter("\n", "")
+            .trimEnd { it.isWhitespace() || it == '}' }
+            .lines().filter { it.isNotBlank() }
+        val depth = { line: String -> line.length - line.trimStart().length }
+        val last = lines.lastOrNull() ?: return false
+        return last.trim() == "continue" && depth(last) == depth(lines.first())
+    }
+
+    @Test
+    fun everyStepButReadGoesBackToAskBeforeAnyRead() {
+        // A read after a stop, a wait or a failed start meets a stopped
+        // record: it returns nothing at once, and enough of those end the
+        // recording as a dead source.
+        val stop = branch("CapturePause.Step.STOP ->", "CapturePause.Step.WAIT ->")
+        val wait = branch("CapturePause.Step.WAIT ->", "CapturePause.Step.START ->")
+        val start = branch("CapturePause.Step.START ->", "val n = record.read(")
+        assertTrue("STOP falls through to a read: $stop", endsWithContinue(stop))
+        assertTrue("WAIT falls through to a read: $wait", endsWithContinue(wait))
+        assertTrue("START falls through to a read: $start", endsWithContinue(start))
+    }
+
+    @Test
+    fun aPausedLoopSleepsBetweenLooksAndRetries() {
+        val wait = branch("CapturePause.Step.WAIT ->", "CapturePause.Step.START ->")
+        assertTrue(wait, "capture.await(CapturePause.WAIT_MS)" in wait)
+        val start = branch("CapturePause.Step.START ->", "val n = record.read(")
+        assertTrue(start, "capture.await(CapturePause.RETRY_MS)" in start)
+    }
+
+    @Test
+    fun theRestartLooksThePreferredInputUpAgain() {
+        val restart = branch("private fun restart(record: AudioRecord): Boolean {", "\n    }\n")
+        assertTrue(restart, "findPreferredDevice?.invoke()" in restart)
+        assertTrue(restart, "record.preferredDevice = wanted" in restart)
+    }
+
     @Test
     fun finishAndDestroyWakeAPausedLoop() {
         for (signature in listOf("fun finish(onComplete: () -> Unit) {", "fun destroy() {")) {
