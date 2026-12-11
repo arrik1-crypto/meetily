@@ -1535,11 +1535,14 @@ class RecordingService : Service() {
     /**
      * The microphone records again after a Resume, from [audioAtMs]
      * (elapsedRealtime). The clock restarted at the tap, a little earlier,
-     * and it places the marks (highlightMarks, QueuedHighlight.forTap):
-     * moved forward to where the audio began, they stay on the audio's
-     * timeline however often the meeting is paused. Only while the session
-     * runs on, and only by a plausible amount (CapturePause.clockStart,
-     * which also turns down a report from before a later Resume).
+     * and it places the marks (highlightMarks, QueuedHighlight.forTap). It
+     * moves forward to where the audio began, only while the session runs
+     * on and only by a plausible amount (CapturePause.clockStart, which
+     * also turns down a report from before a later Resume). So the clock no
+     * longer gains a restart's time over the audio at each Resume. A little
+     * still adds up with every pause: the part of the last frame before the
+     * pause that is dropped (about 50 ms a pause on average), and any delay
+     * before the restarted input delivers sound (not measured on a phone).
      */
     private fun captureResumed(session: String, audioAtMs: Long) {
         if (!active || finishing || meetingId != session || paused) return
