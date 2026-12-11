@@ -370,10 +370,15 @@ class MeetingTrash(private val context: Context) {
      * name (OrphanFiles.references); null when any of them cannot be read.
      * Read without [LOCK], which every move, restore and erase waits for: a
      * whole-library read held them all back for as long as it took. A read
-     * that a move, restore or erase overlapped is not used; it is read once
-     * more, and then under [LOCK] as it always was ([readUnchanged]), so a
-     * meeting moving between the two while this reads is seen in one of
-     * them.
+     * that a move, restore or erase overlapped is not used, whatever it
+     * gave, null included (a meeting moved away after it was listed); it is
+     * read once more, and then under [LOCK] as it always was
+     * ([readUnchanged]), so a meeting moving between the two while this
+     * reads is seen in one of them. A meeting deleted from the library by
+     * MeetingStore.delete or deleteReturning (a discarded recording, a
+     * failed import) is not counted here, since those never took [LOCK]:
+     * one deleted while this reads still makes it null, as it did when
+     * this read held [LOCK].
      */
     @WorkerThread
     fun references(): OrphanFiles.References? =
@@ -419,17 +424,21 @@ class MeetingTrash(private val context: Context) {
 
         /**
          * [read], run without [lock] and used only when [changes] (read
-         * under [lock]) did not move while it ran. When it moved, [read]
-         * runs once more the same way; when it moved again, [read] runs
-         * under [lock], as it did before it could run without it, so the
-         * worst case is the old wait. Null when [read] gives null (a
-         * meeting that cannot be read), which is not read again. Pure;
-         * unit-tested.
+         * under [lock]) did not move while it ran, whatever it gave. When
+         * it moved, [read] runs once more the same way; when it moved
+         * again, [read] runs under [lock], as it did before it could run
+         * without it, so the worst case is the old wait. Null when [read]
+         * gives null while nothing moved (a meeting that cannot be read),
+         * which is not read again; a null that a move overlapped (a file
+         * listed, then moved away before it was read) is read again like
+         * any other overlapped read. Pure; unit-tested.
          */
         internal fun <T : Any> readUnchanged(lock: Any, changes: () -> Long, read: () -> T?): T? {
             repeat(2) {
                 val before = synchronized(lock) { changes() }
-                val value = read() ?: return null
+                val value = read()
+                // Used whatever it gave when nothing moved meanwhile: a null
+                // is then a meeting that cannot be read.
                 if (synchronized(lock) { changes() == before }) return value
             }
             return synchronized(lock) { read() }

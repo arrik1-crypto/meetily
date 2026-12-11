@@ -8,7 +8,9 @@ import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingFiles
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.MeetingTrash
+import com.meetily.mobile.data.OrphanFiles
 import com.meetily.mobile.data.TranscriptSegment
+import com.meetily.mobile.data.Trash
 import com.meetily.mobile.data.WordStamp
 import com.meetily.mobile.search.HomeSearch
 import com.meetily.mobile.search.LibrarySearch
@@ -770,5 +772,85 @@ class LibraryReadTest {
         reads = 0
         assertNull(MeetingTrash.readUnchanged<String>(lock, { changes }) { reads++; null })
         assertEquals(1, reads)
+    }
+
+    @Test
+    fun aNullReadThatAMoveOverlappedIsReadAgain() {
+        val lock = Any()
+        var changes = 0L
+        var reads = 0
+        // The first read gives null because a move landed while it ran (a
+        // listed file moved away): that is no verdict, and it is read again.
+        val value = MeetingTrash.readUnchanged(lock, { changes }) {
+            reads++
+            if (reads == 1) {
+                changes++
+                null
+            } else {
+                "r$reads"
+            }
+        }
+        assertEquals("r2", value)
+        assertEquals(2, reads)
+    }
+
+    @Test
+    fun aMeetingMovedToRecentlyDeletedDuringTheReadIsReadAgain() {
+        val meetings = folder.newFolder("meetings")
+        val trash = folder.newFolder("trash")
+        for (id in listOf("m1", "m2")) {
+            AtomicJson.write(meetings, "$id.json", Meeting(id = id, title = id, createdAtMs = now).toJson().toString())
+        }
+        val lock = Any()
+        var changes = 0L
+        var moveAfterListing = true
+        // The library is listed, then m2 is moved to Recently deleted before
+        // it is read (a rename under the lock that counts, as moveToTrash).
+        val listedThenMoved = object : File(meetings.path) {
+            override fun listFiles(): Array<File>? {
+                val listed = super.listFiles()
+                if (moveAfterListing) {
+                    moveAfterListing = false
+                    synchronized(lock) {
+                        assertTrue(File(meetings, "m2.json").renameTo(File(trash, Trash.fileName("m2", now)!!)))
+                        changes++
+                    }
+                }
+                return listed
+            }
+        }
+        val refs = MeetingTrash.readUnchanged(lock, { changes }) { OrphanFiles.references(listedThenMoved, trash) }
+        assertNotNull("an overlapped move was taken as an unreadable meeting", refs)
+        assertEquals(setOf("m1", "m2"), refs!!.ids)
+    }
+
+    @Test
+    fun aMeetingRestoredDuringTheReadIsReadAgain() {
+        val meetings = folder.newFolder("meetings")
+        val trash = folder.newFolder("trash")
+        AtomicJson.write(meetings, "m1.json", Meeting(id = "m1", title = "m1", createdAtMs = now).toJson().toString())
+        val trashName = Trash.fileName("m2", now)!!
+        File(trash, trashName).writeText(Meeting(id = "m2", title = "m2", createdAtMs = now).toJson().toString())
+        val lock = Any()
+        var changes = 0L
+        var restoreAfterListing = true
+        // The library has been read; Recently deleted is listed, then m2 is
+        // restored into the library before it is read (a counted rename).
+        val listedThenRestored = object : File(trash.path) {
+            override fun list(): Array<String>? {
+                val listed = super.list()
+                if (restoreAfterListing) {
+                    restoreAfterListing = false
+                    synchronized(lock) {
+                        assertTrue(File(trash, trashName).renameTo(File(meetings, "m2.json")))
+                        changes++
+                    }
+                }
+                return listed
+            }
+        }
+        val refs = MeetingTrash.readUnchanged(lock, { changes }) { OrphanFiles.references(meetings, listedThenRestored) }
+        assertNotNull("an overlapped restore was taken as an unreadable meeting", refs)
+        assertEquals(setOf("m1", "m2"), refs!!.ids)
     }
 }
