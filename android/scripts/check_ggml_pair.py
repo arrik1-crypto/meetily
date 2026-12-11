@@ -19,8 +19,8 @@ ABIs) and android/native-v82/.cxx, prints each, and fails unless:
   - every one names the two commits pinned in CMakeLists.txt,
   - all report the same set SHA-256.
 CMakeLists.txt deletes an old copy right after project(), so a configure that
-stopped later without passing the comparison leaves none, and the comparison
-cannot be dropped unnoticed.
+stopped later without passing the comparison leaves none. EnginePairTest pins
+the comparison's own statements, so it cannot be weakened unnoticed either.
 
     python3 android/scripts/check_ggml_pair.py
     python3 android/scripts/check_ggml_pair.py --self-test

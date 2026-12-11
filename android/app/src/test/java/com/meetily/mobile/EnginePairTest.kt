@@ -177,14 +177,17 @@ class EnginePairTest {
             assertTrue("$name runs the pair check's self-test", selfTest >= 0)
             assertTrue("$name runs the pair check over the build folders", check >= 0)
             assertTrue("$name checks the pairing after the build", check > built && selfTest > built)
-            // The whole step: from its name to the next line indented no deeper than its "- ".
-            val start = text.lastIndexOf("- name:", selfTest)
+            // The whole step: from its own "- " (whichever key comes first) to the next
+            // line indented no deeper than that.
+            val start = Regex("""(?m)^ {6}- """).findAll(text).map { it.range.first }
+                .lastOrNull { it < selfTest } ?: -1
+            assertTrue("$name: the pair check is a step of its own", start >= 0)
             val end = Regex("""(?m)^ {0,6}\S""").find(text, check)?.range?.first ?: text.length
             val step = text.substring(start, end)
             assertTrue("$name lets a failed pair check fail the run", !step.contains("continue-on-error"))
             assertTrue(
                 "$name runs the pair check after every passing build",
-                !Regex("""(?m)^\s+if:""").containsMatchIn(step)
+                !Regex("""(?m)^\s+(- )?if:""").containsMatchIn(step)
             )
         }
     }
