@@ -197,6 +197,43 @@ data class Meeting(
      */
     var loadedPartially: Boolean = false
 
+    /**
+     * Set on the home list's copies (MeetingStore.listCards), which hold no
+     * transcript, notes or summary: what the list shows of them. Null on
+     * every other copy, whose own fields say it. Not part of equality, not
+     * serialised, not copied by copy(), like [loadedPartially].
+     */
+    var listed: Listed? = null
+
+    /** What the home list shows of a transcript, notes and summary it does not hold; see [listed]. */
+    class Listed(
+        val lines: Int,
+        /** Distinct speaker names on the lines, as [speakerCount] counts them. */
+        val speakers: Int,
+        val hasNotes: Boolean,
+        val hasSummary: Boolean,
+        /**
+         * New whenever the card is read from its file again, so a copy of
+         * the meeting's text kept for searching (SearchTexts) can tell that
+         * it is out of date.
+         */
+        val readNumber: Long,
+        /** The meeting file the card was read from, in filesDir/meetings: the search reads that file. */
+        val fileName: String
+    )
+
+    /** How many transcript lines it has, on a home-list copy too. */
+    fun lineCount(): Int = listed?.lines ?: segments.size
+
+    /** How many different speaker names its lines carry, on a home-list copy too. */
+    fun speakerCount(): Int = listed?.speakers ?: segments.mapNotNull { it.speaker }.distinct().size
+
+    /** Whether it has notes, on a home-list copy too. */
+    fun hasNotes(): Boolean = listed?.hasNotes ?: notes.isNotBlank()
+
+    /** Whether it has a summary, on a home-list copy too. */
+    fun hasSummary(): Boolean = listed?.hasSummary ?: summary.isNotBlank()
+
     /** Raw transcript text, no speaker labels (used for snippets, word counts, extractive summary). */
     fun transcriptText(): String =
         segments.joinToString("\n") { it.text }

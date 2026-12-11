@@ -12,6 +12,9 @@ class MeetingStore(context: Context) {
 
     private val dir: File = File(context.filesDir, "meetings").apply { mkdirs() }
 
+    /** Where the home list keeps its cards between runs ([cardsCache]); null: not kept. */
+    private val cardsCache: LibraryCards.CacheFile? = cardsCache(context)
+
     /**
      * Every meeting, newest first. A file that cannot be read is left out,
      * and that includes one nested too deeply or too large to hold in memory
@@ -26,33 +29,89 @@ class MeetingStore(context: Context) {
     }
 
     /**
-     * Every meeting, newest first, WITHOUT word timings — which are most of a
-     * transcribed meeting's bytes and nearly all of its parse cost. Enough for
-     * anything that lists, counts, filters or searches the library.
-     *
-     * Reads the files themselves every time, so it can never be stale; it is
-     * just cheaper. The copies are display-only ([Meeting.loadedPartially]):
-     * load the meeting again before changing it.
-     */
-    fun listLight(): List<Meeting> = listParsed(keepTop = null)
-
-    /**
      * Every meeting with only [fields] (plus "id") read, newest first when
      * "createdAtMs" is among them. For whole-library scans that need a few
      * fields — titles for series matching, action items for reminders — and
-     * should not pay for transcripts at all. Display-only, like [listLight].
+     * should not pay for transcripts at all. Display-only
+     * ([Meeting.loadedPartially]): load the meeting again before changing it.
      */
     fun listPartial(fields: Set<String>): List<Meeting> = listParsed(keepTop = fields + "id")
 
     private fun listParsed(keepTop: Set<String>?): List<Meeting> {
-        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return emptyList()
-        return files.mapNotNull { file ->
-            // One unreadable file costs that file only; see [list].
-            LightJson.orNull {
-                Meeting.fromJson(LightJson.parse(file.readText(), keepTop, WORD_TIMINGS))
-                    .also { it.loadedPartially = true }
-            }
-        }.sortedByDescending { it.createdAtMs }
+        val out = ArrayList<Meeting>()
+        // One unreadable file costs that file only; see [list].
+        MeetingFiles.forEach(MeetingFiles.list(dir), keepTop) { meeting, _ -> out.add(meeting) }
+        return out.sortedByDescending { it.createdAtMs }
+    }
+
+    /**
+     * The home list: every meeting as a card (Meeting.listed), newest first,
+     * as the light listing that came before listed them, without holding a
+     * single transcript, and reading only the files that changed since the
+     * last call (LibraryCards), or, first in a process, since the cards were
+     * last kept in the cache file ([cardsCache]). A file longer than
+     * [maxListedBytes] is left out. [onRead] is given each card read from
+     * its file now, with the light copy it was made from (see
+     * LibraryCards.list). Worker threads only.
+     */
+    fun listCards(onRead: (card: Meeting, read: Meeting) -> Unit = { _, _ -> }): List<Meeting> =
+        LibraryCards.shared.list(dir, cardsCache, maxListedBytes(), onRead)
+
+    /**
+     * The meeting a home-list card ([listCards]) was read from, read again
+     * from that same file as [loadLight] reads one: every member but word
+     * timings. A copy that is not a card is read by its id. Display-only;
+     * null when the file is gone or cannot be read, or is longer than
+     * [maxBytes] (MeetingFiles.readListed).
+     */
+    fun loadListed(card: Meeting, maxBytes: Long = Long.MAX_VALUE): Meeting? =
+        MeetingFiles.readListed(dir, card, maxBytes)
+
+    /**
+     * Calls [visit] with every meeting, [fields] (plus "id") read, and its
+     * file's place in the listing ([MeetingFiles.listingOrder]), one file
+     * in memory at a time, in no particular order. For whole-library work
+     * that keeps only a little of each meeting: [listPartial] holds every
+     * meeting it read until the last one is read. Display-only copies, like
+     * [listPartial]'s. Worker threads only.
+     */
+    fun forEachPartial(fields: Set<String>, visit: (Meeting, Int) -> Unit) =
+        MeetingFiles.forEach(MeetingFiles.list(dir), fields + "id", visit)
+
+    /**
+     * The library as listed now, for a reader that reads every meeting once
+     * and then a few of them again by their place in this listing (Ask your
+     * library keeps only scores while it reads). Worker threads only.
+     */
+    fun lightScan(): LightScan = LightScan(MeetingFiles.list(dir))
+
+    /** One listing of the library's files; see [lightScan]. */
+    class LightScan internal constructor(private val files: Array<File>) {
+
+        /**
+         * Calls [visit] with each meeting that can be read, as [loadLight]
+         * reads it, and its place in this listing ([MeetingFiles.forEach]):
+         * one file in memory at a time.
+         */
+        fun forEach(visit: (Meeting, Int) -> Unit) = MeetingFiles.forEach(files, null, visit)
+
+        /** The meeting at [index] in this listing, read again; null when it can no longer be read. */
+        fun load(index: Int): Meeting? {
+            val file = files.getOrNull(index) ?: return null
+            return LightJson.orNull { MeetingFiles.read(file, null) }
+        }
+    }
+
+    /**
+     * [id] with every member read but its word timings, which are most of
+     * a transcribed meeting's bytes and nearly all of its parse cost.
+     * Display-only ([Meeting.loadedPartially]); null when missing,
+     * unreadable or too large to hold (LightJson.orNull).
+     */
+    fun loadLight(id: String): Meeting? {
+        val file = fileFor(id) ?: return null
+        if (!file.isFile) return null
+        return LightJson.orNull { MeetingFiles.read(file, null) }
     }
 
     /** Whether [id] has a meeting file, without reading it. */
@@ -437,7 +496,8 @@ class MeetingStore(context: Context) {
      * Removes the meeting file and remembers the id for the life of the
      * process, so a job still holding the meeting (a summary, an import
      * batch, a staged accuracy check) cannot write it back. Ids are random
-     * UUIDs, so a remembered one is never legitimately reused.
+     * UUIDs, so a remembered one is never legitimately reused. Its home-list
+     * card goes too ([forgetCard]).
      */
     fun delete(id: String) {
         val file = fileFor(id) ?: return
@@ -446,6 +506,7 @@ class MeetingStore(context: Context) {
             if (lastTranscribed?.id == id) lastTranscribed = null
             file.delete()
         }
+        forgetCard(file)
     }
 
     /**
@@ -456,7 +517,7 @@ class MeetingStore(context: Context) {
      */
     fun deleteReturning(id: String, fields: Set<String>): Meeting? {
         val file = fileFor(id) ?: return null
-        return AtomicJson.exclusive {
+        val meeting = AtomicJson.exclusive {
             val stored = try {
                 if (file.isFile) fromFields(file.readText(), fields) else null
             } catch (_: Throwable) {
@@ -467,6 +528,19 @@ class MeetingStore(context: Context) {
             file.delete()
             stored
         }
+        forgetCard(file)
+        return meeting
+    }
+
+    /**
+     * No card of a meeting [delete] or [deleteReturning] removed stays in
+     * the home list's cards or their cache file (LibraryCards), whose cards
+     * hold titles and tags. After the write lock, never inside it. The
+     * cache file is read only when no list has read it in this process
+     * yet, and written only when the cards it should hold changed.
+     */
+    private fun forgetCard(file: File) {
+        runCatching { LibraryCards.shared.forget(file.name, cardsCache) }
     }
 
     /**
@@ -575,7 +649,48 @@ class MeetingStore(context: Context) {
 
     companion object {
         /** Word timings: the member the light listings leave out. */
-        private val WORD_TIMINGS = setOf("words")
+        private val WORD_TIMINGS = MeetingFiles.WORD_TIMINGS
+
+        /** PackageInfo.lastUpdateTime of the installed app, read once per process ([cardsCache]). */
+        @Volatile
+        private var installedAt: Long? = null
+
+        /**
+         * The home list's cache file (LibraryCards) in the app's cache
+         * directory, which holds the cards' titles, dates, tags, audio file
+         * names, flags and counts, never a transcript, notes or a summary.
+         * It belongs to the installed build, named by when the app was last
+         * installed or updated (read once per process): a file another
+         * build wrote is not used. Null, and no cache file, when either
+         * cannot be read.
+         */
+        internal fun cardsCache(context: Context): LibraryCards.CacheFile? {
+            val cacheDir: File = context.cacheDir ?: return null
+            val build = installedAt ?: (lastUpdateTime(context) ?: return null).also { installedAt = it }
+            return LibraryCards.CacheFile(File(cacheDir, LibraryCards.FILE_NAME), build)
+        }
+
+        @Suppress("DEPRECATION")
+        private fun lastUpdateTime(context: Context): Long? = try {
+            context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        } catch (_: Exception) {
+            null
+        }
+
+        /**
+         * The longest meeting file the home list reads ([listCards]): a
+         * sixteenth of the heap the app may use ([heapBytes]), never more
+         * than a restore accepts. Reading a file takes several times its
+         * size in memory for a moment (a 5.4 MB caption meeting about 67 MB
+         * on the JVM); a longer one is left out of the list and its search
+         * and counted in the home screen's log line. The app itself can
+         * write one that long: a 4 MB caption import made of escaped
+         * characters becomes a meeting file of 8 to 24 MB, which a phone
+         * whose heap limit is under sixteen times that leaves out. Pure;
+         * unit-tested.
+         */
+        internal fun maxListedBytes(heapBytes: Long = Runtime.getRuntime().maxMemory()): Long =
+            minOf(BackupManager.MAX_MEETING_BYTES, heapBytes / 16)
 
         /** Enough to name and date a meeting (and to match it to a series). */
         val HEADER_FIELDS = setOf("id", "title", "createdAtMs")

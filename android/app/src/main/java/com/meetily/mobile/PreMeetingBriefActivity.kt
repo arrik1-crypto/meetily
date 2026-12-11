@@ -142,7 +142,7 @@ class PreMeetingBriefActivity : AppCompatActivity() {
         last.summary.ifBlank {
             // No saved summary: fall back to quick extractive key points.
             try {
-                val full = store.load(last.id) ?: return@ifBlank ""
+                val full = store.loadLight(last.id) ?: return@ifBlank ""
                 ExtractiveSummarizer.summarize(
                     full.transcriptText(), full.notes, full.highlightedTexts(), false,
                     com.meetily.mobile.data.MeetingLanguage
@@ -370,39 +370,54 @@ class PreMeetingBriefActivity : AppCompatActivity() {
 
         /**
          * The series for [query], newest first: titles, dates, action items
-         * and the notice fields, read as one partial listing. A year of a
-         * weekly meeting is fifty transcripts with every word timing, and
-         * none of that is needed to list it.
+         * and the notice fields, read one meeting at a time, and only the
+         * series kept. A year of a weekly meeting is fifty transcripts with
+         * every word timing, and none of that is needed to list it. An
+         * untitled recording's own title (the meeting screen's query) has
+         * no series at all.
          */
         private fun loadSeries(
             app: Context,
             store: MeetingStore,
             query: String
-        ): List<Meeting> = matchSeries(
-            store.listPartial(MeetingStore.ACTION_FIELDS + MeetingStore.NOTICE_FIELDS),
-            query,
-            MeetingGroups.Untitled.of(app)
-        )
-
-        /**
-         * Past meetings whose normalized title matches [query], newest first.
-         * Untitled recordings are not a series (MeetingGroups.Untitled):
-         * every one of them would otherwise be "last time" for the others.
-         * So none is a match, and an untitled recording's own title (the
-         * meeting screen's query) has no series at all.
-         */
-        private fun matchSeries(
-            all: List<Meeting>,
-            query: String,
-            untitled: MeetingGroups.Untitled
         ): List<Meeting> {
             val key = MeetingGroups.normalizeTitle(query)
+            val untitled = MeetingGroups.Untitled.of(app)
             if (key.isBlank() || untitled.hasDefaultForm(query)) return emptyList()
-            return all.filter {
-                MeetingGroups.normalizeTitle(it.title) == key &&
-                    !untitled.isUntitled(it.title, it.createdAtMs)
-            }.sortedByDescending { it.createdAtMs }
+            return seriesIn(key, untitled) { visit ->
+                store.forEachPartial(MeetingStore.ACTION_FIELDS + MeetingStore.NOTICE_FIELDS, visit)
+            }
         }
+
+        /**
+         * The meetings [scan] hands over (each with its file's place in the
+         * listing, as MeetingStore.forEachPartial gives them) that are of the
+         * series [key] ([inSeries]), newest first in the order the full
+         * listing gave them (MeetingFiles.listingOrder): the first is "last
+         * time", and the brief is built from the first four. Pure apart from
+         * [scan]; unit-tested.
+         */
+        internal fun seriesIn(
+            key: String,
+            untitled: MeetingGroups.Untitled,
+            scan: ((Meeting, Int) -> Unit) -> Unit
+        ): List<Meeting> {
+            // In the order the full listing gave the series.
+            val found = ArrayList<Pair<Meeting, Int>>()
+            scan { meeting, index ->
+                if (inSeries(meeting, key, untitled)) found.add(meeting to index)
+            }
+            found.sortWith(com.meetily.mobile.data.MeetingFiles.listingOrder({ it.first.createdAtMs }, { it.second }))
+            return found.map { it.first }
+        }
+
+        /**
+         * Whether [meeting] is one of the series [key] (a normalized title).
+         * Untitled recordings are not a series (MeetingGroups.Untitled):
+         * every one of them would otherwise be "last time" for the others.
+         */
+        private fun inSeries(meeting: Meeting, key: String, untitled: MeetingGroups.Untitled): Boolean =
+            MeetingGroups.normalizeTitle(meeting.title) == key && !untitled.isUntitled(meeting.title, meeting.createdAtMs)
 
         /**
          * Reads the newest meetings of the series and asks for the brief.
@@ -421,9 +436,10 @@ class PreMeetingBriefActivity : AppCompatActivity() {
             modelKey: String
         ): Brief {
             // Fresh copies: items may have been checked off moments ago. Only
-            // the four the brief is built from are read whole.
+            // the four the brief is built from are read whole (without the
+            // word timings, which it does not use).
             val recent = try {
-                loadSeries(app, store, query).take(4).mapNotNull { store.load(it.id) }
+                loadSeries(app, store, query).take(4).mapNotNull { store.loadLight(it.id) }
             } catch (_: Throwable) {
                 emptyList()
             }

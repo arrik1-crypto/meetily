@@ -22,10 +22,12 @@ import androidx.recyclerview.widget.RecyclerView
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.AudioStore
 import com.meetily.mobile.data.FirstRunSetup
+import com.meetily.mobile.data.LibraryCards
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.search.HomeSearch
 import com.meetily.mobile.search.MeetingGroups
+import com.meetily.mobile.search.SearchTexts
 
 class MainActivity : AppCompatActivity() {
 
@@ -36,9 +38,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var searchInput: EditText
     private lateinit var orbCaption: TextView
     private var allMeetings: List<Meeting> = emptyList()
-
-    /** Meeting id -> lowercased searchable text (HomeSearch.index), built with the library load. */
-    private var searchBlobs: Map<String, HomeSearch.Indexed> = emptyMap()
 
     /**
      * The recurring series in [allMeetings], untitled recordings left out,
@@ -981,28 +980,27 @@ class MainActivity : AppCompatActivity() {
     ) { Thread(it, "library-load") }.apply { allowCoreThreadTimeOut(true) }
 
     private fun refresh() {
-        // Listing reads and JSON-parses EVERY meeting file, every segment
-        // included. Invisible with ten meetings, a stall you can feel with
-        // hundreds — and this is the resume path, so the cost lands on the
-        // most-used interaction in the app and grows the longer it is used.
+        // This is the resume path, the most-used interaction in the app.
+        // Cards hold no transcript, and only meeting files changed since the
+        // last load are read again (MeetingStore.listCards): the list used
+        // to parse every meeting file at every resume and hold every
+        // transcript, which a large library could not fit in memory.
         libraryLoader.execute {
+            val startedMs = android.os.SystemClock.elapsedRealtime()
+            val texts = SearchTexts.shared
             val loaded = try {
-                // Without word timings: most of the bytes, most of the parse
-                // and most of what allMeetings used to keep on the heap, and
-                // nothing on this screen reads them.
-                store.listLight()
+                // A file read for its card gives the search its text too.
+                store.listCards { card, read -> texts.offer(card, read) }
             } catch (_: Throwable) {
                 return@execute
             }
-            // Built here, on the worker, once per load: the search box used to
-            // rebuild every meeting's full speaker-labelled transcript and
-            // lowercase it on EVERY keystroke, on the main thread. A
-            // five-character query did that five times over the whole library.
-            val blobs = try {
-                loaded.associate { it.id to HomeSearch.index(it) }
-            } catch (_: Throwable) {
-                emptyMap()
-            }
+            // Counts only, for measuring a large library on a phone.
+            android.util.Log.i(
+                TAG,
+                "library: ${loaded.size} meetings, ${LibraryCards.shared.lastRead} read, " +
+                    "${LibraryCards.shared.lastTooLarge} too large, " +
+                    "${android.os.SystemClock.elapsedRealtime() - startedMs} ms"
+            )
             // Untitled recordings are not a series (MeetingGroups.Untitled).
             val series = try {
                 MeetingGroups.series(loaded, untitled = MeetingGroups.Untitled.of(this))
@@ -1013,11 +1011,45 @@ class MainActivity : AppCompatActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 allMeetings = loaded
                 homeSelection.onLibraryLoaded()
-                searchBlobs = blobs
+                // Kept text of meetings that changed or went is dropped.
+                searchWorker.execute { texts.retain(loaded) }
                 librarySeries = series
                 searchInput.visibility = if (allMeetings.isEmpty()) View.GONE else View.VISIBLE
                 rebuildFilterChips()
                 applyFilter()
+                prefillSearchTexts()
+            }
+        }
+    }
+
+    /**
+     * Reads the text of the listed meetings the search does not keep yet,
+     * newest first, on the search worker at background priority, so the
+     * first search after a start finds it kept: as much as the budget
+     * holds, each file at most once per change of it (SearchTexts.prefill).
+     * Stops at the next search on any home screen (which goes on from what
+     * is kept), the next prefill, or when this screen goes. A file longer
+     * than MeetingFiles.LARGE_READ_BYTES is left to the searches: read here
+     * it would hold the one large read at a time (MeetingFiles.largeReads)
+     * at background priority while other readers wait for it.
+     */
+    private fun prefillSearchTexts() {
+        val turn = ++searchTextsTurn
+        val cards = allMeetings
+        searchWorker.execute {
+            if (turn != searchTextsTurn || isDestroyed) return@execute
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            try {
+                SearchTexts.shared.prefill(
+                    cards,
+                    { store.loadListed(it, com.meetily.mobile.data.MeetingFiles.LARGE_READ_BYTES) }
+                ) {
+                    turn != searchTextsTurn || isDestroyed
+                }
+            } catch (_: Throwable) {
+                // Out of memory: what is kept stays; searches read the rest.
+            } finally {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT)
             }
         }
     }
@@ -1117,18 +1149,18 @@ class MainActivity : AppCompatActivity() {
     private val applyFilterNow = Runnable { applyFilter() }
 
     /**
-     * The transcript scan behind a search. Its own thread, not libraryLoader,
-     * so a query is never stuck behind a whole-library reload.
+     * Bumped per filter pass, so only the newest search result is shown,
+     * and an older search still reading files stops (read on searchWorker).
      */
-    private val searchWorker = java.util.concurrent.Executors.newSingleThreadExecutor {
-        Thread(it, "library-search")
-    }
-
-    /** Bumped per filter pass, so only the newest search result is shown. */
+    @Volatile
     private var filterGeneration = 0
+
+    /** The count line says "Searching…" once a search has been reading meetings for a moment. */
+    private val showSearching = Runnable { meetingCount.setText(R.string.search_searching) }
 
     private fun applyFilter() {
         val generation = ++filterGeneration
+        meetingCount.removeCallbacks(showSearching)
         val typed = searchInput.text.toString().trim()
         val query = HomeSearch.normalizeQuery(typed)
         var filtered = allMeetings
@@ -1152,35 +1184,34 @@ class MainActivity : AppCompatActivity() {
             return
         }
         // The scan covers every transcript in the library, so it runs off the
-        // main thread; a pass that finishes after a newer one started is
-        // dropped.
+        // main thread. Meetings whose text is not kept are read from their
+        // files one at a time (SearchTexts); a pass that a newer one has
+        // replaced stops, and one that finishes late is dropped. A prefill
+        // still reading stops for it.
         val candidates = filtered
-        val blobs = searchBlobs
+        searchTextsTurn++
+        meetingCount.postDelayed(showSearching, SEARCHING_DELAY_MS)
         searchWorker.execute {
-            val moments = HashMap<String, HomeSearch.Moment>()
-            val matched = try {
-                candidates.filter { meeting ->
-                    // Falls back to the live scan only for a meeting that
-                    // arrived after the last load (an import landing
-                    // mid-session).
-                    val indexed = blobs[meeting.id] ?: HomeSearch.index(meeting)
-                    HomeSearch.matches(indexed.blob, query).also { matches ->
-                        // The line and words to show under the row, found in
-                        // the same blob: no transcript is scanned again.
-                        if (matches) {
-                            HomeSearch.moment(meeting, indexed, query)
-                                ?.let { moments[meeting.id] = it }
-                        }
-                    }
+            val result = try {
+                SearchTexts.shared.search(candidates, query, { store.loadListed(it) }) {
+                    generation != filterGeneration || isDestroyed
                 }
             } catch (_: Throwable) {
+                // Failed (out of memory): the rows stay as they were, and the
+                // count line goes back to counting them.
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && generation == filterGeneration) {
+                        meetingCount.removeCallbacks(showSearching)
+                        meetingCount.text = countLine(adapter.listedMeetings().size)
+                    }
+                }
                 return@execute
-            }
+            } ?: return@execute
             runOnUiThread {
                 if (isFinishing || isDestroyed || generation != filterGeneration) {
                     return@runOnUiThread
                 }
-                showFiltered(matched, moments, typed)
+                showFiltered(result.matched, result.moments, typed)
             }
         }
     }
@@ -1202,23 +1233,23 @@ class MainActivity : AppCompatActivity() {
         moments: Map<String, HomeSearch.Moment> = emptyMap(),
         typed: String = ""
     ) {
+        meetingCount.removeCallbacks(showSearching)
         shownMoments = moments
         shownQuery = typed
         adapter.submit(filtered, moments)
         homeSelection.onListShown(filtered)
         emptyState.visibility = if (allMeetings.isEmpty()) View.VISIBLE else View.GONE
-        meetingCount.text = when {
-            allMeetings.isEmpty() -> getString(R.string.empty_body)
-            filtered.size != allMeetings.size ->
-                getString(R.string.search_results, filtered.size, allMeetings.size)
-            else ->
-                resources.getQuantityString(
-                    R.plurals.meeting_count, allMeetings.size, allMeetings.size
-                )
-        }
+        meetingCount.text = countLine(filtered.size)
         // The rows just changed, so whether progress can live inside a card
         // (rather than the fallback banner) may have changed with them.
         syncProgressViews()
+    }
+
+    /** The count line for [shown] meetings listed out of the whole library. */
+    private fun countLine(shown: Int): String = when {
+        allMeetings.isEmpty() -> getString(R.string.empty_body)
+        shown != allMeetings.size -> getString(R.string.search_results, shown, allMeetings.size)
+        else -> resources.getQuantityString(R.plurals.meeting_count, allMeetings.size, allMeetings.size)
     }
 
     /**
@@ -1231,8 +1262,9 @@ class MainActivity : AppCompatActivity() {
      */
     private fun showMeetingActions(meeting: Meeting) {
         val hasAudio = AudioStore.exists(this, meeting.audioFile)
-        val canSummarize = meeting.segments.isNotEmpty() || meeting.notes.isNotBlank()
-        val canTopics = meeting.segments.size >= 8
+        // [meeting] is the list's card: it counts what it does not hold.
+        val canSummarize = meeting.lineCount() > 0 || meeting.hasNotes()
+        val canTopics = meeting.lineCount() >= 8
         val busy = isBusy(meeting.id)
         val recording = isRecording(meeting.id)
         // Only while its words stop short and nothing is working on it.
@@ -1481,7 +1513,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         searchInput.removeCallbacks(applyFilterNow)
-        searchWorker.shutdown()
+        meetingCount.removeCallbacks(showSearching)
         homeSelection.destroy()
         super.onDestroy()
     }
@@ -1493,6 +1525,37 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val ACTION_IMPORT_PICK = "com.meetily.mobile.ACTION_IMPORT_PICK"
+
+        private const val TAG = "MainActivity"
+
+        /** How long a search may read before the count line says so. */
+        private const val SEARCHING_DELAY_MS = 400L
+
+        /**
+         * The home search's thread, one for the whole process like the text
+         * it keeps (SearchTexts.shared), not one per screen: a rotation makes
+         * a new screen, and two searches or prefills reading files side by
+         * side would double what they hold. Not libraryLoader, so a query is
+         * never stuck behind a library reload. One task at a time, in order;
+         * its thread ends after an idle spell.
+         */
+        private val searchWorker = java.util.concurrent.ThreadPoolExecutor(
+            1,
+            1,
+            LIBRARY_LOADER_IDLE_S,
+            java.util.concurrent.TimeUnit.SECONDS,
+            java.util.concurrent.LinkedBlockingQueue()
+        ) { Thread(it, "library-search") }.apply { allowCoreThreadTimeOut(true) }
+
+        /**
+         * Bumped by each search and each prefill started, on any home
+         * screen: an earlier prefill stops, also one that another home
+         * screen of the process started (one opened from a notification
+         * over a stopped one), since both run on [searchWorker]. Written on
+         * the main thread only. See [prefillSearchTexts].
+         */
+        @Volatile
+        private var searchTextsTurn = 0
 
         // Long-press sheet entries handled here rather than on the detail
         // screen; the rest are MeetingDetailActivity.ACTION_* values.

@@ -1,0 +1,117 @@
+package com.meetily.mobile.data
+
+import java.io.File
+
+/**
+ * Reads the library one meeting file at a time, for every whole-library
+ * reader: MeetingStore's listings and the scans that keep only what they
+ * need from each meeting (a score, a count, a card).
+ *
+ * The listings used to read every file and hold every result before
+ * anything looked at them, so the memory a listing took grew with the
+ * library. Here each meeting is handed over as it is read and is garbage
+ * as soon as its reader is done with it. A file that cannot be read costs
+ * that file only (LightJson.orNull), as it always has.
+ *
+ * Split out of MeetingStore so it can be tested on a directory: the store
+ * needs a Context for filesDir, this does not.
+ */
+internal object MeetingFiles {
+
+    /** Word timings: the member every read here leaves out. */
+    val WORD_TIMINGS = setOf("words")
+
+    /**
+     * Files longer than this are read one at a time across the process
+     * ([largeReads]): a thirty-second of the heap the app may use. Reading
+     * a file takes several times its size in memory for a moment (a 5.4 MB
+     * caption meeting about 67 MB on the JVM), and the home list and the
+     * home search read on threads of their own.
+     */
+    val LARGE_READ_BYTES: Long = Runtime.getRuntime().maxMemory() / 32
+
+    /** Held while a file longer than [LARGE_READ_BYTES] is read: two such reads never overlap. Fair. */
+    internal val largeReads = java.util.concurrent.Semaphore(1, true)
+
+    /**
+     * The meeting files in [dir], in the order the directory lists them,
+     * which is the order MeetingStore's listings have always started from.
+     * Empty when it cannot be listed.
+     */
+    fun list(dir: File): Array<File> = listOrNull(dir) ?: emptyArray()
+
+    /** [list], or null when [dir] cannot be listed (an I/O error, not an empty library). */
+    fun listOrNull(dir: File): Array<File>? =
+        dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }
+
+    /**
+     * The meeting in [file] with only [keepTop] read (every member when
+     * null) and no word timings. Display-only ([Meeting.loadedPartially]).
+     * A file longer than [gateAbove] waits for any other such read to end
+     * first ([largeReads]). Throws as LightJson.parse does; see [forEach]
+     * for the catching.
+     */
+    fun read(file: File, keepTop: Set<String>?, gateAbove: Long = LARGE_READ_BYTES): Meeting {
+        if (file.length() <= gateAbove) return parse(file, keepTop)
+        // Worker threads only, none of which is interrupted to stop it.
+        largeReads.acquireUninterruptibly()
+        try {
+            return parse(file, keepTop)
+        } finally {
+            largeReads.release()
+        }
+    }
+
+    /**
+     * The file in [dir] a home-list card was read from (Meeting.Listed),
+     * so that what is read for it is that file even when two files carry
+     * the same id; `<id>.json` for a copy that is not a card. Null for a
+     * name that is not a plain file name (SafeFiles). Pure; unit-tested.
+     */
+    fun fileOf(dir: File, meeting: Meeting): File? {
+        val name = meeting.listed?.fileName ?: "${meeting.id}.json"
+        return if (SafeFiles.isPlainName(name)) File(dir, name) else null
+    }
+
+    /**
+     * The meeting a home-list card was read from ([fileOf]), as [read]
+     * reads it with every member; null when that file is gone or cannot be
+     * read, and, without reading it, when it is longer than [maxBytes].
+     */
+    fun readListed(dir: File, card: Meeting, maxBytes: Long = Long.MAX_VALUE): Meeting? {
+        val file = fileOf(dir, card) ?: return null
+        if (!file.isFile || file.length() > maxBytes) return null
+        return LightJson.orNull { read(file, null) }
+    }
+
+    private fun parse(file: File, keepTop: Set<String>?): Meeting =
+        Meeting.fromJson(LightJson.parse(file.readText(), keepTop, WORD_TIMINGS))
+            .also { it.loadedPartially = true }
+
+    /**
+     * Calls [visit] with each meeting of [files] that can be read, as
+     * [read] reads it, and the file's index in [files]. One file is in
+     * memory at a time: a meeting [visit] does not keep is garbage once
+     * it returns. A file that cannot be read is skipped (LightJson.orNull);
+     * whatever [visit] throws is not caught.
+     */
+    inline fun forEach(files: Array<File>, keepTop: Set<String>?, visit: (Meeting, Int) -> Unit) {
+        for (index in files.indices) {
+            val meeting = LightJson.orNull { read(files[index], keepTop) } ?: continue
+            visit(meeting, index)
+        }
+    }
+
+    /**
+     * The listings' order: newest first and, between meetings dated alike,
+     * as [list] gave their files. MeetingStore has always sorted with a
+     * stable sort on the date alone, which is exactly this; a reader that
+     * keeps only some meetings sorts them with it and gets them in the
+     * order the full listing would have shown them.
+     */
+    fun <T> listingOrder(createdAtMs: (T) -> Long, fileIndex: (T) -> Int): Comparator<T> =
+        Comparator { a, b ->
+            val byDate = createdAtMs(b).compareTo(createdAtMs(a))
+            if (byDate != 0) byDate else fileIndex(a).compareTo(fileIndex(b))
+        }
+}

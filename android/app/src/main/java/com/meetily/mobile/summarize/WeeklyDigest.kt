@@ -1,6 +1,7 @@
 package com.meetily.mobile.summarize
 
 import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.data.TranscriptSegment
 
 /**
  * "Your week in meetings": selects the last 7 days, compiles a fully local
@@ -23,7 +24,7 @@ object WeeklyDigest {
     }
 
     /**
-     * [weekMeetings] read in full, from [dated] copies that need only ids and
+     * [weekMeetings], each read with [load], from [dated] copies that need only ids and
      * dates (MeetingStore.listPartial(setOf("createdAtMs"))). Only meetings
      * inside the window reach [load], so the digest no longer parses the
      * whole library, word timings and all, to show one week of it.
@@ -44,6 +45,41 @@ object WeeklyDigest {
             days
         )
 
+    /** How many words [m]'s transcript has, as [buildLocal] counts them. */
+    fun wordCount(m: Meeting): Int = m.transcriptText().split(WHITESPACE).count { it.isNotBlank() }
+
+    /** The transcript [contextBlocks] quotes for [m] when it has no summary. */
+    fun excerptOf(m: Meeting): String = m.transcriptTextWithSpeakers().take(EXCERPT_CHARS)
+
+    /** Highlights [buildLocal] quotes at most, of all the week's meetings together. */
+    const val MAX_HIGHLIGHTS = 12
+
+    private const val EXCERPT_CHARS = 2_000
+    private val WHITESPACE = Regex("\\s+")
+
+    /** One meeting as the digest reads it ([reduce]), with what was worked out from its whole transcript. */
+    class Reduced(val meeting: Meeting, val words: Int, val excerpt: String)
+
+    /**
+     * What the digest reads of [m], so that a week of long meetings is not
+     * held whole: a copy with only its first line and its first
+     * [MAX_HIGHLIGHTS] highlighted lines, and its [wordCount] and
+     * [excerptOf] worked out from the whole transcript first. [buildLocal]
+     * and [contextBlocks] given these say exactly what they say given the
+     * whole meetings. The copy is display-only.
+     */
+    fun reduce(m: Meeting): Reduced {
+        val kept = ArrayList<TranscriptSegment>()
+        var stars = 0
+        for ((index, segment) in m.segments.withIndex()) {
+            val star = segment.highlighted && stars < MAX_HIGHLIGHTS
+            if (star) stars++
+            if (index == 0 || star) kept.add(segment)
+        }
+        val copy = m.copy(segments = kept).also { it.loadedPartially = true }
+        return Reduced(copy, wordCount(m), excerptOf(m))
+    }
+
     /** (owner or null for unassigned) -> open tasks with their meeting title. */
     fun openActionItems(meetings: List<Meeting>): Map<String?, List<Pair<String, String>>> =
         meetings.flatMap { meeting ->
@@ -56,11 +92,9 @@ object WeeklyDigest {
     fun buildLocal(
         meetings: List<Meeting>,
         unassignedLabel: String,
-        formatDate: (Long) -> String
+        formatDate: (Long) -> String,
+        words: Int = meetings.sumOf { wordCount(it) }
     ): String = buildString {
-        val words = meetings.sumOf { m ->
-            m.transcriptText().split(Regex("\\s+")).count { it.isNotBlank() }
-        }
         append("MEETINGS (").append(meetings.size).append(", ~")
             .append(words).append(" words)\n")
         for (m in meetings) {
@@ -92,7 +126,7 @@ object WeeklyDigest {
         }
         if (highlights.isNotEmpty()) {
             append("\nHIGHLIGHTS\n")
-            for ((text, meetingTitle) in highlights.take(12)) {
+            for ((text, meetingTitle) in highlights.take(MAX_HIGHLIGHTS)) {
                 append("★ ").append(text.take(200))
                 append(" (").append(meetingTitle).append(")\n")
             }
@@ -102,7 +136,8 @@ object WeeklyDigest {
     /** Per-meeting (label, content) blocks for the LLM digest. */
     fun contextBlocks(
         meetings: List<Meeting>,
-        formatDate: (Long) -> String
+        formatDate: (Long) -> String,
+        excerpt: (Meeting) -> String = ::excerptOf
     ): List<Pair<String, String>> = meetings.map { m ->
         val label = "${m.title} — ${formatDate(m.createdAtMs)}"
         val content = buildString {
@@ -116,7 +151,7 @@ object WeeklyDigest {
                 append("Summary:\n").append(m.summary.take(4_000)).append('\n')
             } else {
                 append("Transcript excerpt:\n")
-                append(m.transcriptTextWithSpeakers().take(2_000)).append('\n')
+                append(excerpt(m)).append('\n')
             }
             val open = m.actionItems.filter { !it.done && it.task.isNotBlank() }
             if (open.isNotEmpty()) {

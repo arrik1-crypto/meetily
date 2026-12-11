@@ -195,15 +195,17 @@ class MeetingAdapter(
     private fun metaLine(meeting: Meeting): String {
         val res = context.resources
         val parts = mutableListOf<String>()
-        if (meeting.segments.isNotEmpty()) {
-            val lines = meeting.segments.size
+        // A home-list card holds no transcript or summary, only what is
+        // shown of them (Meeting.listed).
+        val lines = meeting.lineCount()
+        if (lines > 0) {
             parts.add(res.getQuantityString(R.plurals.platform_home_lines, lines, lines))
         }
-        val speakers = meeting.segments.mapNotNull { it.speaker }.distinct().size
+        val speakers = meeting.speakerCount()
         if (speakers > 1) {
             parts.add(res.getQuantityString(R.plurals.platform_home_speakers, speakers, speakers))
         }
-        if (meeting.summary.isNotBlank()) parts.add(res.getString(R.string.platform_home_summary_ready))
+        if (meeting.hasSummary()) parts.add(res.getString(R.string.platform_home_summary_ready))
         if (meeting.tags.isNotEmpty()) {
             parts.add(meeting.tags.joinToString(" ") { "#$it" })
         }

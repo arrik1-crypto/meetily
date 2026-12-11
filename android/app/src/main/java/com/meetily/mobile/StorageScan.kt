@@ -75,21 +75,29 @@ object StorageScan {
      * transcript lines (without their word timings) only tell whether there
      * are any: removing the audio of a meeting with none empties it.
      */
-    private fun meetingAudio(context: Context): List<StorageUsage.MeetingAudio> =
-        MeetingStore(context)
-            .listPartial(MeetingStore.HEADER_FIELDS + setOf("audioFile", "segments", "transcriptResumeMs"))
-            .mapNotNull { meeting ->
-                val name = meeting.audioFile ?: return@mapNotNull null
-                StorageUsage.MeetingAudio(
-                    meeting.id,
-                    meeting.title,
-                    AudioStore.fileFor(context, name).length(),
-                    hasTranscript = meeting.segments.isNotEmpty(),
-                    unfinishedAtMs = meeting.transcriptResumeMs,
-                    // Named after the recording; removed with it (AudioStore.delete).
-                    clearVoiceBytes = AudioStore.fileFor(context, ClearVoice.copyNameFor(name)).length()
-                )
-            }
+    private fun meetingAudio(context: Context): List<StorageUsage.MeetingAudio> {
+        // One meeting at a time, keeping its row only: the lines are read
+        // to tell whether there are any, never held.
+        val found = ArrayList<Triple<StorageUsage.MeetingAudio, Long, Int>>()
+        MeetingStore(context).forEachPartial(
+            MeetingStore.HEADER_FIELDS + setOf("audioFile", "segments", "transcriptResumeMs")
+        ) { meeting, index ->
+            val name = meeting.audioFile ?: return@forEachPartial
+            val row = StorageUsage.MeetingAudio(
+                meeting.id,
+                meeting.title,
+                AudioStore.fileFor(context, name).length(),
+                hasTranscript = meeting.segments.isNotEmpty(),
+                unfinishedAtMs = meeting.transcriptResumeMs,
+                // Named after the recording; removed with it (AudioStore.delete).
+                clearVoiceBytes = AudioStore.fileFor(context, ClearVoice.copyNameFor(name)).length()
+            )
+            found.add(Triple(row, meeting.createdAtMs, index))
+        }
+        // In the listing's order, as largestByAudio has always been given them.
+        found.sortWith(com.meetily.mobile.data.MeetingFiles.listingOrder({ it.second }, { it.third }))
+        return found.map { it.first }
+    }
 
     /**
      * Every catalogue model with files on disk, whether or not complete: a

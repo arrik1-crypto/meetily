@@ -183,10 +183,7 @@ class FollowUpsActivity : AppCompatActivity() {
         // The destination is often a cloud provider; its stream can block.
         loader.execute {
             val items = try {
-                openItemsOf(
-                    store.listPartial(MeetingStore.ACTION_FIELDS + MeetingStore.NOTICE_FIELDS),
-                    ticked
-                )
+                openItemsOf(withOpenItems(store), ticked)
             } catch (_: Throwable) {
                 emptyList()
             }
@@ -228,7 +225,7 @@ class FollowUpsActivity : AppCompatActivity() {
         // notice (openItemNotices) — never transcripts.
         loader.execute {
             val loaded = try {
-                store.listPartial(MeetingStore.ACTION_FIELDS + MeetingStore.NOTICE_FIELDS)
+                withOpenItems(store)
             } catch (_: Throwable) {
                 return@execute
             }
@@ -315,6 +312,33 @@ class FollowUpsActivity : AppCompatActivity() {
     }
 
     companion object {
+        /**
+         * The meetings with an item not done, newest first, read with
+         * their titles, dates, items and notice fields one at a time: the
+         * only ones this screen shows or exports, in the order the full
+         * listing gave them. Worker threads only.
+         */
+        private fun withOpenItems(store: MeetingStore): List<Meeting> =
+            withOpenItems { visit ->
+                store.forEachPartial(MeetingStore.ACTION_FIELDS + MeetingStore.NOTICE_FIELDS, visit)
+            }
+
+        /**
+         * The meetings [scan] hands over (each with its file's place in the
+         * listing, as MeetingStore.forEachPartial gives them) that have an
+         * item not done, newest first in the order the full listing gave
+         * them (MeetingFiles.listingOrder). Pure apart from [scan];
+         * unit-tested.
+         */
+        internal fun withOpenItems(scan: ((Meeting, Int) -> Unit) -> Unit): List<Meeting> {
+            val found = ArrayList<Pair<Meeting, Int>>()
+            scan { meeting, index ->
+                if (meeting.actionItems.any { !it.done }) found.add(meeting to index)
+            }
+            found.sortWith(com.meetily.mobile.data.MeetingFiles.listingOrder({ it.first.createdAtMs }, { it.second }))
+            return found.map { it.first }
+        }
+
         /**
          * The open items of [meetings], newest meetings first, leaving out
          * those ticked off on this screen ([completed], by meeting id and
