@@ -31,6 +31,7 @@ import com.meetily.mobile.data.PhotoStore
 import com.meetily.mobile.data.TranscriptSegment
 import com.meetily.mobile.data.AudioStore
 import com.meetily.mobile.security.NotificationUnlock
+import com.meetily.mobile.whisper.CapturePause
 import com.meetily.mobile.whisper.CaptureTuning
 import com.meetily.mobile.whisper.DiarizationModels
 import com.meetily.mobile.whisper.MeetingAudioWriter
@@ -1332,6 +1333,8 @@ class RecordingService : Service() {
         val writer = audioWriter
         val modelName = nemoModel?.displayName ?: model.displayName
         val late = LateChunks(session).also { lateChunks = it }
+        // The session's choice of input, looked up again at every Resume.
+        val micDevice = settings.micDevice
 
         whisperRecorder = WhisperRecorder(
             modelPath = if (nemoModel != null) "" else {
@@ -1363,7 +1366,7 @@ class RecordingService : Service() {
             },
             prepare = prepareSpeakers,
             audioSource = CaptureTuning.audioSourceFor(this, settings.micSource),
-            preferredDevice = CaptureTuning.findPreferred(this, settings.micDevice),
+            preferredDevice = CaptureTuning.findPreferred(this, micDevice),
             recordFactory = if (deviceAudioMode && Build.VERSION.SDK_INT >= 29) {
                 { deviceAudioRecord(session) }
             } else null,
@@ -1425,7 +1428,10 @@ class RecordingService : Service() {
             },
             onLiveReady = { main.post { liveModelReady(session) } },
             onLiveUnavailable = { main.post { liveModelFailed(session, modelName) } },
-            onCaptureEnded = { main.post { captureStopped(session) } }
+            onCaptureEnded = { main.post { captureStopped(session) } },
+            onResumeFailed = { main.post { resumeFailed(session) } },
+            onResumed = { audioAtMs -> main.post { captureResumed(session, audioAtMs) } },
+            findPreferredDevice = { CaptureTuning.findPreferred(this, micDevice) }
         ).also { it.start() }
         liveLoading = liveWhisper
         if (paused) {
@@ -1503,6 +1509,44 @@ class RecordingService : Service() {
             paused = true
         }
         setStatus(Status.PAUSED, getString(R.string.services_capture_ended_status))
+    }
+
+    /**
+     * Resume was tapped, but the microphone could not be started again: the
+     * recorder tried a few times and is paused again. The session goes back
+     * to Paused and says so, instead of running its clock over a capture that
+     * records nothing. Resume can be tapped again, and Finish saves everything
+     * recorded before the pause. The clock is not charged for the tries, so
+     * they add nothing to where the marks land.
+     */
+    private fun resumeFailed(session: String) {
+        if (!active || finishing || meetingId != session || paused) return
+        if (captureEnded || deviceAudioEnded) return
+        paused = true
+        // The recorder paused itself; asked again so that it follows this
+        // session even when a Pause and a Resume were handled between its
+        // report and this post.
+        whisperRecorder?.pause()
+        silentSinceMs = 0L
+        micWarned = false
+        setStatus(Status.PAUSED, getString(R.string.services_resume_failed_status))
+    }
+
+    /**
+     * The microphone records again after a Resume, from [audioAtMs]
+     * (elapsedRealtime). The clock restarted at the tap, a little earlier,
+     * and it places the marks (highlightMarks, QueuedHighlight.forTap). It
+     * moves forward to where the audio began, only while the session runs
+     * on and only by a plausible amount (CapturePause.clockStart, which
+     * also turns down a report from before a later Resume). So the clock no
+     * longer gains a restart's time over the audio at each Resume. A little
+     * still adds up with every pause: the part of the last frame before the
+     * pause that is dropped (about 50 ms a pause on average), and any delay
+     * before the restarted input delivers sound (not measured on a phone).
+     */
+    private fun captureResumed(session: String, audioAtMs: Long) {
+        if (!active || finishing || meetingId != session || paused) return
+        lastResumeAt = CapturePause.clockStart(lastResumeAt, audioAtMs)
     }
 
     // --- Shared segment handling -----------------------------------------
