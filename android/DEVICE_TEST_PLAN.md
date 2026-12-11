@@ -65,7 +65,7 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
 | 3. P1 riskiest paths (Batches 2 to 7, the review fixes and two release checks) | 50 min, plus 15 on a second phone (P1-14) | 80 min |
 | 4. P2 platform specifics | 8 min | 25 min |
 | 5. Security fixes of 3.23.0-beta1 | 55 min (45 without the AI server) | about 8 hours more, plus model downloads, an hour's wait (5.C3), a 20-minute one (5.F14) and a two-day one (5.F15) |
-| 6. Changes of 3.24.0-beta1 (release gates) | 95 min (6.E 45, 6.L 30, 6.M 20), plus model downloads and the test library's restore | about 6 hours more, plus the other phones 6.E and 6.M name, a 2-hour pause (6.M5) and every catalogue model |
+| 6. Changes of 3.24.0-beta1 (release gates) | 97 min (6.E 45, 6.L 30, 6.M 22), plus model downloads and the test library's restore | about 6 hours more, plus the other phones 6.E and 6.M name, a 2-hour pause (6.M5) and every catalogue model |
 | W. Wrap-up: clean-install restore | 5 min | 15 min |
 | R. Final-build re-smoke (on the build you upload) | 5 min | 5 min |
 
@@ -2757,7 +2757,7 @@ one.
   recordings, photos and attachments.
   Covers: SEC 14 (partial: erasing).
 
-## 6. Changes of 3.24.0-beta1 (95 min core; release gates)
+## 6. Changes of 3.24.0-beta1 (97 min core; release gates)
 
 The three changes of this release. None has run on a phone, and the
 engines have not been built with the NDK before this build's CI run.
@@ -2793,7 +2793,7 @@ engine digests are recorded and confirmed (RELEASE_BLOCKERS.md B1).
   unavailable`.
   Covers: ENGUP 1 (full, with S1.4).
 - [ ] **6.E2 Gate: one model per architecture** (25 min, plus about
-  5 GB of downloads) On P1, in Settings → Summaries → **Manage AI
+  7 GB of downloads) On P1, in Settings → Summaries → **Manage AI
   models**, download and select in turn Qwen 2.5 0.5B (`qwen2`; Qwen 2.5
   1.5B from S2.3 counts too), Llama 3.2 3B (`llama`), Gemma 3 1B
   (`gemma3`), Gemma 4 E2B (`gemma4`) and Qwen 3.5 2B (`qwen35`). With
@@ -2830,15 +2830,18 @@ engine digests are recorded and confirmed (RELEASE_BLOCKERS.md B1).
   Covers: ENGUP 3 (full, with 6.E2).
 - [ ] **6.E4 Gate: stopping a generation and a transcription** (5 min)
   A summary on the phone is stopped by unplugging the charger when it
-  waits for one. With Gemma 3 4B or Qwen 3.5 4B selected, set
-  Settings → Transcription → "When to summarise" to the charging option
-  (its row reads "Run: …"), record 1 minute with the phone unplugged and
-  Finish; plug the charger in, and unplug it again within the first
-  seconds of the summary's progress (while it reads the prompt). Repeat,
+  waits for one. With Gemma 3 4B or Qwen 3.5 4B selected (or Llama 3.2
+  3B from 6.E2), turn on Settings → Transcription → "Summarise after
+  the meeting" and set "When to summarise" to When charging (its row
+  reads "Run: When charging"; it saves at once), record 1 minute with
+  the phone unplugged and Finish; plug the charger in, and unplug it
+  again within the first seconds of the summary's progress (while it
+  reads the prompt). Repeat,
   unplugging during the writing. Then import `team_sync_long.m4a` with
   Whisper Small Q and **Cancel** it midway; import it again with the
   spoken language on Auto-detect and Cancel within the first seconds.
-  Put "When to summarise" back afterwards.
+  Afterwards set "When to summarise" back and turn "Summarise after the
+  meeting" off again.
   **Expect:** each summary stops within about a second, with "Stopped —
   charger unplugged", no partial summary is saved, and logcat
   (`meetily_llama`) shows `generation was stopped`; the summary waits
@@ -2919,7 +2922,11 @@ that, and 105 ms from the cache file after a restart. Gates: 6.L1,
 6.L2, 6.L4, 6.L5 and 6.L9, and 6.L7 where a phone with an app heap of
 128 MB or less is at hand. Run 6.L2 first: it uninstalls Recap to
 install 3.23.0-beta1, which deletes everything Recap holds there,
-including the library 6.L0 restores.
+including the library 6.L0 restores. Run it only on a phone with no
+real meetings in any profile: an app is installed once for all of a
+phone's users, so `adb uninstall` removes Recap, with its meetings,
+from every profile, and 3.23.0-beta1 cannot be installed for one
+profile alone.
 
 - [ ] **6.L0** (5 min, plus the restore) On the test phone or test
   profile, run `adb shell getprop dalvik.vm.heapgrowthlimit` and note the
@@ -2946,8 +2953,10 @@ including the library 6.L0 restores.
   before 6.L0, since it reinstalls Recap) S1.4 checks this on a small
   library; here on a larger one that 3.23.0-beta1 can still list. On the
   test phone: `python3 android/scripts/make_test_backup.py
-  --hours 300 --captions 0 ~/recap-test/small.zip`, `adb uninstall
-  com.recap.mobile; adb install old.apk`, restore `small.zip`, and note
+  --hours 300 --captions 0 --seed 7 ~/recap-test/small.zip` (its own
+  seed, so that none of its meetings is also in `library.zip`), push
+  it, `adb uninstall com.recap.mobile; adb install old.apk`, restore
+  `small.zip`, and note
   the first 20 rows (title, date, lines, speakers, "Summary ready",
   tags, star) and the count. Then `adb install -r meetily-android.apk`
   and open Recap.
@@ -2981,8 +2990,10 @@ including the library 6.L0 restores.
   (it is larger than a quarter of the heap; PD: large libraries). (+)
   Repeat on a library that fits a quarter of the heap: restore
   `make_test_backup.py --hours 100 --captions 0 ~/recap-test/fits.zip`
-  in place of the large one (Restore, replace); there the search after
-  the 30 s wait answers at once.
+  on a test phone or test profile with no other meetings (a restore
+  adds to the library and never removes meetings, so use a second test
+  profile, or do this after 6.L16); there the search after the 30 s
+  wait answers at once.
   Covers: BIGLIB 5 (full).
 - [ ] **6.L6 (+)** (2 min) Clear the cache, open the app and type a query
   before the list appears.
@@ -3009,14 +3020,16 @@ including the library 6.L0 restores.
   back within a few minutes without memory pressure does not slow the
   next search.
   Covers: BIGLIB 8 (full).
-- [ ] **6.L9 Gate: restore** (5 min) Settings → Data → **Restore** →
-  `small.zip` from 6.L2, and choose to replace the meetings already on
-  the phone when it asks. On a debuggable build, run `adb shell run-as
-  com.recap.mobile ls -l cache/` as soon as the restore starts.
+- [ ] **6.L9 Gate: restore** (5 min) Rename one of the meetings you
+  noted in 6.L2 and note its new title. Then Settings → Data →
+  **Restore** → `small.zip` from 6.L2, and choose to replace the
+  meetings already on the phone when it asks. On a debuggable build,
+  run `adb shell run-as com.recap.mobile ls -l cache/` as soon as the
+  restore starts.
   **Expect:** the home list shows the restored meetings' titles and
-  dates, not the replaced ones, with R equal to N on the first line
-  after the restore. `ls` shows no `library-cards` or
-  `library-cards.tmp`.
+  dates, not the replaced ones (the renamed meeting has its title from
+  6.L2 again), with R equal to N on the first line after the restore.
+  `ls` shows no `library-cards` or `library-cards.tmp`.
   Covers: BIGLIB 9 (full).
 - [ ] **6.L10 (+)** (5 min) Right after a cold start on the large library,
   while the leftover sweep runs, delete two meetings from the list and
@@ -3060,8 +3073,8 @@ including the library 6.L0 restores.
   so, open a caption meeting and ask Ask your library a question; then
   search for a word only a caption import has, and then for another word.
   **Expect:** neither the meeting nor Ask stalls; the first search may
-  show "Searching…" for seconds (those files are read by searches, not in
-  the background); the second is faster if the caption meetings fit a
+  show "Searching…" for seconds (the background read leaves those files
+  to the searches); the second is faster if the caption meetings fit a
   quarter of the heap.
   Covers: BIGLIB 13 (full).
 - [ ] **6.L15 (+)** (2 min) Clear Recap's cache by hand (or fill the phone
@@ -3075,7 +3088,7 @@ including the library 6.L0 restores.
   reinstall it for the next steps.
   Covers: clean-up.
 
-### 6.M Microphone off during a pause (20 min core)
+### 6.M Microphone off during a pause (22 min core)
 
 On the on-device engine, Pause now stops the microphone and Resume
 starts it again, so Android's microphone indicator (Android 12 and later)
@@ -3225,12 +3238,12 @@ Android 11 one, and an Android 8 or 9 one (extra A's phone).
   **Expect:** as in those steps; where the dump lists record clients,
   no Recap client is active while paused.
   Covers: MICOFF 16 (full).
-- [ ] **6.M17 (+)** (6 min) Settings → Transcription → microphone tuning
+- [ ] **6.M17 (+)** (6 min) Settings → Transcription → **Capture tuning**
   "Far-field", then "Raw": run 6.M2 and the first part of 6.M6 with each.
   **Expect:** as in those steps.
   Covers: MICOFF 17 (full).
 - [ ] **6.M18 (+) Known issue, informational, not a gate** (5 min) With
-  the tuning on "Far-field", start a recording, then a VoIP call with
+  the tuning on "Far-field" (the default), start a recording, then a VoIP call with
   another person (WhatsApp, Google Meet or Teams), with Recap's
   recording screen on top. During the call run `adb shell dumpsys audio |
   grep -i 'mode owner'`.

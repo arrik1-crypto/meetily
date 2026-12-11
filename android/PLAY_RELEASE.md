@@ -1231,10 +1231,10 @@ closed track and production checks).
    anything beyond internal testing).
 
 Draft release notes for 3.24.0-beta1 (Play allows 500 characters per
-language; this is about 290):
+language; this is about 270):
 
 ```
-• Large libraries load faster, list every meeting and use far less memory
+• Large libraries load faster and use far less memory
 • On a very large library, search says "Searching…" while it reads older meetings
 • Pause now turns the microphone off until you tap Resume
 • Updated on-device engines (llama.cpp, whisper.cpp), with a security fix
@@ -1243,7 +1243,7 @@ language; this is about 290):
 All four describe release gates (section 11, Device checks): ship none
 of them until its phone checks have passed. If 3.23.0-beta1 never
 reached a track, add its last two lines (below) to these and leave out
-the rest of its notes: about 480 characters together.
+the rest of its notes: about 460 characters together.
 
 Draft release notes for 3.23.0-beta1 (Play allows 500 characters per
 language; this is about 490):
@@ -1680,9 +1680,9 @@ Work through it before the first targetSdk 36 upload to any track.
   architecture check stays, and since v1.1.1 the GGUF reader also
   refuses keys and tensor names that contain a NUL byte. It stays a
   release blocker until both archive digests are recorded and confirmed
-  and the engine release gates pass on a phone (the two items at the
-  top of this list). Not bumped in 3.23.0-beta1, by decision, because an
-  engine bump needs the device checks (chat templates, KleidiAI,
+  and the engine release gates pass on a phone (the digest and
+  release-gate items at the top of this list). Not bumped in
+  3.23.0-beta1, by decision, because an engine bump needs the device checks (chat templates, KleidiAI,
   transcription accuracy) to be run again on phones; they are this
   release's engine gates.
 - [ ] Move the six workflow actions to their newer major versions
@@ -3196,9 +3196,9 @@ says what it costs.
   (3) its own phone gate with a telecom-managed VoIP app, confirmed by
   `adb shell dumpsys audio` showing the mode owner uid 1000 during the
   call, on Android 12 to 14 and on Android 16. A known issue older than
-  3.24.0-beta1, not fixed: the far-field tuning (`CAMCORDER`) is private
-  by default on Android, so it already behaves like a marked capture:
-  during a recording with far-field tuning, a telecom-managed VoIP call
+  3.24.0-beta1, not fixed: the far-field tuning (`CAMCORDER`), Recap's
+  default, is private by default on Android, so it already behaves like
+  a marked capture: during a recording with far-field tuning, a telecom-managed VoIP call
   (Android 12 to 16), or any VoIP call (Android 11), can lose its
   microphone while Recap is on screen. The same call-aware design would
   fix it; an informational phone check records it (Device checks).
@@ -3222,9 +3222,10 @@ says what it costs.
   search text is read again in the background on most returns after a
   minute away (battery and storage cost not measured, still less than
   3.23.0-beta1's full read at every refresh), and on heaps of 128 MB or
-  less caption imports at the share limit are never read in the
-  background, so the first search after each start or such return reads
-  them. (5) Every app update discards the card cache, so the first home
+  less the background read leaves caption imports at the share limit to
+  the searches (the home list still reads one that is new or changed),
+  so the first search after each start or such return reads them. (5)
+  Every app update discards the card cache, so the first home
   list after it reads every meeting file (3.8 s for 3,000 hour-long
   meetings on a desktop JVM). (6) A recording discarded before any home
   list has read the card cache in that process reads the whole file
@@ -3244,9 +3245,9 @@ says what it costs.
   `llama_decode`) stay, with four expected compile warnings per build;
   moving to their replacements (`llama_batch_ext`, `llama_process`) is
   separate work with its own device check. whisper.cpp is pinned to the
-  commit that completed its ggml sync, not to master's later head, whose
-  next change alters greedy decoding at temperature 0 and should come
-  with an accuracy check of its own.
+  commit that completed its ggml sync, not to master's later head: the
+  next commit after the pin (`45acbbae`) changes greedy decoding at
+  temperature 0, which should come with an accuracy check of its own.
 - [ ] Review the wording of 3.24.0-beta1's two new strings on a device:
   "Searching…" (`search_searching`, the home screen's count line while
   a search reads meeting files) and "Could not resume: the microphone is
@@ -4986,7 +4987,8 @@ and fifth items below. DEVICE_TEST_PLAN.md section 6.E has the steps.
   those markers. One summary per architecture against 3.23.0-beta1's for
   the same meeting and style: similar content and length, not identical.
 - [ ] Gate: stopping. A summary with a 4B model that waits for the
-  charger ("When to summarise" on its charging option) is stopped by
+  charger ("Summarise after the meeting" on, "When to summarise" on
+  When charging) is stopped by
   unplugging: unplugged while it reads the prompt, it stops within about
   a second ("Stopped — charger unplugged"), no partial summary is saved,
   and logcat shows `generation was stopped`; unplugged during generation,

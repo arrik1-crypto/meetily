@@ -607,7 +607,7 @@ Not triaged here:
 | Follow-up: a camera photo that arrives after its recording session ended | Product decisions | Rare; the photo is kept, not lost, until its meeting is erased. |
 | *Decision*: review notes left as they are (3.23.0-beta1) | Product decisions | Each is documented in the README and §11; changing any would change what an ordinary user sees, or be a larger change than the risk warrants. |
 | Follow-up: on Android 12 and 12L, Android reads some launches from another app before Recap's check runs (older than these fixes) | Product decisions | Found in the review; Android 13 and later block such launches. Needs a finding and a fix of its own. |
-| *Decision*: the privacy-sensitive microphone, deferred (3.24.0-beta1) | Product decisions | Not shipped: a marked capture takes the microphone from other apps, and Android's own code shows that on Android 12 to 16 it would silence a VoIP call that Android's telecom service manages (the other person stops hearing you) whenever Recap is on screen or was resumed during the call, and voice-control accessibility services that are not on screen, for the whole recording. A future version needs a call-aware design (switch to an unmarked capture when the audio mode leaves normal, `AudioManager.addOnModeChangedListener`, API 31, as a new step in `CapturePause`), an opt-out for voice-control users, and its own phone gate with a telecom-managed VoIP app (mode owner uid 1000 in `adb shell dumpsys audio`) on Android 12 to 14 and on Android 16. The same design would fix the older far-field known issue (its informational phone check is in §11). |
+| *Decision*: the privacy-sensitive microphone, deferred (3.24.0-beta1) | Product decisions | Not shipped: a marked capture takes the microphone from other apps, and Android's own code shows that on Android 12 to 16 it would silence a VoIP call that Android's telecom service manages (the other person stops hearing you) whenever Recap is on screen or was resumed during the call, and voice-control accessibility services that are not on screen, for the whole recording. A future version needs a call-aware design (switch to an unmarked capture when the audio mode leaves normal, `AudioManager.addOnModeChangedListener`, API 31, as a new step in `CapturePause`), an opt-out for voice-control users, and its own phone gate with a telecom-managed VoIP app (mode owner uid 1000 in `adb shell dumpsys audio`) on Android 12 to 14 and on Android 16. The same design would fix the older far-field known issue (far-field is Recap's default tuning; its informational phone check is in §11). |
 | *Decision*: engines: weights stay in the file mapping on phones without dot product; the deprecated calls stay (3.24.0-beta1) | Product decisions | Keeps 3.23.0-beta1's memory layout on the phones with the least memory; revisit only if such a phone shows the new kernels' speed is worth the memory. Moving off the deprecated calls is separate work with its own device check. |
 
 **Known leftovers from the pre-release review** (not in the checklist,
@@ -687,11 +687,16 @@ Counts table takes them out of the open items.
 The 3.24.0-beta1 commits, for reference. Each lane was designed,
 critiqued, implemented, reviewed by two reviewers and a verifier, fixed
 and rechecked; nothing ran on a phone or with the NDK. The commit bodies
-of `9fb70ff` and `62c5278` overstate two points that later commits
-correct: `ec569a7` (marks do not stay on the audio's timeline however
-often a meeting is paused, and a Pause during a failing Resume's retries
-charges the clock for them) and `94f3721` (the sweep could still skip a
-pass when a meeting file it had listed was moved before it was read).
+of `9fb70ff`, `62c5278`, `a192467` and `ad055ac` overstate points that
+later commits correct: `ec569a7` (marks do not stay on the audio's
+timeline however often a meeting is paused, and a Pause during a failing
+Resume's retries charges the clock for them), `94f3721` (the sweep could
+still skip a pass when a meeting file it had listed was moved before it
+was read), `ad055ac` (the pair check's comparison could be weakened in
+part without CI noticing until `EnginePairTest` pinned its statements)
+and `55d30d9` (that test missed an `if:` written as the pair step's
+first key, and `project()` itself can fail before the old record is
+removed).
 
 | Commit | Area |
 |---|---|
