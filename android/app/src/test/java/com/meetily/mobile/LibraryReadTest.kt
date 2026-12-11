@@ -14,14 +14,17 @@ import com.meetily.mobile.data.Trash
 import com.meetily.mobile.data.WordStamp
 import com.meetily.mobile.search.HomeSearch
 import com.meetily.mobile.search.LibrarySearch
+import com.meetily.mobile.search.MeetingGroups
 import com.meetily.mobile.search.SearchTexts
 import com.meetily.mobile.summarize.WeeklyDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assume
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -190,7 +193,16 @@ class LibraryReadTest {
         val dir = folder.newFolder("meetings")
         library(dir, 60, 5)
         File(dir, "broken.json").writeText("{\"id\":\"broken\"")
+        // Notes and a summary of white space only are no notes and no summary.
+        val blank = Meeting(id = "blank", title = "Blank", createdAtMs = now).apply {
+            notes = " \n\t "
+            summary = "\n  "
+        }
+        assertTrue(AtomicJson.write(dir, "blank.json", blank.toJson().toString()))
         val cards = cards().list(dir, null, unlimited)
+        val blankCard = cards.single { it.id == "blank" }
+        assertFalse(blankCard.hasNotes())
+        assertFalse(blankCard.hasSummary())
         val light = listLightAsBefore(dir)
         assertEquals(light.map { it.id }, cards.map { it.id })
         for ((a, b) in light.zip(cards)) {
@@ -253,6 +265,45 @@ class LibraryReadTest {
         // As a filesystem that counts whole seconds would show it.
         file.setLastModified(time)
         assertEquals("Plan B", cards.list(dir, null, unlimited).single().title)
+    }
+
+    /**
+     * The production half of the guard the next tests inject: AtomicJson
+     * counts a write as begun before it touches the file and as over only
+     * once it is, so a list reading meanwhile sees it as under way. The
+     * write is held open at its temp file, made a FIFO nobody reads yet.
+     */
+    @Test
+    fun atomicJsonCountsAWriteAsUnderWayUntilItIsOver() {
+        val dir = folder.newFolder("fifo")
+        val file = File(dir, "a.json")
+        val tmp = File(dir, "a.json.tmp")
+        val made = try {
+            ProcessBuilder("mkfifo", tmp.path).start().waitFor() == 0
+        } catch (_: Exception) {
+            false
+        }
+        Assume.assumeTrue("mkfifo is not available", made)
+        val before = AtomicJson.writesStarted(file)
+        val writer = Thread { AtomicJson.write(dir, "a.json", "{}") }.apply { isDaemon = true }
+        writer.start()
+        try {
+            val deadline = System.currentTimeMillis() + 10_000L
+            while (AtomicJson.writesStarted(file) == before && System.currentTimeMillis() < deadline) Thread.sleep(5)
+            assertEquals(before + 1, AtomicJson.writesStarted(file))
+            // Blocked opening its temp file: under way.
+            assertNotEquals("a write under way shows as over", AtomicJson.writesStarted(file), AtomicJson.writesFinished(file))
+            tmp.inputStream().use { it.readBytes() }
+            writer.join(10_000L)
+            assertFalse(writer.isAlive)
+            assertEquals(AtomicJson.writesStarted(file), AtomicJson.writesFinished(file))
+        } finally {
+            // Never leave the write (and AtomicJson's lock) held for the other tests.
+            if (writer.isAlive) {
+                runCatching { java.io.RandomAccessFile(tmp, "rw").close() }
+                writer.join(10_000L)
+            }
+        }
     }
 
     @Test
@@ -602,6 +653,21 @@ class LibraryReadTest {
     }
 
     @Test
+    fun aMeetingMovedOutLeavesTheCacheFileAtTheNextList() {
+        val dir = folder.newFolder("meetings")
+        library(dir, 3, 15)
+        val cache = LibraryCards.CacheFile(File(folder.root, "cards"), 1L)
+        val cards = cards { now * 2 }
+        cards.list(dir, cache, unlimited)
+        assertEquals(setOf("m0.json", "m1.json", "m2.json"), LibraryCards.decode(cache.file.readBytes(), 1L)!!.keys)
+        // Moved to Recently deleted (MeetingStore.moveOut: a rename out of the library).
+        val trash = folder.newFolder("trash")
+        assertTrue(File(dir, "m1.json").renameTo(File(trash, "m1.json")))
+        assertEquals(setOf("m0", "m2"), cards.list(dir, cache, unlimited).map { it.id }.toSet())
+        assertEquals(setOf("m0.json", "m2.json"), LibraryCards.decode(cache.file.readBytes(), 1L)!!.keys)
+    }
+
+    @Test
     fun aRestoreForgetsTheCacheFileAndItsTempFile() {
         val dir = folder.newFolder("meetings")
         library(dir, 2, 8)
@@ -615,6 +681,35 @@ class LibraryReadTest {
         // Every file is read again.
         cards.list(dir, null, unlimited)
         assertEquals(2, cards.lastRead)
+    }
+
+    @Test
+    fun theBriefAndFollowUpsKeepTheOrderTheFullListingGave() {
+        val dir = folder.newFolder("meetings")
+        // Dated on four days, so most dates tie, with a few of another series on the same days.
+        library(dir, 40, 14)
+        for (i in 0 until 6) {
+            val other = Meeting(id = "x$i", title = "Budget review", createdAtMs = now - (i % 3) * 86_400_000L).apply {
+                actionItems.add(ActionItem("check the numbers", "Ben", i % 2 == 0))
+            }
+            assertTrue(AtomicJson.write(dir, "x$i.json", other.toJson().toString()))
+        }
+        val fields = MeetingStore.ACTION_FIELDS + MeetingStore.NOTICE_FIELDS
+        // What MeetingStore.listPartial gave them: every file read, then a stable sort by date.
+        val read = ArrayList<Meeting>()
+        MeetingFiles.forEach(MeetingFiles.list(dir), fields + "id") { m, _ -> read.add(m) }
+        val listed = read.sortedByDescending { it.createdAtMs }
+        val scan: ((Meeting, Int) -> Unit) -> Unit = { visit ->
+            MeetingFiles.forEach(MeetingFiles.list(dir), fields + "id", visit)
+        }
+        val open = listed.filter { m -> m.actionItems.any { !it.done } }
+        assertTrue(open.size in 5 until listed.size)
+        assertEquals(open.map { it.id }, FollowUpsActivity.withOpenItems(scan).map { it.id })
+        val untitled = MeetingGroups.Untitled({ "Recording $it" })
+        val key = MeetingGroups.normalizeTitle("Weekly sync 1")
+        val series = listed.filter { MeetingGroups.normalizeTitle(it.title) == key }
+        assertTrue(series.size in 5 until listed.size)
+        assertEquals(series.map { it.id }, PreMeetingBriefActivity.seriesIn(key, untitled, scan).map { it.id })
     }
 
     @Test

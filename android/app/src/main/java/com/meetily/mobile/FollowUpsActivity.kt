@@ -318,9 +318,21 @@ class FollowUpsActivity : AppCompatActivity() {
          * only ones this screen shows or exports, in the order the full
          * listing gave them. Worker threads only.
          */
-        private fun withOpenItems(store: MeetingStore): List<Meeting> {
+        private fun withOpenItems(store: MeetingStore): List<Meeting> =
+            withOpenItems { visit ->
+                store.forEachPartial(MeetingStore.ACTION_FIELDS + MeetingStore.NOTICE_FIELDS, visit)
+            }
+
+        /**
+         * The meetings [scan] hands over (each with its file's place in the
+         * listing, as MeetingStore.forEachPartial gives them) that have an
+         * item not done, newest first in the order the full listing gave
+         * them (MeetingFiles.listingOrder). Pure apart from [scan];
+         * unit-tested.
+         */
+        internal fun withOpenItems(scan: ((Meeting, Int) -> Unit) -> Unit): List<Meeting> {
             val found = ArrayList<Pair<Meeting, Int>>()
-            store.forEachPartial(MeetingStore.ACTION_FIELDS + MeetingStore.NOTICE_FIELDS) { meeting, index ->
+            scan { meeting, index ->
                 if (meeting.actionItems.any { !it.done }) found.add(meeting to index)
             }
             found.sortWith(com.meetily.mobile.data.MeetingFiles.listingOrder({ it.first.createdAtMs }, { it.second }))

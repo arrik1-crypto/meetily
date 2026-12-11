@@ -384,9 +384,27 @@ class PreMeetingBriefActivity : AppCompatActivity() {
             val key = MeetingGroups.normalizeTitle(query)
             val untitled = MeetingGroups.Untitled.of(app)
             if (key.isBlank() || untitled.hasDefaultForm(query)) return emptyList()
+            return seriesIn(key, untitled) { visit ->
+                store.forEachPartial(MeetingStore.ACTION_FIELDS + MeetingStore.NOTICE_FIELDS, visit)
+            }
+        }
+
+        /**
+         * The meetings [scan] hands over (each with its file's place in the
+         * listing, as MeetingStore.forEachPartial gives them) that are of the
+         * series [key] ([inSeries]), newest first in the order the full
+         * listing gave them (MeetingFiles.listingOrder): the first is "last
+         * time", and the brief is built from the first four. Pure apart from
+         * [scan]; unit-tested.
+         */
+        internal fun seriesIn(
+            key: String,
+            untitled: MeetingGroups.Untitled,
+            scan: ((Meeting, Int) -> Unit) -> Unit
+        ): List<Meeting> {
             // In the order the full listing gave the series.
             val found = ArrayList<Pair<Meeting, Int>>()
-            store.forEachPartial(MeetingStore.ACTION_FIELDS + MeetingStore.NOTICE_FIELDS) { meeting, index ->
+            scan { meeting, index ->
                 if (inSeries(meeting, key, untitled)) found.add(meeting to index)
             }
             found.sortWith(com.meetily.mobile.data.MeetingFiles.listingOrder({ it.first.createdAtMs }, { it.second }))
