@@ -70,5 +70,10 @@ class LibraryWiringTest {
         // The searches read every file.
         val search = body(main, "private fun applyFilter()")
         assertTrue(search, "SearchTexts.shared.search(candidates, query, { store.loadListed(it) })" in search)
+        // And the limit reaches the read that refuses a longer file.
+        val store = source("data/MeetingStore.kt")
+        val load = store.substringAfter("fun loadListed(card: Meeting, maxBytes: Long", "")
+            .substringBefore("\n\n")
+        assertTrue(load, "MeetingFiles.readListed(dir, card, maxBytes)" in load)
     }
 }
