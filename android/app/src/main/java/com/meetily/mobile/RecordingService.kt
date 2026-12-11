@@ -1517,7 +1517,7 @@ class RecordingService : Service() {
      * to Paused and says so, instead of running its clock over a capture that
      * records nothing. Resume can be tapped again, and Finish saves everything
      * recorded before the pause. The clock is not charged for the tries, so
-     * it stays on the audio's timeline, which the marks are placed on.
+     * they add nothing to where the marks land.
      */
     private fun resumeFailed(session: String) {
         if (!active || finishing || meetingId != session || paused) return
