@@ -14,7 +14,9 @@ set(CMAKE_CXX_STANDARD 17)
 # Both projects bundle ggml, and both guard with `if (NOT TARGET ggml)`.
 # llama.cpp is added FIRST so its ggml becomes the shared one and whisper.cpp
 # reuses it instead of adding its own. The two pinned commits carry the same
-# ggml, 1.2.0 (see the FetchContent_Declare comment below).
+# ggml, 1.2.0, and every configure checks that they do (see the
+# FetchContent_Declare comment, and the ggml pair check after
+# FetchContent_MakeAvailable).
 include(FetchContent)
 # Check the server's certificate on every download made from here: the two
 # engine archives below and ggml's own KleidiAI fetch. CMake before 3.31 (this
@@ -101,9 +103,13 @@ set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 # commit (4b326040 in both projects' scripts/sync-ggml.last), and every ggml
 # file this build compiles is byte for byte the same in the two (the public
 # headers, ggml/CMakeLists.txt, ggml/cmake/, ggml/src/CMakeLists.txt, the
-# files directly in ggml/src/ and all of ggml/src/ggml-cpu/). The previous
-# pair (llama.cpp v1.0.0, whisper.cpp b5907) differed in one line of
-# ggml/src/CMakeLists.txt.
+# files directly in ggml/src/ and all of ggml/src/ggml-cpu/). The check
+# after FetchContent_MakeAvailable compares exactly that set on every
+# configure and stops on any difference, and in CI
+# scripts/check_ggml_pair.py reads the record it leaves in the build
+# folders of both modules. The previous pair (llama.cpp v1.0.0, whisper.cpp
+# b5907) differed in one line of ggml/src/CMakeLists.txt and would not pass
+# that check.
 #
 # v1.1.1 is the only versioned llama.cpp release with the fix for
 # CVE-2026-133710 (a GGUF loader overflow; fixed in b12556, first released
@@ -121,7 +127,8 @@ set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 # code, a commit id cannot. The ids are the commit the llama.cpp v1.1.1 tag
 # named when it was pinned, and whisper.cpp's master commit 140136ef (no tag
 # names it). With any bump, change the id and empty the SHA-256 until CI has
-# printed the new one, and pick the other engine's commit by its ggml.
+# printed the new one, and pick the other engine's commit by its ggml: the
+# pair check fails the configure otherwise.
 #
 # MEETILY_*_SHA256 is the SHA-256 of the archive GitHub serves for that
 # commit, as printed by scripts/check_engine_sources.sh (the "Check engine
@@ -299,6 +306,84 @@ string(FIND "${MEETILY_GGML_DIR}/" "${llama_cpp_SOURCE_DIR}/" MEETILY_GGML_AT)
 if (NOT MEETILY_GGML_AT EQUAL 0)
     message(FATAL_ERROR "ggml should come from llama.cpp (${llama_cpp_SOURCE_DIR}), not ${MEETILY_GGML_DIR}")
 endif()
+
+# One ggml, and the RIGHT one: whisper.cpp is compiled against llama.cpp's
+# ggml here (the check above), but its own project builds and tests it only
+# on the ggml copy in its own tree. That is safe only while the two copies
+# are the same in everything this build compiles, so compare them on every
+# configure and stop on any difference: a whisper.cpp pin whose ggml does not
+# match llama.cpp's fails here instead of producing a library nobody tested.
+#
+# The compared set, relative to each tree's ggml/: everything under include/,
+# cmake/ and src/ggml-cpu/ (the only backend built here, with KleidiAI's
+# glue), plus CMakeLists.txt and the files directly in src/ (ggml.c, gguf.cpp,
+# the backend and allocator code). The other backends are never built here.
+#
+# Only when they match, this writes ggml-pair.txt into the build folder: the
+# two commit ids, the number of files and one SHA-256 over the set (of the
+# lines `sha256sum` prints for those files from inside ggml/, in sorted
+# order). A stale copy is deleted first, so a configure that stopped, or
+# never got here, leaves none. In CI, scripts/check_ggml_pair.py reads every
+# copy after the build and fails unless both modules have one and all name
+# the pinned commits and the same set SHA-256, so this check cannot be lost
+# unnoticed. Keep the file's keys in step with that script's KEYS.
+function(meetily_ggml_pair_files ggml out)
+    file(GLOB_RECURSE deep LIST_DIRECTORIES false RELATIVE "${ggml}"
+        "${ggml}/include/*" "${ggml}/cmake/*" "${ggml}/src/ggml-cpu/*")
+    file(GLOB shallow LIST_DIRECTORIES false RELATIVE "${ggml}"
+        "${ggml}/CMakeLists.txt" "${ggml}/src/*")
+    set(files ${deep} ${shallow})
+    list(SORT files)
+    set(${out} "${files}" PARENT_SCOPE)
+endfunction()
+
+set(MEETILY_GGML_PAIR_FILE "${CMAKE_BINARY_DIR}/ggml-pair.txt")
+file(REMOVE "${MEETILY_GGML_PAIR_FILE}")
+set(MEETILY_GGML_A "${llama_cpp_SOURCE_DIR}/ggml")
+set(MEETILY_GGML_B "${whisper_cpp_SOURCE_DIR}/ggml")
+foreach (MEETILY_GGML_ROOT IN ITEMS "${MEETILY_GGML_A}" "${MEETILY_GGML_B}")
+    if (NOT EXISTS "${MEETILY_GGML_ROOT}/include/ggml.h" OR NOT EXISTS "${MEETILY_GGML_ROOT}/src/ggml.c")
+        message(FATAL_ERROR "ggml pair check: ${MEETILY_GGML_ROOT} is not a ggml source tree")
+    endif()
+endforeach()
+meetily_ggml_pair_files("${MEETILY_GGML_A}" MEETILY_GGML_A_FILES)
+meetily_ggml_pair_files("${MEETILY_GGML_B}" MEETILY_GGML_B_FILES)
+set(MEETILY_GGML_PROBLEMS "")
+set(MEETILY_GGML_MANIFEST "")
+foreach (MEETILY_GGML_FILE IN LISTS MEETILY_GGML_A_FILES)
+    if (NOT MEETILY_GGML_FILE IN_LIST MEETILY_GGML_B_FILES)
+        list(APPEND MEETILY_GGML_PROBLEMS "only in llama.cpp: ggml/${MEETILY_GGML_FILE}")
+        continue()
+    endif()
+    file(SHA256 "${MEETILY_GGML_A}/${MEETILY_GGML_FILE}" MEETILY_GGML_A_SUM)
+    file(SHA256 "${MEETILY_GGML_B}/${MEETILY_GGML_FILE}" MEETILY_GGML_B_SUM)
+    if (NOT MEETILY_GGML_A_SUM STREQUAL MEETILY_GGML_B_SUM)
+        list(APPEND MEETILY_GGML_PROBLEMS "differs: ggml/${MEETILY_GGML_FILE}")
+    endif()
+    string(APPEND MEETILY_GGML_MANIFEST "${MEETILY_GGML_A_SUM}  ${MEETILY_GGML_FILE}\n")
+endforeach()
+foreach (MEETILY_GGML_FILE IN LISTS MEETILY_GGML_B_FILES)
+    if (NOT MEETILY_GGML_FILE IN_LIST MEETILY_GGML_A_FILES)
+        list(APPEND MEETILY_GGML_PROBLEMS "only in whisper.cpp: ggml/${MEETILY_GGML_FILE}")
+    endif()
+endforeach()
+list(LENGTH MEETILY_GGML_A_FILES MEETILY_GGML_COUNT)
+if (MEETILY_GGML_PROBLEMS)
+    list(JOIN MEETILY_GGML_PROBLEMS "\n  " MEETILY_GGML_PROBLEMS_TEXT)
+    message(FATAL_ERROR
+        "llama.cpp (${MEETILY_LLAMA_CPP_COMMIT}) and whisper.cpp (${MEETILY_WHISPER_CPP_COMMIT}) "
+        "do not carry the same ggml, so whisper.cpp would run on a ggml it was not released with:\n"
+        "  ${MEETILY_GGML_PROBLEMS_TEXT}\n"
+        "Pin a whisper.cpp commit whose ggml matches llama.cpp's (see the comment above "
+        "MEETILY_LLAMA_CPP_COMMIT).")
+endif()
+string(SHA256 MEETILY_GGML_SET_SHA256 "${MEETILY_GGML_MANIFEST}")
+file(WRITE "${MEETILY_GGML_PAIR_FILE}"
+    "llama.cpp ${MEETILY_LLAMA_CPP_COMMIT}\n"
+    "whisper.cpp ${MEETILY_WHISPER_CPP_COMMIT}\n"
+    "files ${MEETILY_GGML_COUNT}\n"
+    "set-sha256 ${MEETILY_GGML_SET_SHA256}\n")
+message(STATUS "ggml pair check: ${MEETILY_GGML_COUNT} ggml files identical in llama.cpp and whisper.cpp, set SHA-256 ${MEETILY_GGML_SET_SHA256}")
 
 # ONE JNI library per CPU level: libmeetily_native.so here, and
 # libmeetily_native_v82.so when :native-v82 builds this file with

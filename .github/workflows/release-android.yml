@@ -127,6 +127,20 @@ jobs:
       - name: Check how the engine sources were fetched
         run: bash android/scripts/check_engine_sources.sh --fetched
 
+      # whisper.cpp is compiled against llama.cpp's ggml and never builds its
+      # own copy, so the two engine archives must carry the same ggml in
+      # everything this build compiles. CMakeLists.txt compares them on every
+      # configure, stops on a difference, and writes ggml-pair.txt into the
+      # build folder when they match. This reads that file from every CMake
+      # build folder (:app's two ABIs and :native-v82), prints how many files
+      # matched and their combined SHA-256, and fails when one is missing,
+      # names other commits than the pins, or they disagree. The self-test
+      # runs first.
+      - name: Check both engines carry the same ggml
+        run: |
+          python3 android/scripts/check_ggml_pair.py --self-test
+          python3 android/scripts/check_ggml_pair.py
+
       # Same check as build-android.yml, on the Play bundle too: the JNI
       # library (one per CPU level) must export its Java_ entry points and
       # nothing else. Also prints each library's size and lists the symbol
