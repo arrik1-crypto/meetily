@@ -45,14 +45,32 @@ class MeetingStore(context: Context) {
     fun listPartial(fields: Set<String>): List<Meeting> = listParsed(keepTop = fields + "id")
 
     private fun listParsed(keepTop: Set<String>?): List<Meeting> {
-        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return emptyList()
-        return files.mapNotNull { file ->
-            // One unreadable file costs that file only; see [list].
-            LightJson.orNull {
-                Meeting.fromJson(LightJson.parse(file.readText(), keepTop, WORD_TIMINGS))
-                    .also { it.loadedPartially = true }
-            }
-        }.sortedByDescending { it.createdAtMs }
+        val out = ArrayList<Meeting>()
+        // One unreadable file costs that file only; see [list].
+        MeetingFiles.forEach(MeetingFiles.list(dir), keepTop) { meeting, _ -> out.add(meeting) }
+        return out.sortedByDescending { it.createdAtMs }
+    }
+
+    /**
+     * Calls [visit] with every meeting, [fields] (plus "id") read, and its
+     * file's place in the listing ([MeetingFiles.listingOrder]), one file
+     * in memory at a time, in no particular order. For whole-library work
+     * that keeps only a little of each meeting: [listPartial] holds every
+     * meeting it read until the last one is read. Display-only copies, like
+     * [listPartial]'s. Worker threads only.
+     */
+    fun forEachPartial(fields: Set<String>, visit: (Meeting, Int) -> Unit) =
+        MeetingFiles.forEach(MeetingFiles.list(dir), fields + "id", visit)
+
+    /**
+     * [id] as [listLight] reads it: every member but its word timings.
+     * Display-only ([Meeting.loadedPartially]); null when missing,
+     * unreadable or too large to hold (LightJson.orNull).
+     */
+    fun loadLight(id: String): Meeting? {
+        val file = fileFor(id) ?: return null
+        if (!file.isFile) return null
+        return LightJson.orNull { MeetingFiles.read(file, null) }
     }
 
     /** Whether [id] has a meeting file, without reading it. */
@@ -575,7 +593,7 @@ class MeetingStore(context: Context) {
 
     companion object {
         /** Word timings: the member the light listings leave out. */
-        private val WORD_TIMINGS = setOf("words")
+        private val WORD_TIMINGS = MeetingFiles.WORD_TIMINGS
 
         /** Enough to name and date a meeting (and to match it to a series). */
         val HEADER_FIELDS = setOf("id", "title", "createdAtMs")

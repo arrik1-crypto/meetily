@@ -69,11 +69,16 @@ class DigestActivity : AppCompatActivity() {
         val formatDate: (Long) -> String = { dateFormat.format(Date(it)) }
 
         Thread {
-            // Dates first, then only this week's meetings in full.
+            // Dates first, then this week's meetings one at a time, each
+            // reduced to what the digest reads (WeeklyDigest.reduce): a week
+            // of long imports held whole did not fit in memory.
             val store = MeetingStore(this)
+            val reduced = java.util.IdentityHashMap<com.meetily.mobile.data.Meeting, WeeklyDigest.Reduced>()
             val meetings = WeeklyDigest.loadWeek(
                 store.listPartial(setOf("createdAtMs")), System.currentTimeMillis()
-            ) { store.load(it) }
+            ) { id ->
+                store.loadLight(id)?.let { WeeklyDigest.reduce(it) }?.also { reduced[it.meeting] = it }?.meeting
+            }
             if (meetings.isEmpty()) {
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
@@ -88,7 +93,8 @@ class DigestActivity : AppCompatActivity() {
             val notices = AiDisclaimers.texts(this, AiDisclaimers.union(meetings))
             digestNotices = notices
             val listing = WeeklyDigest.buildLocal(
-                meetings, getString(R.string.digest_unassigned), formatDate
+                meetings, getString(R.string.digest_unassigned), formatDate,
+                words = meetings.sumOf { reduced[it]?.words ?: 0 }
             )
             val local = AiDisclaimers.appendTo(listing, notices)
             // The listing itself is fixed code, but it quotes each summary's
@@ -117,7 +123,7 @@ class DigestActivity : AppCompatActivity() {
                 if (useLlm) progress.visibility = View.VISIBLE
             }
             if (!useLlm) return@Thread
-            val blocks = WeeklyDigest.contextBlocks(meetings, formatDate)
+            val blocks = WeeklyDigest.contextBlocks(meetings, formatDate) { reduced[it]?.excerpt.orEmpty() }
             // Plain values only: the run outlives this activity, so it must
             // not hold on to it (AppSettings keeps the Context it was given).
             val baseUrl = settings.llmBaseUrl

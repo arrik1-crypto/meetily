@@ -11,6 +11,7 @@ import androidx.annotation.WorkerThread
 import androidx.core.app.NotificationCompat
 import com.meetily.mobile.data.AudioStore
 import com.meetily.mobile.data.JobQueue
+import com.meetily.mobile.data.MeetingFiles
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.MeetingTrash
 import com.meetily.mobile.data.OpenMeetings
@@ -47,7 +48,7 @@ object RetentionRunner {
     /**
      * The meeting list's fields a plan reads. The transcript lines are read
      * only to tell whether there are any (the audio rule keeps a recording
-     * nothing was transcribed from); listPartial leaves out their word
+     * nothing was transcribed from); forEachPartial leaves out their word
      * timings, which are most of their bytes.
      */
     private val PLAN_FIELDS = MeetingStore.HEADER_FIELDS +
@@ -129,10 +130,12 @@ object RetentionRunner {
     @WorkerThread
     fun plan(context: Context, rule: Retention.Rule, nowMs: Long = System.currentTimeMillis()): Plan {
         val store = MeetingStore(context)
-        val meetings = store.listPartial(PLAN_FIELDS)
         val meetingsDir = File(context.filesDir, "meetings")
         val protectedIds = HashSet(busyIds(context, store))
-        val candidates = meetings.map { meeting ->
+        // One meeting at a time: only its candidate and title are kept, not
+        // its transcript lines, which are read to tell whether it has any.
+        val found = ArrayList<Triple<Retention.Candidate, String, Int>>()
+        store.forEachPartial(PLAN_FIELDS) { meeting, index ->
             // Waiting for the user: a staged accuracy check or speaker names
             // to review. Both are about this meeting as it is now.
             if (TranscriptDraft.isPending(context, meeting.id) ||
@@ -141,7 +144,7 @@ object RetentionRunner {
                 protectedIds.add(meeting.id)
             }
             val fileName = "${meeting.id}.json"
-            Retention.Candidate(
+            val candidate = Retention.Candidate(
                 id = meeting.id,
                 createdAtMs = meeting.createdAtMs,
                 modifiedMs = if (SafeFiles.isPlainName(fileName)) {
@@ -158,11 +161,14 @@ object RetentionRunner {
                 hasTranscript = meeting.segments.isNotEmpty(),
                 unfinished = meeting.transcriptResumeMs != null
             )
+            found.add(Triple(candidate, meeting.title, index))
         }
+        // In the listing's order, as Retention.select has always been given them.
+        found.sortWith(MeetingFiles.listingOrder({ it.first.createdAtMs }, { it.third }))
         return Plan(
             rule,
-            Retention.select(rule, candidates, protectedIds, nowMs),
-            meetings.associate { it.id to it.title }
+            Retention.select(rule, found.map { it.first }, protectedIds, nowMs),
+            found.associate { it.first.id to it.second }
         )
     }
 
