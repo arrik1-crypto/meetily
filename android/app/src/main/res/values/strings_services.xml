@@ -18,6 +18,11 @@
     <string name="services_notif_capture_ended_detail">The microphone stopped delivering sound, so nothing more is being recorded. What was recorded up to then is kept: tap Finish to save it, then start a new recording to carry on.</string>
     <!-- The redacted lock-screen version: names nothing about the meeting. -->
     <string name="services_notif_capture_ended_public">Recording stopped</string>
+    <!-- Recording screen status when Resume was tapped but the microphone
+         could not be started again (another app or a call may hold it, on
+         Android 8 and 9 above all). The session is paused again; Resume can
+         be tapped again. -->
+    <string name="services_resume_failed_status">Could not resume: the microphone is not available. Still paused. Tap Resume to try again, or Finish to save what was recorded.</string>
     <!-- Recording screen status when live transcription was on but its model
          did not load. The session records audio only from then on, and the
          audio is transcribed once the meeting ends. %1$s is the model's name

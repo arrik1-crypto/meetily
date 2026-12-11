@@ -5,6 +5,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.SystemClock
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -119,7 +120,28 @@ class WhisperRecorder(
      * be opened, a read failed, or it stopped delivering audio. Nothing more
      * reaches the frame sink. Audio thread.
      */
-    private val onCaptureEnded: (() -> Unit)? = null
+    private val onCaptureEnded: (() -> Unit)? = null,
+    /**
+     * Resume was asked for, but the microphone could not be started again
+     * ([CapturePause.MAX_STARTS] tries): the capture is paused again, and
+     * nothing captured before the pause is touched. Audio thread.
+     */
+    private val onResumeFailed: (() -> Unit)? = null,
+    /**
+     * The microphone was started again after a pause and is recording, at
+     * the given SystemClock.elapsedRealtime() (read once startRecording()
+     * had returned and the record said it was recording). Resume restarts
+     * the session's clock at the tap, a little before that. Audio thread.
+     */
+    private val onResumed: ((Long) -> Unit)? = null,
+    /**
+     * The preferred input as connected now (CaptureTuning.findPreferred for
+     * the session's choice), asked before every restart after a pause: a USB
+     * microphone unplugged and plugged back in during the pause is a new
+     * device, which [preferredDevice] no longer names. Audio thread; null,
+     * or a null answer, keeps [preferredDevice].
+     */
+    private val findPreferredDevice: (() -> AudioDeviceInfo?)? = null
 ) {
     private val sampleRate = 16_000
     private val frameSize = sampleRate / 10 // 100 ms
@@ -138,7 +160,13 @@ class WhisperRecorder(
     private val maxEmptyReads = 50
 
     @Volatile private var running = false
-    @Volatile private var paused = false
+
+    /**
+     * Pause and Resume (see [CapturePause]): the microphone is stopped for a
+     * pause and started again on Resume; device audio is read and dropped
+     * through a pause, as before.
+     */
+    private val capture = CapturePause(stopsCapture = recordFactory == null)
     private var audioThread: Thread? = null
     private val transcriber = Executors.newSingleThreadExecutor()
 
@@ -344,11 +372,13 @@ class WhisperRecorder(
             var silenceRun = 0f
             var chunkPeakRms = 0f
             var capturedSamples = 0L // non-paused samples fed downstream
-            // Samples dropped while paused. Only the speech gate's timeline
-            // counts them: a pause is a gap in the audio, so the chunk after
-            // it must start a fresh window grid and model state rather than
-            // carry on from the audio before it. Timestamps and audio offsets
-            // stay on the non-paused timeline, as before.
+            // The pauses, in samples: those read and dropped while paused,
+            // and the measured length of each pause with the microphone
+            // stopped (CapturePause.pauseSamples, never 0). Only the speech
+            // gate's timeline counts them: a pause is a gap in the audio, so
+            // the chunk after it must start a fresh window grid and model
+            // state rather than carry on from the audio before it. Timestamps
+            // and audio offsets stay on the non-paused timeline, as before.
             var pausedSamples = 0L
 
             fun cutChunk() {
@@ -368,6 +398,49 @@ class WhisperRecorder(
 
             var emptyReads = 0
             while (running) {
+                // Pause stops the record and Resume starts it again, here on
+                // the audio thread between reads, so read() never meets a
+                // stopped record: that hands back what it still holds, then
+                // nothing at once, which the checks below take for a dead
+                // source and end the recording on.
+                when (capture.next()) {
+                    CapturePause.Step.EXIT -> break
+                    CapturePause.Step.READ -> Unit
+                    CapturePause.Step.STOP -> {
+                        // The pause point. Flushed here as well as below: the
+                        // pause can be seen before a read as well as after.
+                        cutChunk()
+                        silenceRun = 0f
+                        chunkPeakRms = 0f
+                        // No fallback, as after the loop: stop() throws only
+                        // for a record that is not initialised, and this one
+                        // was checked before the loop and is released only
+                        // after it.
+                        record.stop()
+                        capture.stopped(System.nanoTime())
+                        continue
+                    }
+                    CapturePause.Step.WAIT -> {
+                        capture.await(CapturePause.WAIT_MS)
+                        continue
+                    }
+                    CapturePause.Step.START -> {
+                        if (restart(record)) {
+                            // When audio flows again, for the session's clock.
+                            val audioAtMs = SystemClock.elapsedRealtime()
+                            // The pause is a gap on the speech gate's
+                            // timeline, as the dropped frames made it.
+                            pausedSamples += capture.started(System.nanoTime(), sampleRate)
+                            emptyReads = 0
+                            onResumed?.invoke(audioAtMs)
+                        } else if (capture.startFailed() == CapturePause.Failure.RETRY) {
+                            capture.await(CapturePause.RETRY_MS)
+                        } else {
+                            onResumeFailed?.invoke()
+                        }
+                        continue
+                    }
+                }
                 val n = record.read(frame, 0, frame.size, AudioRecord.READ_BLOCKING)
                 if (n < 0) {
                     // Negative codes are terminal for this AudioRecord, and
@@ -391,15 +464,16 @@ class WhisperRecorder(
                     continue
                 }
                 emptyReads = 0
-                if (paused) {
+                if (capture.pauseRequested) {
                     // Flush what was already captured BEFORE dropping the
                     // rest. Those frames went to frameSink on earlier passes,
                     // so they are in the saved recording — discarding them
                     // here left the last sentence before a pause audible in
                     // playback and absent from the transcript, the summary
                     // and the action items, with nothing to indicate it.
-                    // cutChunk() no-ops once the buffer is empty, so the
-                    // remaining paused frames cost nothing.
+                    // The microphone is then stopped (STOP above); device
+                    // audio goes on being read and dropped here, and
+                    // cutChunk() no-ops once the buffer is empty.
                     cutChunk()
                     pausedSamples += n
                     silenceRun = 0f
@@ -675,6 +749,36 @@ class WhisperRecorder(
         abandoned = true
     }
 
+    /**
+     * Starts [record] again after a pause, on the audio thread. The preferred
+     * input is set first, while the record is stopped, so a device that came
+     * back as a new one is used from the first frame (setting the same one
+     * again does nothing). Starting drops whatever the record still held from
+     * before the pause (AudioRecord.cpp, start: "discard data in buffer").
+     * True when it is recording: a start Android refuses throws nothing and
+     * leaves the record stopped.
+     */
+    private fun restart(record: AudioRecord): Boolean {
+        val wanted = try {
+            findPreferredDevice?.invoke() ?: preferredDevice
+        } catch (_: Throwable) {
+            preferredDevice
+        }
+        if (wanted != null && wanted.id != record.preferredDevice?.id) {
+            // Best-effort, as at the start: system routing if it fails.
+            try {
+                record.preferredDevice = wanted
+            } catch (_: Throwable) {
+            }
+        }
+        return try {
+            record.startRecording()
+            record.recordingState == AudioRecord.RECORDSTATE_RECORDING
+        } catch (_: IllegalStateException) {
+            false
+        }
+    }
+
     /** Plain-language cause for a negative AudioRecord.read return. */
     private fun readErrorMessage(code: Int): String = when (code) {
         AudioRecord.ERROR_DEAD_OBJECT ->
@@ -694,11 +798,11 @@ class WhisperRecorder(
     }
 
     fun pause() {
-        paused = true
+        capture.pause()
     }
 
     fun resume() {
-        paused = false
+        capture.resume()
     }
 
     /**
@@ -707,6 +811,9 @@ class WhisperRecorder(
      */
     fun finish(onComplete: () -> Unit) {
         running = false
+        // A paused loop waits rather than reads: woken, it leaves now, as a
+        // recording one does after its read, and flushes and releases.
+        capture.end()
         Thread {
             try {
                 audioThread?.join(4000)
@@ -751,6 +858,7 @@ class WhisperRecorder(
      */
     fun destroy() {
         running = false
+        capture.end()
         if (!gate.claim()) return
         try {
             transcriber.execute { releaseNative() }

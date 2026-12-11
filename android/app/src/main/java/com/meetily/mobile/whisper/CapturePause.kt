@@ -187,6 +187,26 @@ internal class CapturePause(private val stopsCapture: Boolean) {
         const val WAIT_MS = 500L
 
         /**
+         * The furthest [clockStart] moves the clock: a restart takes a
+         * fraction of a second, and one that works after two failed tries
+         * about one second.
+         */
+        const val MAX_CLOCK_MOVE_MS = 2_000L
+
+        /**
+         * Where the session's clock runs from after a Resume, in
+         * SystemClock.elapsedRealtime() milliseconds. Resume restarts the
+         * clock at the tap ([resumedAtMs]); the microphone records again a
+         * little later ([audioAtMs]). The clock moves to [audioAtMs] when
+         * that is 0 to [MAX_CLOCK_MOVE_MS] after the tap, so that it does
+         * not run ahead of the audio by a restart's time at every pause.
+         * Anything else (a report older than the last Resume, or one that
+         * took implausibly long) leaves it at [resumedAtMs].
+         */
+        fun clockStart(resumedAtMs: Long, audioAtMs: Long): Long =
+            if ((audioAtMs - resumedAtMs) in 0L..MAX_CLOCK_MOVE_MS) audioAtMs else resumedAtMs
+
+        /**
          * A pause from [stoppedAtNanos] to [startedAtNanos], in samples at
          * [sampleRate], and never less than one. The speech gate only checks
          * that a chunk does not start where the last one ended

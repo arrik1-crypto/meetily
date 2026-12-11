@@ -269,6 +269,33 @@ class CapturePauseTest {
         assertEquals(listOf(true, true), resets)
     }
 
+    @Test
+    fun theClockRunsFromWhereTheAudioBeganAfterAResume() {
+        // Resume tapped at 10 s, the microphone recording again at 10.25 s:
+        // the clock, which places the marks, runs from 10.25 s.
+        assertEquals(10_250L, CapturePause.clockStart(10_000L, 10_250L))
+        assertEquals(10_000L, CapturePause.clockStart(10_000L, 10_000L))
+        assertEquals(12_000L, CapturePause.clockStart(10_000L, 10_000L + CapturePause.MAX_CLOCK_MOVE_MS))
+        // Ten cycles of 250 ms each no longer add 2.5 s of clock over audio.
+        var clockOverAudioMs = 0L
+        repeat(10) { cycle ->
+            val tap = 60_000L * (cycle + 1)
+            clockOverAudioMs += CapturePause.clockStart(tap, tap + 250L) - tap - 250L
+        }
+        assertEquals(0L, clockOverAudioMs)
+    }
+
+    @Test
+    fun theClockStaysPutForAnOldOrImplausibleReport() {
+        // The audio began before the tap the clock runs from: a report from
+        // an earlier Resume, overtaken by a Pause and a Resume.
+        assertEquals(10_000L, CapturePause.clockStart(10_000L, 9_999L))
+        assertEquals(10_000L, CapturePause.clockStart(10_000L, 0L))
+        // Longer than any restart takes.
+        assertEquals(10_000L, CapturePause.clockStart(10_000L, 10_001L + CapturePause.MAX_CLOCK_MOVE_MS))
+        assertEquals(10_000L, CapturePause.clockStart(10_000L, Long.MAX_VALUE))
+    }
+
     private fun pausedAndStopped(stoppedAt: Long = 0L): CapturePause {
         val c = CapturePause(stopsCapture = true)
         c.pause()
