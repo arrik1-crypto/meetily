@@ -71,7 +71,7 @@ jobs:
       - name: Check sherpa-onnx libs against the vendored API
         run: python3 android/scripts/check_sherpa_jni.py
 
-      # ggml-cpu (llama.cpp v1.0.0) fetches Arm KleidiAI v1.32.0 at CMake configure
+      # ggml-cpu (llama.cpp v1.1.1) fetches Arm KleidiAI v1.32.0 at CMake configure
       # time for every arm64 build (:app and :native-v82). Keep one verified copy
       # and point FetchContent at it. FETCHCONTENT_SOURCE_DIR skips ggml's URL_HASH,
       # so the MD5 (ggml's pin) is checked here.
@@ -121,6 +121,20 @@ jobs:
       # the two engine archives.
       - name: Check how the engine sources were fetched
         run: bash android/scripts/check_engine_sources.sh --fetched
+
+      # whisper.cpp is compiled against llama.cpp's ggml and never builds its
+      # own copy, so the two engine archives must carry the same ggml in
+      # everything this build compiles. CMakeLists.txt compares them on every
+      # configure, stops on a difference, and writes ggml-pair.txt into the
+      # build folder when they match. This reads every copy under the CMake
+      # build folders of :app and :native-v82 and prints for each how many
+      # files matched and their combined SHA-256. It fails unless each module
+      # has at least one, and when one names other commits than the pins or
+      # they disagree. The self-test runs first.
+      - name: Check both engines carry the same ggml
+        run: |
+          python3 android/scripts/check_ggml_pair.py --self-test
+          python3 android/scripts/check_ggml_pair.py
 
       # The JNI library (libmeetily_native, one per CPU level) exports only
       # its Java_ entry points (android/app/src/main/cpp/jni_exports.map). A
