@@ -4,6 +4,10 @@ project(meetily_native C CXX)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 
+# Remove an old ggml pair check record (see below) before any step can fail.
+set(MEETILY_GGML_PAIR_FILE "${CMAKE_BINARY_DIR}/ggml-pair.txt")
+file(REMOVE "${MEETILY_GGML_PAIR_FILE}")
+
 # whisper.cpp and llama.cpp are fetched at configure time (archives pinned by
 # commit id), so the repo does not vendor them. Requires network access on the
 # build machine (github.com; with KleidiAI on, see below, also its release
@@ -322,11 +326,13 @@ endif()
 # Only when they match, this writes ggml-pair.txt into the build folder: the
 # two commit ids, the number of files and one SHA-256 over the set (of the
 # lines `sha256sum` prints for those files from inside ggml/, in sorted
-# order). A stale copy is deleted first, so a configure that stopped, or
-# never got here, leaves none. In CI, scripts/check_ggml_pair.py reads every
-# copy after the build and fails unless both modules have one and all name
-# the pinned commits and the same set SHA-256, so this check cannot be lost
-# unnoticed. Keep the file's keys in step with that script's KEYS.
+# order). A stale copy is deleted near the top of this file, so a configure
+# that stops anywhere after project() leaves none. In CI,
+# scripts/check_ggml_pair.py reads every copy after the build and fails
+# unless both modules have one and all name the pinned commits and the same
+# set SHA-256, and EnginePairTest pins the comparison's statements, so this
+# check cannot be lost unnoticed. Keep the file's keys in step with that
+# script's KEYS.
 function(meetily_ggml_pair_files ggml out)
     file(GLOB_RECURSE deep LIST_DIRECTORIES false RELATIVE "${ggml}"
         "${ggml}/include/*" "${ggml}/cmake/*" "${ggml}/src/ggml-cpu/*")
@@ -337,8 +343,6 @@ function(meetily_ggml_pair_files ggml out)
     set(${out} "${files}" PARENT_SCOPE)
 endfunction()
 
-set(MEETILY_GGML_PAIR_FILE "${CMAKE_BINARY_DIR}/ggml-pair.txt")
-file(REMOVE "${MEETILY_GGML_PAIR_FILE}")
 set(MEETILY_GGML_A "${llama_cpp_SOURCE_DIR}/ggml")
 set(MEETILY_GGML_B "${whisper_cpp_SOURCE_DIR}/ggml")
 foreach (MEETILY_GGML_ROOT IN ITEMS "${MEETILY_GGML_A}" "${MEETILY_GGML_B}")
@@ -348,6 +352,14 @@ foreach (MEETILY_GGML_ROOT IN ITEMS "${MEETILY_GGML_A}" "${MEETILY_GGML_B}")
 endforeach()
 meetily_ggml_pair_files("${MEETILY_GGML_A}" MEETILY_GGML_A_FILES)
 meetily_ggml_pair_files("${MEETILY_GGML_B}" MEETILY_GGML_B_FILES)
+# file(GLOB) reads a [ or ] in the tree's path as a pattern, and can then
+# list nothing: stop rather than compare nothing and call it identical.
+foreach (MEETILY_GGML_NEED IN ITEMS CMakeLists.txt include/ggml.h src/ggml.c)
+    if (NOT MEETILY_GGML_NEED IN_LIST MEETILY_GGML_A_FILES OR NOT MEETILY_GGML_NEED IN_LIST MEETILY_GGML_B_FILES)
+        message(FATAL_ERROR "ggml pair check: listing the ggml files found no ggml/${MEETILY_GGML_NEED} "
+            "(a [...] in the build path?), so the two copies cannot be compared")
+    endif()
+endforeach()
 set(MEETILY_GGML_PROBLEMS "")
 set(MEETILY_GGML_MANIFEST "")
 foreach (MEETILY_GGML_FILE IN LISTS MEETILY_GGML_A_FILES)

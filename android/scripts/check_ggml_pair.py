@@ -18,7 +18,8 @@ ABIs) and android/native-v82/.cxx, prints each, and fails unless:
   - every one reads cleanly,
   - every one names the two commits pinned in CMakeLists.txt,
   - all report the same set SHA-256.
-A configure that never ran the comparison leaves no file, so the comparison
+CMakeLists.txt deletes an old copy right after project(), so a configure that
+stopped later without passing the comparison leaves none, and the comparison
 cannot be dropped unnoticed.
 
     python3 android/scripts/check_ggml_pair.py

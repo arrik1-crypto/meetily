@@ -13,10 +13,11 @@ import org.junit.Test
  * one. CMakeLists.txt compares the two unpacked trees on every configure
  * (meetily_ggml_pair_files and the block after it) and, only when they
  * match, writes ggml-pair.txt into the build folder; in CI,
- * scripts/check_ggml_pair.py reads that file from every build folder of
- * both modules after the build. Neither runs here (no native build, no
- * network), so these tests keep the two halves from being dropped or
- * drifting apart unnoticed.
+ * scripts/check_ggml_pair.py reads every copy under both modules' build
+ * folders after the build and fails unless each module has at least one.
+ * Neither runs here (no native build, no network), so these tests keep the
+ * two halves, and the comparison itself, from being dropped or drifting
+ * apart unnoticed.
  */
 class EnginePairTest {
 
@@ -86,6 +87,25 @@ class EnginePairTest {
     }
 
     @Test
+    fun aListingThatMissesGgmlItselfStopsTheConfigure() {
+        val text = cmake()
+        val listed = text.indexOf("meetily_ggml_pair_files(\"\${MEETILY_GGML_B}\" MEETILY_GGML_B_FILES)")
+        val compared = text.indexOf("foreach (MEETILY_GGML_FILE IN LISTS MEETILY_GGML_A_FILES)")
+        assertTrue("both trees are listed before they are compared", listed >= 0 && compared > listed)
+        val between = text.substring(listed, compared)
+        val need = between.indexOf("foreach (MEETILY_GGML_NEED IN ITEMS CMakeLists.txt include/ggml.h src/ggml.c)")
+        val lookedFor = between.indexOf(
+            "if (NOT MEETILY_GGML_NEED IN_LIST MEETILY_GGML_A_FILES OR NOT MEETILY_GGML_NEED IN_LIST MEETILY_GGML_B_FILES)"
+        )
+        val end = between.indexOf("endforeach()", need)
+        assertTrue("files every ggml tree has are looked for in both listings", need >= 0 && lookedFor > need)
+        assertTrue(
+            "a listing without one of them stops the configure",
+            between.indexOf("message(FATAL_ERROR", lookedFor) in lookedFor until end
+        )
+    }
+
+    @Test
     fun onlyAPassingConfigureLeavesTheFileCiReadsFromBothModules() {
         val text = cmake()
         val path = text.indexOf("set(MEETILY_GGML_PAIR_FILE \"\${CMAKE_BINARY_DIR}/ggml-pair.txt\")")
@@ -97,6 +117,11 @@ class EnginePairTest {
         val library = text.indexOf("add_library(\${NATIVE_LIB} SHARED")
         assertTrue("the file goes into the CMake build folder", path >= 0)
         assertTrue("a stale copy is deleted before comparing", removed > path && compared > removed)
+        assertTrue(
+            "and before anything can stop the configure",
+            removed < text.indexOf("message(FATAL_ERROR") &&
+                removed < text.indexOf("FetchContent_MakeAvailable(llama_cpp whisper_cpp)")
+        )
         assertTrue("the comparison can stop the configure", stop > compared && stopEnd > stop)
         assertTrue(
             "the FATAL_ERROR is inside that if",
@@ -118,6 +143,30 @@ class EnginePairTest {
     }
 
     @Test
+    fun theComparisonHashesBothTreesAndRecordsEveryDifference() {
+        val text = cmake()
+        val from = text.indexOf("meetily_ggml_pair_files(\"\${MEETILY_GGML_A}\"")
+        val to = text.indexOf("if (MEETILY_GGML_PROBLEMS)")
+        assertTrue("the comparison block is there", from >= 0 && to > from)
+        val block = text.substring(from, to)
+        for (line in listOf(
+            "file(SHA256 \"\${MEETILY_GGML_A}/\${MEETILY_GGML_FILE}\" MEETILY_GGML_A_SUM)",
+            "file(SHA256 \"\${MEETILY_GGML_B}/\${MEETILY_GGML_FILE}\" MEETILY_GGML_B_SUM)",
+            "if (NOT MEETILY_GGML_A_SUM STREQUAL MEETILY_GGML_B_SUM)",
+            "if (NOT MEETILY_GGML_FILE IN_LIST MEETILY_GGML_B_FILES)",
+            "if (NOT MEETILY_GGML_FILE IN_LIST MEETILY_GGML_A_FILES)"
+        )) {
+            assertTrue("the comparison has: $line", block.contains(line))
+        }
+        val appends = Regex("""list\(APPEND (\S+) """).findAll(block).map { it.groupValues[1] }.toList()
+        assertEquals(
+            "each of the three differences is recorded as a problem",
+            listOf("MEETILY_GGML_PROBLEMS", "MEETILY_GGML_PROBLEMS", "MEETILY_GGML_PROBLEMS"),
+            appends
+        )
+    }
+
+    @Test
     fun bothWorkflowsCheckThePairingAfterTheBuild() {
         for (name in listOf("build-android.yml", "release-android.yml")) {
             val text = workflow(name)
@@ -128,6 +177,15 @@ class EnginePairTest {
             assertTrue("$name runs the pair check's self-test", selfTest >= 0)
             assertTrue("$name runs the pair check over the build folders", check >= 0)
             assertTrue("$name checks the pairing after the build", check > built && selfTest > built)
+            // The whole step: from its name to the next line indented no deeper than its "- ".
+            val start = text.lastIndexOf("- name:", selfTest)
+            val end = Regex("""(?m)^ {0,6}\S""").find(text, check)?.range?.first ?: text.length
+            val step = text.substring(start, end)
+            assertTrue("$name lets a failed pair check fail the run", !step.contains("continue-on-error"))
+            assertTrue(
+                "$name runs the pair check after every passing build",
+                !Regex("""(?m)^\s+if:""").containsMatchIn(step)
+            )
         }
     }
 }
