@@ -212,16 +212,19 @@ endif()
 # temporary copy (unmeasured; see ACCELERATION_FINDINGS.md).
 #
 # On a phone WITHOUT dotprod no KleidiAI kernel qualifies. Since llama.cpp
-# v1.1.0, ggml's own CPU_REPACK takes Q4_0 and Q8_0 matmul weights there
-# instead, with NEON kernels written for CPUs without dotprod
+# v1.1.0, ggml's own CPU_REPACK would take Q4_0 and Q8_0 matmul weights
+# there instead, with NEON kernels written for CPUs without dotprod
 # (ggml-cpu/repack.cpp, the `!ggml_cpu_has_dotprod()` branches). That test
 # is a compile-time one, true for the baseline library on every phone; on a
 # phone with dotprod KleidiAI comes first in the list and takes those
-# weights as before. On one without, CPU_REPACK reaches beyond the QAT
+# weights as before. On one without, CPU_REPACK would reach beyond the QAT
 # bulks: the Q8_0 tensors several of the Q4_K_M files carry, and a tied
-# Q8_0 output head (the second copy of token_embd, see below). They move
-# from the mmap'd file into anonymous memory at about the same size
-# (unmeasured). At v1.0.0 nothing took them on such a phone.
+# Q8_0 output head (the second copy of token_embd, see below), moving them
+# from the mmap'd file into anonymous memory at about the same size, where
+# at v1.0.0 nothing took them on such a phone. llama_jni.c turns that off
+# there (keep_weights_mapped: use_extra_bufts false for the baseline
+# library on a CPU without dotprod), so those phones keep every weight in
+# the file mapping as before and do without the new kernels' speed-up.
 #
 # What it does take from them, on any phone with dotprod (all of
 # :native-v82, and baseline-tier phones that have it), is every Q6_K

@@ -3,6 +3,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
+#if defined(__aarch64__)
+/* getauxval and HWCAP_ASIMDDP, for keep_weights_mapped. */
+#include <sys/auxv.h>
+#include <asm/hwcap.h>
+#endif
 #include <android/log.h>
 #include "llama.h"
 /* Jinja rendering and control-token-safe tokenisation (chat_render.cpp). */
@@ -124,6 +129,37 @@ static void forget_cache(local_llm *llm) {
     llm->n_cached = 0;
 }
 
+/*
+ * Whether to load every weight from the model file's mapping, as
+ * 3.23.0-beta1 (llama.cpp v1.0.0) did, rather than let ggml copy some of
+ * them into buffers of its own.
+ *
+ * True only for the baseline library on a CPU without dot-product
+ * instructions. Since llama.cpp v1.1.0, ggml's CPU_REPACK copies Q4_0 and
+ * Q8_0 matmul weights into anonymous memory there, for NEON kernels written
+ * for such CPUs (ggml-cpu/repack.cpp, the !ggml_cpu_has_dotprod()
+ * branches), a tied Q8_0 output head included. At v1.0.0 nothing took them
+ * there, and KleidiAI takes nothing without dotprod. These are the phones
+ * with the least memory to spare, and no phone has shown that the speed is
+ * worth the memory, so they keep the file mapping and forgo that speed-up.
+ * use_extra_bufts = false keeps every extra buffer type (CPU_REPACK,
+ * KleidiAI) away from the weights, which on such a CPU is the placement
+ * v1.0.0 made.
+ *
+ * ggml_cpu_has_dotprod() is the compile-time test repack.cpp makes: 0 in
+ * the baseline library, 1 in :native-v82. This file is compiled without
+ * ggml's CPU flags in both libraries, so it cannot tell them apart itself.
+ * HWCAP_ASIMDDP is what ggml's KleidiAI glue reads to decide that the CPU
+ * has dotprod (ggml-feats.h).
+ */
+static bool keep_weights_mapped(void) {
+#if defined(__aarch64__)
+    return !ggml_cpu_has_dotprod() && (getauxval(AT_HWCAP) & HWCAP_ASIMDDP) == 0;
+#else
+    return false;
+#endif
+}
+
 JNIEXPORT jlong JNICALL
 Java_com_meetily_mobile_llm_LlamaBridge_initModel(
         JNIEnv *env, jobject thiz, jstring model_path, jint n_ctx, jint n_threads,
@@ -137,6 +173,10 @@ Java_com_meetily_mobile_llm_LlamaBridge_initModel(
     llama_backend_init();
 
     struct llama_model_params mparams = llama_model_default_params();
+    if (keep_weights_mapped()) {
+        mparams.use_extra_bufts = false;
+        LOGI("no dotprod: weight repacking off, weights stay in the file mapping");
+    }
     struct llama_model *model = llama_model_load_from_file(path, mparams);
     (*env)->ReleaseStringUTFChars(env, model_path, path);
     if (model == NULL) {
