@@ -1557,8 +1557,8 @@ Work through it before the first targetSdk 36 upload to any track.
   the two engine digests (next item), passed every job and built the
   same APK byte for byte, SHA-256
   `784ac9f7cc59bfbfda57ed78f1278c4ab37516edab975395b4a6e71498723047`,
-  so its publish job made no new commit and only rewrote the release
-  notes to "Built from 6f31aef61fbc2e8d53850670e70e4fa98d68c4b0"; the
+  so its publish job made no new commit; it updated the release notes
+  to "Built from 6f31aef61fbc2e8d53850670e70e4fa98d68c4b0". The
   `v3.24.0-beta1` tag stays on `6bc915d`, and the APK is the same bytes
   either way. That APK, `android/dist/meetily-android.apk` at `bcc1c51`
   and the release asset, is 27,773,148 bytes (3.23.0-beta1's:
@@ -1627,8 +1627,8 @@ Work through it before the first targetSdk 36 upload to any track.
   below); the llama.cpp bump below stays a release blocker only through
   its phone gates (next item).
 - [ ] Run the release gates of 3.24.0-beta1 on phones (Device checks
-  below; DEVICE_TEST_PLAN.md section 6) before any Play upload, together
-  with the digests above. Engines, on a phone with dot-product
+  below; DEVICE_TEST_PLAN.md section 6) before any Play upload (the
+  digests above are recorded and confirmed). Engines, on a phone with dot-product
   instructions: P0-4, then every catalogue architecture loads and
   answers (one model each), stopping a summary during its prompt and
   cancelling a transcription, and the same recording transcribed by each Whisper

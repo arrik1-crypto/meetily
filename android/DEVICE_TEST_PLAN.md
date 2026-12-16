@@ -14,15 +14,16 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
   the `v3.24.0-beta1` GitHub prerelease asset (arm64-v8a only), the same
   file as `android/dist/meetily-android.apk` at `bcc1c51`, SHA-256
   `784ac9f7cc59bfbfda57ed78f1278c4ab37516edab975395b4a6e71498723047`
-  (check it with `sha256sum`), built from `6f31aef` (the first CI build,
-  from `6bc915d`, gave the same bytes). It is signed with the upload key
+  (check it with `sha256sum`), built from `6bc915d` by the first CI build;
+  the build of `6f31aef`, which the release notes now name, gave the same
+  bytes. It is signed with the upload key
   and reports versionCode 119 (RELEASE_BLOCKERS.md D). The x86_64 APK is
   only in the `meetily-android-apk` workflow artifact of those runs.
   For the engine gates use a phone that loads
   `libmeetily_native_v82.so` (tag `meetily_native`), which needs dot
   product and half-precision instructions on every core.
 - **Release gates of 3.24.0-beta1:** none of its changes has run on a
-  phone yet (CI has built them with the NDK). These steps decide whether it
+  phone yet (CI has built them, the engines with the NDK). These steps decide whether it
   ships, and none may be skipped before a Play upload: **section 6**:
   the engine gates (P0-4, then 6.E2 with one model per architecture,
   6.E4 and 6.E5, on the phone with dot product; both engine digests are
