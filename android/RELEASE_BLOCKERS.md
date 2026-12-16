@@ -1,6 +1,6 @@
 # Release blockers: Recap 3.24.0-beta1
 
-Dated 2026-12-11. This file sorts the owner checklist in
+Dated 2026-12-16. This file sorts the owner checklist in
 [PLAY_RELEASE.md](PLAY_RELEASE.md) section 11 by what blocks the first
 Google Play submission. It reflects **3.24.0-beta1** (versionCode 119):
 three follow-ups of 3.23.0-beta1, each reviewed, fixed and rechecked,
@@ -8,10 +8,11 @@ merged as three lanes: the llama.cpp v1.1.1 upgrade with whisper.cpp
 `140136ef` on the same ggml (`b1b6570`), faster, memory-bounded library
 loading (`fe34a19`), and the microphone released while a recording is
 paused (`07897d3`). The version bump to 3.24.0-beta1 (versionCode 119)
-is its own commit on top (`cf4c981`), to be pushed together with them
-(B1). 3.23.0-beta1 (versionCode 118), the security fixes and their
-review fixes, is the previous release. It is a snapshot: PLAY_RELEASE.md
-remains the source of truth.
+is its own commit on top (`cf4c981`), pushed together with them; CI has
+since built and published 3.24.0-beta1, and `6f31aef` records the two
+engine digests (D). 3.23.0-beta1 (versionCode 118), the security fixes
+and their review fixes, is the previous release. It is a snapshot:
+PLAY_RELEASE.md remains the source of truth.
 
 **Where the items come from.** Sections 1 to 10 of PLAY_RELEASE.md have no
 checkboxes, so every open item is in section 11. Some prose steps in
@@ -24,25 +25,36 @@ words, not by line number: line numbers move with every edit.
   bump), and its JVM tests, compiled and run locally against Android's
   implementation jar and hand-written AndroidX stubs (2,172 tests
   passed, up from 2,087 at 3.23.0-beta1). That run compiles no
-  resources and no native code: nothing in 3.24.0-beta1 has been built
-  with the NDK, and both engine archive digests are still empty until
-  the first CI build prints them (B1);
+  resources and no native code; the two CI builds below do;
+- the first two CI builds of 3.24.0-beta1 (D, first table). Run
+  49710727963 (Build Android APK, started by hand on `6bc915d` on
+  2026-12-16) passed its build, sign and publish jobs: 2,172 unit tests,
+  the first native build of llama.cpp v1.1.1 and whisper.cpp `140136ef`
+  with NDK r27, the ggml pair step and the export check. It printed both
+  engine archive digests and published the signed APK as `bcc1c51`.
+  Run 49713024495, on `6f31aef`, which records those digests exactly as
+  printed, passed every job, matched both digests and built the same APK
+  byte for byte;
+- the published 3.24.0-beta1 APK (`bcc1c51`, the release asset): its
+  signer, and a manifest whose permissions and services are identical
+  to 3.23.0-beta1's (D, first table);
 - the 3.23.0-beta1 release build: the branch build of its merge
   (`901b335`) passed every job, and its publish job committed the signed
   APK as `a12c5d7` on 2026-12-05;
 - the build pipeline as it was for 3.23.0-beta1, plus the new "Check
-  both engines carry the same ggml" step in both workflows, checked
-  only by `EnginePairTest` and by running the configure-time check in
-  CMake script mode (3.22.1 and 3.28.3) on the two engines' fetched
-  sources.
+  both engines carry the same ggml" step in both workflows, checked by
+  `EnginePairTest`, by running the configure-time check in CMake script
+  mode (3.22.1 and 3.28.3) on the two engines' fetched sources, and in
+  Build Android APK by the two CI builds above; the release workflow's
+  copy has not run yet (B1).
 
-No CI run has built 3.24.0-beta1 yet, no AAB has ever been built by CI,
-and nothing in 3.24.0-beta1 has run on a phone. GitHub Actions was found
-turned off for the repository on 2026-12-11: the push of the merges and
-the bump (`cf4c981`) started no build, and a manual start was refused
-with "Actions has been disabled for this repository". B1 cannot run
-until the owner turns Actions back on (repository Settings, Actions,
-General).
+GitHub Actions was turned off for the repository from 2026-12-11 (the
+push of `cf4c981` started no build) until the owner turned it back on
+on 2026-12-16. Since then the two CI builds above have built
+3.24.0-beta1 and published its APK, and both engine digests are
+recorded and confirmed. No AAB has ever been built by CI (B1, the dry
+run, waits for the owner's go-ahead), and nothing in 3.24.0-beta1 has
+run on a phone.
 
 **What the classes mean**
 
@@ -66,24 +78,26 @@ General).
 | Class | Open checklist items | Prose steps (sections 1–10) | Not in the checklist |
 |---|---|---|---|
 | A. Blocks, owner only | 12 | 7 | 1, plus the device pass and its gates and release checks (A18) |
-| B. Blocks, Claude can do | 4 | 0 | 0 |
+| B. Blocks, Claude can do | 2 | 0 | 0 |
 | C. Can wait | 88 (C1: 32, C2: 56) | 0 | 5 known leftovers, plus the Accessibility checks in C1 |
 | D. Stale or done | 12 | 4 | 0 |
-| **Total** | **116** | **11** | |
+| **Total** | **114** | **11** | |
 
-3.24.0-beta1 adds 9 items (1 in A, 3 in B, 3 in C1, 2 in C2; the
-version bump in B is already ticked, so 8 of them are open): in A, the
-release gates on phones (A18); in B, the CI run of the bump and
-recording the two engine digests (B1); in C1, the decisions on the
-microphone during a pause and on large libraries, and the review of
-its two new strings; in C2, the deferred privacy-sensitive microphone
-and the engines decision. It ticks 3 that were open (D, first table):
-the CI run of 3.23.0-beta1 (was B1), the llama.cpp bump (was C1, done
-in code and still blocking through B1 and A18), and the library
-listings follow-up (was C2). D also lists two parts of items that stay
-open (the nlohmann/json half of a licence item, the backup-name half
-of a product decision); the 3.23.0-beta1 model-files decision stays
-open in C2, with its llama.cpp half marked superseded.
+3.24.0-beta1 adds 9 items (1 in A, 3 in C1, 2 in C2, and 3 now ticked,
+so 6 of them are open): in A, the release gates on phones (A18); in C1,
+the decisions on the microphone during a pause and on large libraries,
+and the review of its two new strings; in C2, the deferred
+privacy-sensitive microphone and the engines decision. The 3 ticked are
+the version bump (`cf4c981`) and, in D's first table, the CI run of the
+release commit and recording the two engine digests (B1 until CI built
+3.24.0-beta1 on 2026-12-16). It also ticks 3 that were open in
+3.23.0-beta1's count (D, first table): the CI run of 3.23.0-beta1 (was
+B1 there), the llama.cpp bump (was C1, done in code and still blocking
+through A18), and the library listings follow-up (was C2). D also lists
+two parts of items that stay open (the nlohmann/json half of a licence
+item, the backup-name half of a product decision); the 3.23.0-beta1
+model-files decision stays open in C2, with its llama.cpp half marked
+superseded.
 
 Not triaged here:
 - The 376 open **Device checks** under section 11, 43 of them new for
@@ -94,8 +108,8 @@ Not triaged here:
   A18). Run [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md) instead (A18): it
   condenses them into one pass, and says which ones a step covers in
   full.
-- The 20 items already ticked in section 11 (the 3.22.0-beta1,
-  3.23.0-beta1 and 3.24.0-beta1 version bumps among them, and the three
+- The 22 items already ticked in section 11 (the 3.22.0-beta1,
+  3.23.0-beta1 and 3.24.0-beta1 version bumps among them, and the five
   that D lists as resolved for 3.24.0-beta1).
 
 ## A. Owner only, in the order to do them
@@ -135,7 +149,7 @@ Not triaged here:
      from it.
 5. **Signing secrets in the `android-signing` environment** (§11
    Version and build, "Move the four signing secrets"; §1 step 1)
-   - Do, after a green run of the pipeline (B1): in
+   - Do, now that the pipeline is green on 3.24.0-beta1 (D): in
      GitHub → Settings → Environments → `android-signing`, add
      `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
      `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` as environment
@@ -335,8 +349,8 @@ Not triaged here:
       every failure. The gates of 3.24.0-beta1 (§11 Device checks, its
       three new groups; DEVICE_TEST_PLAN.md section 6) block any Play
       upload:
-      - **Engines** (6.E), on the phone with dot product, after both
-        engine digests are recorded and confirmed (B1): P0-4, every
+      - **Engines** (6.E), on the phone with dot product (both engine
+        digests are recorded and confirmed, D): P0-4, every
         catalogue architecture loading and answering (one model each),
         stopping a summary during its prompt and cancelling a
         transcription, and the same recording transcribed by each of the
@@ -404,16 +418,16 @@ Not triaged here:
     - Why: nothing in 3.24.0-beta1 has run on a device (nor, as far as
       these files record, has 3.23.0-beta1); every expectation comes from
       the code and its JVM tests.
-19. **First upload** (§2 and §7, *prose*; after A8, A9, A18, B1 and B2)
+19. **First upload** (§2 and §7, *prose*; after A8, A9, A18 and B1)
     - Do:
       1. Push the `android-v<versionName>` tag on the commit that carries
-         A8, A9 and the version bump, once CI is green on it (§2). B2's
+         A8, A9 and the version bump, once CI is green on it (§2). B1's
          dry run used its own tag, so this name is still free; if a tag
          of this name exists anyway, delete it first (§2).
       2. Upload `app-release.aab` to Internal testing, downloaded from
          the `meetily-android-release` artifact of the run of that tag
          whose commit is the A8/A9 commit (the run page shows it), never
-         from B2's dry run, whose bundle still has the placeholders
+         from B1's dry run, whose bundle still has the placeholders
          compiled in, and never from `meetily-android-release-debug-signed`.
          This upload is also the first proof that Play accepts a bundle
          signed by the sign job.
@@ -444,51 +458,19 @@ Not triaged here:
 
 ## B. Claude can do (the maintainer, in the repository)
 
-1. **A green CI on the 3.24.0-beta1 bump, and the two engine digests**
-   (§11 Version and build, "Run CI on the 3.24.0-beta1 release commit"
-   and "Record both engine digests from the first CI build"; the "Bump
-   `versionCode` to 119" item is done, in its own commit `cf4c981` on
-   top of the three merges)
-   - Do: push the three merges and the bump to the Android branch in
-     one push: CI publishes every Android-branch build to the release
-     named after its versionName, so the merges pushed alone would
-     replace the 3.23.0-beta1 download with an unbumped build. In that
-     first run, read the "Check engine source archives" step: its
-     `engine-source llama.cpp commit=1579b025… sha256=…` and
-     `engine-source whisper.cpp commit=140136ef… sha256=…` lines give
-     the two digests. Record each in `MEETILY_LLAMA_CPP_SHA256` and
-     `MEETILY_WHISPER_CPP_SHA256` in `app/src/main/cpp/CMakeLists.txt`,
-     exactly as printed and from nowhere else, and push again: that run
-     must print "llama.cpp: matches the recorded SHA-256" and
-     "whisper.cpp: matches the recorded SHA-256", with no CMake warning
-     about a missing digest. Get `Build Android APK` green on it: unit
-     tests (2,172 locally), the native build of both modules with NDK
-     r27 (the first ever for this engine pair; expect four deprecation
-     warnings from `llama_jni.c`, which do not fail it), `assembleRelease`
-     with `lintVital`, "Check both engines carry the same ggml" (three
-     `ggml pair (…): 121 files identical, set SHA-256 b2bc66c3…` lines;
-     another value on all three lines with no failure is informational,
-     to note), the export and baseline profile checks, the sign job and
-     the publish gate. PLAY_RELEASE.md §2 has a table of what each engine
-     build failure means; a compile error that needs a newer NDK or
-     minSdk means a fallback pair, never raising either.
-   - Why: Play rejects a versionCode it has seen; nothing in 3.24.0-beta1
-     has been through Gradle, lint, aapt, R8 or the NDK; and the release
-     workflow refuses to build until both digests are recorded, which
-     also keeps the llama.cpp bump (D) blocking until then. The pipeline
-     built and published 3.23.0-beta1 (`a12c5d7`).
-2. **Dry-run the release workflow and inspect the first AAB** (§11 Version
+1. **Dry-run the release workflow and inspect the first AAB** (§11 Version
    and build, "Dry-run the release workflow", and the 16 KB item)
-   - Do: push a dry-run tag, `android-v3.24.0-beta1-dryrun`, on the
-     commit that records both engine digests (B1), once the owner agrees
+   - Do: push a dry-run tag, `android-v3.24.0-beta1-dryrun`, on
+     `6f31aef` (the commit that records both engine digests, D) or a
+     later commit, once the owner agrees
      to a signed build with the stored key, and preferably after A5 to A7, so that the run also
      shows that the environment lets a release tag through. Not
      `android-v3.24.0-beta1`: that is A19's tag, on the later A8/A9
      commit, and both runs upload an artifact of the same name. The run
      warns that the tag does not match versionName, which is expected
-     here; with both engine digests recorded (B1) it gets past its
-     first check, and without them it stops there. Its bundle still has
-     the placeholder support address and effective date compiled in
+     here; with both engine digests recorded it gets past its first
+     check (on a commit before `6f31aef` it would stop there). Its
+     bundle still has the placeholder support address and effective date compiled in
      and must never be uploaded to Play; delete the tag when done (`git push --delete origin
      android-v3.24.0-beta1-dryrun` and `git tag -d
      android-v3.24.0-beta1-dryrun`). Read the whole log, then check:
@@ -507,7 +489,7 @@ Not triaged here:
      the sign job's bundle signing have never run, and the 16 KB evidence
      so far covers only the arm64 sideload APK, whose libraries are
      compressed (so zip alignment did not apply to it).
-3. **Fill the placeholders once the owner sends them** (A8, A9)
+2. **Fill the placeholders once the owner sends them** (A8, A9)
    - Do: put the support address and the effective date into
      `strings_support.xml`, `strings_privacy.xml` and
      `docs/privacy-policy.md` (both places for each), run the local checks
@@ -680,18 +662,22 @@ it is"; one line each on why):
 
 ### Resolved for 3.24.0-beta1 (ticked in section 11)
 
-These three were open in 3.23.0-beta1's count and are now ticked, so the
+The first row's two items were B1 of this file until CI built
+3.24.0-beta1 on 2026-12-16. The other three were open in 3.23.0-beta1's
+count, under the labels they had there. All are now ticked, so the
 Counts table takes them out of the open items.
 
 | Item | Evidence |
 |---|---|
+| *Was B1*: Run CI on the 3.24.0-beta1 release commit, and record both engine digests from the first CI build (§11 Version and build) | GitHub Actions was off for the repository from 2026-12-11 (the push of `cf4c981` started no build) until the owner turned it back on on 2026-12-16. Run 49710727963 (Build Android APK, started by hand on `6bc915d`, 2026-12-16) passed its build, sign and publish jobs: 2,172 unit tests; the native build of llama.cpp v1.1.1 and whisper.cpp `140136ef` with NDK r27 for the app's arm64-v8a and x86_64 and native-v82's arm64-v8a, with 12 deprecation warnings in all (the expected four from `llama_jni.c` in each of the three); "Check engine source archives" printed `engine-source llama.cpp commit=1579b025… sha256=4dbb399c… bytes=40280228` and `engine-source whisper.cpp commit=140136ef… sha256=2ea93d88… bytes=10643506`, each with the "No SHA-256 is recorded" warning; "Check how the engine sources were fetched" printed six "certificate check on:" lines; "Check both engines carry the same ggml" printed its self-test OK and three `ggml pair (…): 121 files identical, set SHA-256 b2bc66c3…` lines; `check_jni_exports` was OK, 18 exports, all `Java_`, per library. Its publish job committed the APK as `bcc1c51` and created the prerelease v3.24.0-beta1 on `6bc915d`. `6f31aef` recorded both digests exactly as printed (full values in PLAY_RELEASE.md §2, Engine sources). Run 49713024495, on the push of `6f31aef`, passed every job and printed "llama.cpp: matches the recorded SHA-256" and "whisper.cpp: matches the recorded SHA-256", with no CMake warning about a missing digest, the same three ggml pair lines and the export check OK; its APK was byte for byte the first run's (SHA-256 `784ac9f7…`), so its publish job made no new commit and only rewrote the release notes to "Built from 6f31aef…". The `v3.24.0-beta1` tag stays on `6bc915d`; the APK is the same bytes either way. That APK (`android/dist/meetily-android.apk` at `bcc1c51`, the release asset, 27,773,148 bytes) is signed with the upload key (`83:97:D1:…:0C:9B:F0:34`, v2), and its manifest is com.recap.mobile, versionCode 119, versionName 3.24.0-beta1, minSdk 26, targetSdk 36, with every permission and service identical to 3.23.0-beta1's. No AAB has been built (B1) and nothing has run on a phone (A18). |
 | *Was B1*: Run CI on the release commit of the security fixes (§11 Version and build) | The branch build of the 3.23.0-beta1 merge (`901b335`) passed: its publish job, which runs only after the build and sign jobs pass, committed the signed APK as `a12c5d7` on 2026-12-05. |
-| *Was C1*: Bump llama.cpp to v1.1.0 or later, with a whisper.cpp on the same ggml, for CVE-2026-133710 (§11 Version and build) | Done in code: `0216ace` (llama.cpp v1.1.1, whisper.cpp `140136ef`), `a5110a5` (weights stay in the file mapping on phones without dot product), `a192467`, `ad055ac` and `55d30d9` (the ggml pair check and its CI step), merged at `b1b6570`. It still blocks the release, through B1 (both archive digests recorded from the first CI build and confirmed by the next; the release workflow refuses to build until then) and A18 (the engine gates on a phone). Never go back to v1.0.0, which carries the CVE. |
+| *Was C1*: Bump llama.cpp to v1.1.0 or later, with a whisper.cpp on the same ggml, for CVE-2026-133710 (§11 Version and build) | Done in code: `0216ace` (llama.cpp v1.1.1, whisper.cpp `140136ef`), `a5110a5` (weights stay in the file mapping on phones without dot product), `a192467`, `ad055ac` and `55d30d9` (the ggml pair check and its CI step), merged at `b1b6570`. Both archive digests are recorded and confirmed and the pair built with NDK r27 (the first row). It still blocks the release through A18 (the engine gates on a phone). Never go back to v1.0.0, which carries the CVE. |
 | *Was C2*: Follow-up: load transcripts lazily in the library listings (§11 Product decisions) | `5e5d1a5`, `68b03df`, `9fc7e09`, `9925fa6`, `62c5278` and their fixes, merged at `fe34a19`: whole-library scans read one meeting at a time, Ask keeps only scores, the home list holds cards read only when their file changed (kept between runs in the cache), and the home search keeps text within a quarter of the heap. Measured on a desktop JVM only; its phone checks are gates (A18) and its limits a C1 decision. |
 
 The 3.24.0-beta1 commits, for reference. Each lane was designed,
 critiqued, implemented, reviewed by two reviewers and a verifier, fixed
-and rechecked; nothing ran on a phone or with the NDK. The commit bodies
+and rechecked; nothing ran on a phone, and nothing was built with the
+NDK until CI built 3.24.0-beta1 (the first row above). The commit bodies
 of `9fb70ff`, `62c5278`, `a192467` and `ad055ac` overstate points that
 later commits correct: `ec569a7` (marks do not stay on the audio's
 timeline however often a meeting is paused, and a Pause during a failing
@@ -718,6 +704,7 @@ removed).
 | b4c8159, 9fb70ff | Microphone: the pause state machine, and the microphone stopped during a pause |
 | f174004, ec569a7, 0343573 | Microphone: tests of the paused read loop; comments on what the clock keeps after a Resume |
 | cf4c981 | Version 3.24.0-beta1 (versionCode 119) |
+| 6f31aef | Engines: both archive digests recorded, exactly as the first CI build printed them |
 
 ### Resolved for 3.23.0-beta1 (ticked in section 11)
 
@@ -780,11 +767,11 @@ in the README and in §11's Product decisions):
 
 | Item | Evidence |
 |---|---|
-| *Was B1*: make the signed-AAB workflow runnable (§2 and §8 step 4, *prose*) | 3e9c9c8: `release-android.yml` runs on `push: tags: ["android-v*"]` (a tag push uses the tagged commit's workflow, so it works from the Android branch), warns when the tag does not match `versionName`, decodes the keystore only around the signing step, and gained the 16 KB check (`check_16kb_alignment.py`) and the baseline profile check that only `build-android.yml` had. §2 and §8 step 4 now say how to start it (the docs commit). Its first run is B2. |
+| *Was B1*: make the signed-AAB workflow runnable (§2 and §8 step 4, *prose*) | 3e9c9c8: `release-android.yml` runs on `push: tags: ["android-v*"]` (a tag push uses the tagged commit's workflow, so it works from the Android branch), warns when the tag does not match `versionName`, decodes the keystore only around the signing step, and gained the 16 KB check (`check_16kb_alignment.py`) and the baseline profile check that only `build-android.yml` had. §2 and §8 step 4 now say how to start it (the docs commit). Its first run is B1. |
 | *Was B2*: make the privacy policy and terms hostable (§3, *prose*) | The docs commit that adds this file: `docs/terms-of-use.md`, word for word the in-app `terms_of_use.txt`, beside `docs/privacy-policy.md`, and §3's hosting steps rewritten for GitHub Pages from the Android branch's `/docs` (`main` has no policy). The Pages setting is A10. |
 | *Was B3*: credit nlohmann/json in the open-source notices (§11 Legal, "Pre-existing licence gap") | 3e9c9c8: nlohmann/json 3.12.0 (MIT) has its entry and licence text in `notices.txt` and `build_notices.py`, produced by the script with the committed ONNX Runtime text substituted. cpp-httplib stays in C2. |
 | The Markdown "Meetily" item's backup-name half (§11 Product decisions) | 83c44b0 (N24): the default backup names are `recap-backup.zip` and `recap-backup.recapbak`. The Markdown export line stays in C1. |
-| The AAB size in Notes and gotchas (*prose*) | The docs commit: the untraceable "~26 MB at 3.16.0-beta1" is gone, replaced by recording the size from the first release run (B2). |
+| The AAB size in Notes and gotchas (*prose*) | The docs commit: the untraceable "~26 MB at 3.16.0-beta1" is gone, replaced by recording the size from the first release run (B1). |
 
 The fix commits, for reference, all on `r1/integration`: the five merged
 fix chains (merge tip `d3ddc47`), then, after the docs commit `6891a73`,
@@ -838,7 +825,7 @@ the version bump comes after it.
 | Run CI on `b4/integration` | Superseded: every build from 3.18.0-beta1 to 3.21.0-beta1 contains Batch 4 and built green. |
 | Watch Batch 3's first KleidiAI CI run | Run 45216817663 restored KleidiAI v1.32.0 from the cache, its MD5 check printed "OK", and neither configure downloaded it. |
 | The 5 new JNI exports pass NativeExportsTest and `check_jni_exports.py` | All five are in `cpp/jni_exports.txt`; the check printed "OK" with 18 `Java_` exports per library. |
-| Run CI on the branch you merge | Done for 818d523, for 3.22.0-beta1 (`cb0f186`) and for 3.23.0-beta1 (`a12c5d7`). For 3.24.0-beta1 it is B1. |
+| Run CI on the branch you merge | Done for 818d523, for 3.22.0-beta1 (`cb0f186`), for 3.23.0-beta1 (`a12c5d7`) and for 3.24.0-beta1 (`bcc1c51`, and again on `6f31aef`; D, first table). |
 | Record the export after-figures | Superseded, not recorded: Batch 5 merged those libraries, and `ACCELERATION_FINDINGS.md` records the merged library's file sizes only, not the `.dynsym`, `.dynstr` or relocation figures. Run 45216817663 has them if wanted (arm64: 18 exports; `.dynsym` 4,824; `.dynstr` 2,807 or 2,811; `.gnu.hash` 136). |
 | Network state permission | Nothing to do: the network-state line is in both copies of the policy (`docs/privacy-policy.md` and `privacy_policy_body`), and from 3.23.0-beta1 both also say it is read to recognise the networks confirmed for a plain-http AI address, with a fingerprint of each kept on the phone. Still no declaration and no Data safety change. |
 | Republish the privacy policy with a new date | Does not apply yet: the policy has never been published (the GitHub API reports `has_pages=false`, and the placeholders are still there). Both copies carried every change from 3.16 to 3.22.0-beta1, checked word by word (PrivacyPolicyDriftTest compares only the section headings and the two placeholders); 3.23.0-beta1's docs commit changed both together, under the same headings, and so did the refresh for the review fixes and 3.24.0-beta1's docs commit (the home list's card cache, and the microphone during a pause). |
@@ -848,4 +835,4 @@ the version bump comes after it.
 `.so`". The arm64 ELF result stands (every library in the 818d523 APK has
 LOAD `p_align` 0x4000), but it covers neither the x86_64 libraries the ABI
 splits and the AAB ship nor the zip alignment of the uncompressed
-libraries in APKs generated from the AAB. It is now part of B2.
+libraries in APKs generated from the AAB. It is now part of B1.

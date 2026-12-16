@@ -219,8 +219,9 @@ import the backup. After that, updates install in place.
 ## 2. Build the signed bundle
 
 Push a tag named `android-v<versionName>` on the commit to release, from
-any branch. For 3.24.0-beta1, once the version bump is in and both
-engine digests are recorded (Engine sources, below):
+any branch. For 3.24.0-beta1 the version bump and both engine digests
+are in from `6f31aef` (Engine sources, below), so tag that commit or a
+later one:
 
 ```bash
 git tag android-v3.24.0-beta1 <release commit>
@@ -251,7 +252,8 @@ the Actions UI only once `release-android.yml` is on the repository's
 default branch, and `main`, the upstream desktop app, does not have it.
 
 The workflow has never run in CI, so no AAB has been built there yet.
-Push a tag for a dry run well before the first upload and read the
+Push a tag for a dry run (for 3.24.0-beta1, on `6f31aef` or a later
+commit) well before the first upload and read the
 whole log: `bundleRelease -PuncompressedNativeLibs`, the JNI export
 check on the `.aab`, the 16 KB alignment check of every arm64-v8a and
 x86_64 library in the AAB and APKs (`scripts/check_16kb_alignment.py`),
@@ -342,23 +344,32 @@ SHA-256 recorded in `app/src/main/cpp/CMakeLists.txt`
 anything in it runs. Until 3.23.0-beta1 they were llama.cpp v1.0.0 and
 whisper.cpp b5907, whose digests the first branch build of the new
 pipeline printed and the second confirmed. **For 3.24.0-beta1 both
-digests are empty**: they are recorded from the first CI build and
-confirmed by the next. The branch build's "Check engine source
-archives" step prints both (`engine-source llama.cpp
-commit=1579b025… sha256=<digest> bytes=<size>` and the same for
-whisper.cpp, with a warning that no SHA-256 is recorded yet); record
-each in `CMakeLists.txt` exactly as printed, push, and the next build
-must print "llama.cpp: matches the recorded SHA-256" and "whisper.cpp:
-matches the recorded SHA-256", with no warning about a missing digest
-in the CMake output. Do not invent or copy a digest from anywhere else.
+digests are recorded and confirmed** (`6f31aef`), exactly as the first
+CI build printed them (run 49710727963, "Check engine source archives",
+each line with the warning that no SHA-256 was recorded yet):
+
+```text
+engine-source llama.cpp commit=1579b02545274244eb159d204218d8dfab37baf0 sha256=4dbb399c78926173db017bf6305c2293193d6701def327ecb886790ec8016862 bytes=40280228
+engine-source whisper.cpp commit=140136efff9100c7888b276182073c138c4e4fde sha256=2ea93d8872a58e0c0e4564b3f286df7207c2c8983870eaff8645379ce32bd523 bytes=10643506
+```
+
+The next build (run 49713024495, on `6f31aef`) printed "llama.cpp:
+matches the recorded SHA-256" and "whisper.cpp: matches the recorded
+SHA-256", with no warning about a missing digest in the CMake output.
+For a new engine commit the same steps apply: the branch build's "Check
+engine source archives" step prints its line (`engine-source <engine>
+commit=… sha256=<digest> bytes=<size>`, with that warning); record the
+digest in `CMakeLists.txt` exactly as printed, push, and the next build
+must print "… matches the recorded SHA-256" with no warning about a
+missing digest. Do not invent or copy a digest from anywhere else.
 The step fails when a recorded digest no longer matches; "Check how the
 engine sources were fetched" then fails if a download ran without
 certificate checking (its six "certificate check on:" lines). The
 release workflow downloads nothing to check, but refuses to start the
 build unless both digests are recorded, so every bundle for Play is
-built from archives held against a digest; until both are recorded, no
-3.24.0-beta1 release tag can build. KleidiAI is still v1.32.0, checked
-against ggml's MD5 pin, which v1.1.1 did not change.
+built from archives held against a digest; a 3.24.0-beta1 release tag
+builds only on `6f31aef` or a later commit. KleidiAI is still v1.32.0,
+checked against ggml's MD5 pin, which v1.1.1 did not change.
 
 **The ggml pair check (from 3.24.0-beta1).** whisper.cpp is compiled
 against llama.cpp's ggml, and its own project builds and tests it only
@@ -1536,22 +1547,43 @@ Work through it before the first targetSdk 36 upload to any track.
   (versionCode 119)". Push the merges and the bump in one push, as for
   every release: `Build Android APK` publishes every Android-branch build
   to the release named after its versionName.
-- [ ] Run CI on the 3.24.0-beta1 release commit: `testReleaseUnitTest`
-  (2,172 JVM tests passed locally on the merged tree, up from 2,087 at
+- [x] Run CI on the 3.24.0-beta1 release commit (done 2026-12-16, once
+  the owner had turned GitHub Actions back on; it was off from
+  2026-12-11, so the push of `cf4c981` started no build. Run
+  49710727963, `Build Android APK` started by hand on `6bc915d`, passed
+  its build, sign and publish jobs; its publish job committed the signed
+  APK as `bcc1c51` and created the prerelease v3.24.0-beta1 on
+  `6bc915d`. Run 49713024495, on the push of `6f31aef`, which records
+  the two engine digests (next item), passed every job and built the
+  same APK byte for byte, SHA-256
+  `784ac9f7cc59bfbfda57ed78f1278c4ab37516edab975395b4a6e71498723047`,
+  so its publish job made no new commit and only rewrote the release
+  notes to "Built from 6f31aef61fbc2e8d53850670e70e4fa98d68c4b0"; the
+  `v3.24.0-beta1` tag stays on `6bc915d`, and the APK is the same bytes
+  either way. That APK, `android/dist/meetily-android.apk` at `bcc1c51`
+  and the release asset, is 27,773,148 bytes (3.23.0-beta1's:
+  27,400,412), signed with the upload key, certificate SHA-256
+  `83:97:D1:AF:6A:14:CE:D8:6D:2B:19:2D:C4:14:65:92:21:D4:69:AE:30:B1:F8:DC:23:6C:B2:9D:0C:9B:F0:34`
+  (v2), and its manifest is com.recap.mobile, versionCode 119,
+  versionName 3.24.0-beta1, minSdk 26, targetSdk 36, with every
+  permission and service identical to 3.23.0-beta1's):
+  `testReleaseUnitTest` (2,172 JVM tests, which passed in CI as they
+  did locally on the merged tree, up from 2,087 at
   3.23.0-beta1; new test classes among them CapturePause,
   CapturePauseLoop, CapturePauseWiring, EnginePair, LibraryRead,
   LibraryWiring and NoDotprodWeights), then `assembleRelease` with
   `lintVital`, the native export check, the baseline profile check and
   the new "Check both engines carry the same ggml" step, then the sign
-  and publish jobs. This is the first build of llama.cpp v1.1.1 and
-  whisper.cpp `140136ef` with the NDK: nothing in 3.24.0-beta1 was built
-  with it, so whether upstream compiles with NDK r27 at minSdk 26 for
-  armv8-a, armv8.2-a+dotprod+fp16 and x86_64, whether `<asm/hwcap.h>`
-  and `HWCAP_ASIMDDP` resolve from the NDK's headers, and whether
-  `llama_jni.c`'s new call to `ggml_cpu_has_dotprod()` links, only this
-  run shows (section 2's failure table says what each failure means).
-  Expect four deprecation warnings from `llama_jni.c` in every native
-  build (`llama_batch_get_one` and `llama_decode`, two each, deprecated
+  and publish jobs. This was the first build of llama.cpp v1.1.1 and
+  whisper.cpp `140136ef` with the NDK, and it passed with NDK r27 for
+  the app's arm64-v8a (armv8-a) and x86_64 and native-v82's arm64-v8a
+  (armv8.2-a+dotprod+fp16), at minSdk 26: upstream compiles there,
+  `<asm/hwcap.h>` and `HWCAP_ASIMDDP` resolve from the NDK's headers,
+  and `llama_jni.c`'s new call to `ggml_cpu_has_dotprod()` links
+  (section 2's failure table says what a failure would have meant).
+  It printed 12 deprecation warnings in all, the expected four from
+  `llama_jni.c` in each of the three native builds
+  (`llama_batch_get_one` and `llama_decode`, two each, deprecated
   since llama.cpp v1.1.0); they do not fail it: NDK r27's
   `build/cmake/flags.cmake`
   (https://android.googlesource.com/platform/ndk/+/refs/heads/ndk-r27-release/build/cmake/flags.cmake)
@@ -1559,23 +1591,41 @@ Work through it before the first targetSdk 36 upload to any track.
   `-Werror=unguarded-availability` only with `ANDROID_WEAK_API_DEFS` (off
   by default) and `-D__BIONIC_NO_PAGE_SIZE_MACRO` only with
   `ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES`, and llama.cpp's, ggml's and
-  whisper.cpp's fatal-warning options default to off. The pair step must
-  print three `ggml pair (…): 121 files identical, set SHA-256 b2bc66c3…`
-  lines (section 2). Nothing in the three merges went through Gradle,
-  lint, aapt or R8 either; fix anything the real build turns up. They
-  add two strings (`search_searching`, `services_resume_failed_status`)
-  and change `baseline-prof.txt`, and no native entry point, so the JNI
-  export list is unchanged; the native libraries grow by an unmeasured
-  amount, which the export check's size lines show.
-- [ ] Record both engine digests from the first CI build of 3.24.0-beta1,
-  and confirm them with the next (section 2, Engine sources): the
-  "Check engine source archives" step prints `engine-source llama.cpp
-  commit=1579b025… sha256=…` and the same for whisper.cpp; record each
-  in `MEETILY_LLAMA_CPP_SHA256` and `MEETILY_WHISPER_CPP_SHA256` exactly
-  as printed, push, and check that the next run prints "matches the
-  recorded SHA-256" for both and no CMake warning about a missing
-  digest. Until then the release workflow refuses to build, and the
-  llama.cpp bump below stays a release blocker.
+  whisper.cpp's fatal-warning options default to off. The pair step
+  passed its self-test and printed three `ggml pair (…): 121 files
+  identical, set SHA-256
+  b2bc66c3c9bfd1019357a02f88b65d448914527c6c26fcb260398e6a437a1a41`
+  lines in both runs, the value section 2 expects. The three merges went
+  through Gradle, lint, aapt and R8 there for the first time, with no
+  change needed. They add two strings (`search_searching`,
+  `services_resume_failed_status`) and change `baseline-prof.txt`, and
+  no native entry point, so the JNI export list is unchanged
+  (`check_jni_exports`: OK, 18 exports, all `Java_`, per library; OK
+  again in the second run). The native libraries grew (bytes,
+  3.23.0-beta1's in brackets): arm64-v8a `libmeetily_native.so`
+  7,772,744 (7,378,184) and `libmeetily_native_v82.so` 7,780,840
+  (7,383,928); x86_64 `libmeetily_native.so`, which is not in the
+  published APK, is 8,494,120.
+- [x] Record both engine digests from the first CI build of 3.24.0-beta1,
+  and confirm them with the next (section 2, Engine sources). Done: run
+  49710727963's "Check engine source archives" step printed
+  `engine-source llama.cpp commit=1579b02545274244eb159d204218d8dfab37baf0
+  sha256=4dbb399c78926173db017bf6305c2293193d6701def327ecb886790ec8016862
+  bytes=40280228` and `engine-source whisper.cpp
+  commit=140136efff9100c7888b276182073c138c4e4fde
+  sha256=2ea93d8872a58e0c0e4564b3f286df7207c2c8983870eaff8645379ce32bd523
+  bytes=10643506`, each with the "No SHA-256 is recorded" warning, and
+  "Check how the engine sources were fetched" printed six "certificate
+  check on:" lines. Commit `6f31aef` ("Record the llama.cpp v1.1.1 and
+  whisper.cpp 140136ef archive digests") recorded both in
+  `MEETILY_LLAMA_CPP_SHA256` and `MEETILY_WHISPER_CPP_SHA256` exactly as
+  printed (local kit: 2,172 tests passed). The next run, 49713024495 on
+  `6f31aef`, printed "llama.cpp: matches the recorded SHA-256" and
+  "whisper.cpp: matches the recorded SHA-256", with no CMake warning
+  about a missing digest. The release workflow no longer refuses to
+  build on `6f31aef` or a later commit (it has not run yet: the dry run
+  below); the llama.cpp bump below stays a release blocker only through
+  its phone gates (next item).
 - [ ] Run the release gates of 3.24.0-beta1 on phones (Device checks
   below; DEVICE_TEST_PLAN.md section 6) before any Play upload, together
   with the digests above. Engines, on a phone with dot-product
@@ -1677,10 +1727,11 @@ Work through it before the first targetSdk 36 upload to any track.
   which every configure checks (section 2; why this pair and the
   fallbacks: Notes and gotchas, Native engines). The 3.23.0-beta1
   architecture check stays, and since v1.1.1 the GGUF reader also
-  refuses keys and tensor names that contain a NUL byte. It stays a
-  release blocker until both archive digests are recorded and confirmed
-  and the engine release gates pass on a phone (the digest and
-  release-gate items at the top of this list). Not bumped in
+  refuses keys and tensor names that contain a NUL byte. Both archive
+  digests are recorded and confirmed and the pair built with NDK r27
+  (the CI and digest items at the top of this list); it stays a release
+  blocker until the engine release gates pass on a phone (the
+  release-gate item there). Not bumped in
   3.23.0-beta1, by decision, because an engine bump needs the device checks (chat templates, KleidiAI,
   transcription accuracy) to be run again on phones; they are this
   release's engine gates.
@@ -1756,8 +1807,10 @@ Work through it before the first targetSdk 36 upload to any track.
   and never upload its bundle) well before the first upload: neither
   `bundleRelease -PuncompressedNativeLibs` nor `check_jni_exports.py` on
   an `.aab` has ever run in CI, and from 3.23.0-beta1 neither has the
-  sign job's bundle signing. The run starts only once both 3.24.0-beta1
-  engine digests are recorded (above). From the first AAB, check that both ABIs
+  sign job's bundle signing. Both 3.24.0-beta1 engine digests are
+  recorded from `6f31aef` (above), so tag that commit or a later one; on
+  an earlier commit the run stops at its first check. From the first
+  AAB, check that both ABIs
   pass the 16 KB check (item below), that the native debug symbols in
   BUNDLE-METADATA include `libmeetily_native_v82.so`, and keep the
   `check_jni_exports.py` output for the `.aab` (its per-ABI totals give
@@ -4947,7 +5000,8 @@ a file to Recap, tap Add.
   be", and an interrupted download resumes.
 
 Engine upgrade: llama.cpp v1.1.1 and whisper.cpp 140136ef (3.24.0-beta1).
-Nothing of it has been built with the NDK or run on a phone. Phones: P1,
+CI has built it with the NDK (Version and build), but none of it has
+run on a phone. Phones: P1,
 arm64 with dot product and fp16 (it loads `libmeetily_native_v82.so`),
 8 GB or more; P2, a 12 GB or larger flagship from 2025 or later (SME2 if
 available); P3, a phone without dot product (Cortex-A53/A73 class, the
@@ -5326,8 +5380,12 @@ Accessibility:
   commit id instead of by tag, and the first build that way gave native
   libraries of the same size as before. 3.24.0-beta1 adds no library or
   model; its engine upgrade (llama.cpp v1.1.1, whisper.cpp `140136ef`)
-  grows the native libraries by an amount not yet measured: the first
-  CI build's "Check native library exports" step prints it. Every other
+  grew the arm64 native libraries by about 0.4 MB each, as its first CI
+  build (run 49710727963) measured: `libmeetily_native.so` 7,378,184 →
+  7,772,744 bytes and `libmeetily_native_v82.so` 7,383,928 → 7,780,840
+  (x86_64 `libmeetily_native.so`, not in the published APK, is
+  8,494,120). The arm64 APK went from 27,400,412 bytes at 3.23.0-beta1
+  to 27,773,148. Every other
   speech/AI model is
   downloaded in-app at runtime, so Play's size limits are a non-issue —
   but the listing should mention large optional downloads.

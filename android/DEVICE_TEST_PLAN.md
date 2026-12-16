@@ -10,22 +10,23 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
 - **Build under test:** 3.24.0-beta1 (versionCode 119): the llama.cpp
   v1.1.1 upgrade with whisper.cpp `140136ef`, faster library loading for
   very large libraries, and the microphone turned off during a pause,
-  plus the maintainer's version bump. Use the CI build of the newest
-  commit on the Android branch (the bump, or the later commit that
-  records the two engine digests): `android/dist/meetily-android.apk`,
-  or the `v3.24.0-beta1` GitHub prerelease asset (arm64-v8a only). The
-  x86_64 APK is only in that run's `meetily-android-apk` workflow
-  artifact. A build that still reports 3.23.0-beta1 (118) is the
-  unbumped tree: test it if you must, but expect 118 wherever this plan
-  says 119. For the engine gates use a phone that loads
+  plus the maintainer's version bump. Use the v3.24.0-beta1 release APK:
+  the `v3.24.0-beta1` GitHub prerelease asset (arm64-v8a only), the same
+  file as `android/dist/meetily-android.apk` at `bcc1c51`, SHA-256
+  `784ac9f7cc59bfbfda57ed78f1278c4ab37516edab975395b4a6e71498723047`
+  (check it with `sha256sum`), built from `6f31aef` (the first CI build,
+  from `6bc915d`, gave the same bytes). It is signed with the upload key
+  and reports versionCode 119 (RELEASE_BLOCKERS.md D). The x86_64 APK is
+  only in the `meetily-android-apk` workflow artifact of those runs.
+  For the engine gates use a phone that loads
   `libmeetily_native_v82.so` (tag `meetily_native`), which needs dot
   product and half-precision instructions on every core.
 - **Release gates of 3.24.0-beta1:** none of its changes has run on a
-  phone, or been built with the NDK, yet. These steps decide whether it
+  phone yet (CI has built them with the NDK). These steps decide whether it
   ships, and none may be skipped before a Play upload: **section 6**:
   the engine gates (P0-4, then 6.E2 with one model per architecture,
-  6.E4 and 6.E5, on the phone with dot product, once both engine
-  digests are recorded and confirmed: RELEASE_BLOCKERS.md B1), the
+  6.E4 and 6.E5, on the phone with dot product; both engine digests are
+  recorded and confirmed: RELEASE_BLOCKERS.md D), the
   microphone gates (6.M1, 6.M3 and 6.M7) and the large-library gates
   (6.L1, 6.L2, 6.L4, 6.L5 and 6.L9, and 6.L7 where a phone with an app
   heap of 128 MB or less is at hand); and S1.3, S1.4 and S1.6
@@ -2782,8 +2783,8 @@ product, models now load with weight repacking off, keeping
 dot product and fp16, 8 GB or more); **P2** (+), a 12 GB or larger
 flagship from 2025 or later, with SME2 if possible; **P3** (+), a phone
 without dot product (Cortex-A53/A73 class). Keep terminal 2 of 1.4
-running. The gates are P0-4, 6.E2, 6.E4 and 6.E5, on P1, once both
-engine digests are recorded and confirmed (RELEASE_BLOCKERS.md B1).
+running. The gates are P0-4, 6.E2, 6.E4 and 6.E5, on P1; both engine
+digests are recorded and confirmed (RELEASE_BLOCKERS.md D).
 
 - [ ] **6.E1** (1 min) After S1.4, or after S2.1's clean install, find
   the first `meetily_native` line.
@@ -3669,7 +3670,7 @@ codes are the "Pre-release review fixes (3.22.0-beta1)" group in §11.
   included.
 - [ ] The release gates of 3.24.0-beta1 passed: 6.E2, 6.E4 and 6.E5 with
   P0-4 on a phone with dot product, after both engine digests were
-  recorded and confirmed (RELEASE_BLOCKERS.md B1); 6.M1, 6.M3 and 6.M7;
+  recorded and confirmed (RELEASE_BLOCKERS.md D); 6.M1, 6.M3 and 6.M7;
   6.L1, 6.L2, 6.L4, 6.L5 and 6.L9, and 6.L7 if a phone with an app heap
   of 128 MB or less was at hand (otherwise say so here). 6.E9 is noted as
   run or as not run for want of a phone without dot product.
@@ -3817,11 +3818,11 @@ On purpose, and why; the §11 items stay open for another pass.
    3.23.0-beta1.
 9. Work that is not a phone check: moving the signing secrets into the
    `android-signing` environment and the dry-run tag (RELEASE_BLOCKERS.md
-   A5 to A7 and B2), and confirming the 15 on-device AI model kinds
+   A5 to A7 and B1), and confirming the 15 on-device AI model kinds
    against the files themselves (RELEASE_BLOCKERS.md A17); extra C reads
    the signer of the bundle that tag builds. From 3.24.0-beta1 also
    recording the two engine digests from the first CI build and
-   confirming them with the next (RELEASE_BLOCKERS.md B1).
+   confirming them with the next (done: RELEASE_BLOCKERS.md D).
 10. From 3.24.0-beta1, kept to (+) steps or left out: the full sweep of
    15 models (6.E2b), measurements against 3.23.0-beta1 (6.E8, 6.E10),
    a phone without dot product (6.E9: without one, weights staying in the
