@@ -5380,8 +5380,9 @@ Accessibility:
   commit id instead of by tag, and the first build that way gave native
   libraries of the same size as before. 3.24.0-beta1 adds no library or
   model; its engine upgrade (llama.cpp v1.1.1, whisper.cpp `140136ef`)
-  grew the arm64 native libraries by about 0.4 MB each, as its first CI
-  build (run 49710727963) measured: `libmeetily_native.so` 7,378,184 →
+  grew the arm64 native libraries by about 0.4 MB each (3.23.0-beta1's
+  sizes read from its APK, the new ones from its first CI build, run
+  49710727963): `libmeetily_native.so` 7,378,184 →
   7,772,744 bytes and `libmeetily_native_v82.so` 7,383,928 → 7,780,840
   (x86_64 `libmeetily_native.so`, not in the published APK, is
   8,494,120). The arm64 APK went from 27,400,412 bytes at 3.23.0-beta1
