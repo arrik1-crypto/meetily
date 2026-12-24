@@ -84,12 +84,14 @@ typedef struct {
     struct llama_context *ctx;
     struct llama_sampler *smpl;
     /*
-     * The prompt tokens whose KV entries are still valid in ctx, from the
-     * previous generate(). An Ask follow-up repeats the same system message
-     * (summary plus transcript, thousands of tokens) with only the tail
-     * changed, so everything up to the first differing token is reused
-     * instead of decoded again. n_cached is 0 whenever the cache state is
-     * unknown: after an abort, a failure, or a fresh load.
+     * The tokens whose KV entries are still valid in ctx, from the previous
+     * generate(): its prompt, then its reply. cached[i] is the token that
+     * was decoded at position i. An Ask follow-up repeats the same system
+     * message (summary plus transcript, thousands of tokens), the earlier
+     * questions and their answers with only the tail changed, so everything
+     * up to the first differing token is reused instead of decoded again.
+     * n_cached is 0 whenever the cache state is unknown: after a prompt that
+     * was stopped or failed, or a fresh load.
      */
     llama_token *cached;
     int32_t n_cached;
@@ -780,10 +782,16 @@ Java_com_meetily_mobile_llm_LlamaBridge_generateBytes(
     }
     /*
      * The prompt is now fully in the cache, so remember it for the next
-     * call. Tokens generated below are appended after it; the next call's
-     * seq_rm drops those along with anything else past the shared prefix.
+     * call, and with it each token of the reply once that has been decoded
+     * below. A next prompt that words the reply differently (it is trimmed,
+     * and tokenised again as history) stops matching there, and its seq_rm
+     * drops that along with anything else past the shared prefix.
      */
-    llm->cached = tokens;
+    llama_token *with_reply = max_tokens > 0
+            ? (llama_token *) realloc(tokens, sizeof(llama_token) *
+                                              ((size_t) n_prompt + (size_t) max_tokens))
+            : NULL;
+    llm->cached = with_reply != NULL ? with_reply : tokens;
     llm->n_cached = n_prompt;
 
     /* Sample until EOG or budget. */
@@ -857,6 +865,8 @@ Java_com_meetily_mobile_llm_LlamaBridge_generateBytes(
             forget_cache(llm);
             break;
         }
+        /* Room for max_tokens of them, and this loop decodes no more. */
+        if (with_reply != NULL) llm->cached[llm->n_cached++] = tok;
     }
 
     /*

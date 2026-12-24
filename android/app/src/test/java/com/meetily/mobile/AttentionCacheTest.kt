@@ -7,7 +7,8 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * Pins how llama_jni.c's initModel chooses the attention (KV) cache.
+ * Pins how llama_jni.c's initModel chooses the attention (KV) cache, and
+ * what generateBytes remembers of what it holds.
  *
  * Kotlin asks for the uncompressed cache for a small model with room
  * (DeviceFit.LlmPlan.f16Cache, tested in DeviceFitTest); native code adds
@@ -27,13 +28,15 @@ class AttentionCacheTest {
             }
     }
 
-    /** initModel, from its name to the closing brace at the start of a line. */
-    private fun initModel(): String {
+    /** The native half of [name], from its name to the closing brace at the start of a line. */
+    private fun native(name: String): String {
         val text = source("cpp/llama_jni.c")
-        val start = text.indexOf("Java_com_meetily_mobile_llm_LlamaBridge_initModel(")
-        assertTrue("llama_jni.c defines initModel", start >= 0)
+        val start = text.indexOf("Java_com_meetily_mobile_llm_LlamaBridge_$name(")
+        assertTrue("llama_jni.c defines $name", start >= 0)
         return text.substring(start, text.indexOf("\n}\n", start) + 2)
     }
+
+    private fun initModel(): String = native("initModel")
 
     private fun sets(block: String, field: String): List<String> =
         Regex("""cparams\.$field\s*=\s*([^;]+);""").findAll(block).map { it.groupValues[1] }.toList()
@@ -92,6 +95,28 @@ class AttentionCacheTest {
         assertEquals(
             listOf("try_f16 ? \"F16\" : \"q8_0\"", "\"q8_0\"", "\"F16 (default attention)\""),
             Regex("""cache_type = ([^;]+);""").findAll(initModel()).map { it.groupValues[1] }.toList()
+        )
+    }
+
+    @Test
+    fun aTokenOfTheReplyIsRememberedOnlyOnceItWasDecoded() {
+        // cached[i] must be the token decoded at position i, or the next
+        // prompt reuses attention for words it does not hold.
+        val generate = native("generateBytes")
+        val sampling = generate.substringAfter("for (; g < max_tokens; g++) {")
+        val decode = sampling.indexOf("int32_t rc = llama_decode(llm->ctx, batch);")
+        val stopped = sampling.indexOf("if (rc == 2 || (rc != 0 && g_abort)) {")
+        val failed = sampling.indexOf("if (rc != 0) {")
+        val remember = sampling.indexOf("if (with_reply != NULL) llm->cached[llm->n_cached++] = tok;")
+        assertTrue(decode in 0 until stopped && stopped < failed && failed < remember)
+        val between = sampling.substring(failed, remember)
+        assertTrue(between.contains("forget_cache(llm);") && between.contains("break;"))
+        assertEquals("once", 1, Regex("""n_cached\+\+""").findAll(generate).count())
+        // Room for the prompt and every token the loop can decode.
+        assertTrue(
+            generate.replace(Regex("""\s+"""), " ").contains(
+                "realloc(tokens, sizeof(llama_token) * ((size_t) n_prompt + (size_t) max_tokens))"
+            )
         )
     }
 }
