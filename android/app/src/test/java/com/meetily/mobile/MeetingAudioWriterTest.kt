@@ -282,8 +282,15 @@ class MeetingAudioWriterTest {
             w.record(5)
             Thread.sleep(1)
         }
-        assertEquals(listOf(Failure.NOT_SAVED), failures.toList())
         assertEquals(1, encoders.get())
+        // Capture runs on until its owner stops it, for longer than it takes
+        // to be found stuck again.
+        val on = System.nanoTime() + 3 * 200_000_000L
+        while (System.nanoTime() < on) {
+            w.record(5)
+            Thread.sleep(1)
+        }
+        assertEquals(listOf(Failure.NOT_SAVED), failures.toList())
         assertEquals("frames still held", 0, queueOf(w).size)
         val asked = System.nanoTime()
         assertFalse(w.finish())

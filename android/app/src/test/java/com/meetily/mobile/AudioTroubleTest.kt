@@ -65,12 +65,19 @@ class AudioTroubleTest {
         for (end in CaptureEnd.entries) {
             assertTrue("$end", text(end.status).startsWith("Recording stopped"))
             assertTrue("$end", text(end.line).startsWith("Recording stopped"))
-            assertTrue("$end", "tap Finish" in text(end.detail) || "Tap Finish" in text(end.detail))
-            assertTrue("$end", "Tap Finish" in text(end.status))
+            assertTrue("$end", "tap Finish" in text(end.line))
+            for (words in listOf(text(end.status), text(end.detail))) {
+                assertTrue("$end", words.contains("tap Finish", ignoreCase = true))
+            }
             val saysKept = "is kept" in text(end.detail)
             assertEquals("$end", end != CaptureEnd.NOTHING_SAVED, saysKept)
         }
         assertTrue("storage is full" in text(CaptureEnd.STORAGE_FULL.status))
+        // The meeting itself needs room to be saved: space comes first.
+        for (words in listOf(CaptureEnd.STORAGE_FULL.status, CaptureEnd.STORAGE_FULL.detail)) {
+            val asked = text(words).indexOf("Free up some space")
+            assertTrue(text(words), asked in 0 until text(words).indexOf("tap Finish"))
+        }
         assertTrue("could not be saved" in text(CaptureEnd.NOT_SAVED.status))
         assertTrue("nothing was recorded" in text(CaptureEnd.NOTHING_SAVED.status))
     }
