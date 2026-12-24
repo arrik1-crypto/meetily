@@ -582,6 +582,33 @@ class PromptFitTest {
         assertEquals(2, fit(4096).sections(english(4_000))!!.size)
     }
 
+    @Test
+    fun eachSectionIsAnnouncedAndAStopSkipsTheRest() {
+        // Left out on the way to PromptShaping.condense, either would only be
+        // missed on a phone: no "section 2 of 4", and a run stopped because
+        // the charger came out would still step through every section.
+        val transcript = english(60_000)
+        val fit = fit(4096)
+        val total = fit.sections(transcript)!!.size
+        assertTrue("$total sections", total > 3)
+        val announced = mutableListOf<Pair<Int, Int>>()
+        var calls = 0
+        fun condense(stopAfter: Int): String? {
+            announced.clear()
+            calls = 0
+            return fit.condense(
+                transcript,
+                onSection = { index, of -> announced.add(index to of) },
+                shouldStop = { calls >= stopAfter }
+            ) { _, _ -> calls++; "notes" }
+        }
+        assertTrue(condense(Int.MAX_VALUE)!!.contains("--- Section $total ---"))
+        assertEquals((1..total).map { it to total }, announced)
+        assertNull("stopped", condense(2))
+        assertEquals("sections read before the stop", 2, calls)
+        assertEquals(listOf(1 to total, 2 to total), announced)
+    }
+
     // --- Wiring ---------------------------------------------------------------------
 
     private val localLlm: String by lazy {
@@ -628,6 +655,9 @@ class PromptFitTest {
         assertTrue(condense.contains("= fit.condense( content,"))
         assertTrue(condense.contains("{ messages, replyTokens ->"))
         assertTrue(condense.contains("LlamaBridge.generate(ptr, pack(messages), replyTokens)"))
+        // How far it is reaches the screen, and a stop reaches the loop.
+        assertTrue(condense.contains("onSection = { index, total -> stageListener?.invoke(index, total) },"))
+        assertTrue(condense.contains("shouldStop = { stopRequested() }"))
         assertFalse(localLlm.contains("PromptShaping.condense("))
     }
 }
