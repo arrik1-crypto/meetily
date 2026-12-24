@@ -163,7 +163,7 @@ static bool keep_weights_mapped(void) {
 JNIEXPORT jlong JNICALL
 Java_com_meetily_mobile_llm_LlamaBridge_initModel(
         JNIEnv *env, jobject thiz, jstring model_path, jint n_ctx, jint n_threads,
-        jboolean full_swa_cache) {
+        jboolean full_swa_cache, jboolean f16_cache) {
     (void) thiz;
     const char *path = (*env)->GetStringUTFChars(env, model_path, NULL);
     if (path == NULL) return 0;
@@ -208,18 +208,38 @@ Java_com_meetily_mobile_llm_LlamaBridge_initModel(
     cparams.abort_callback_data = NULL;
 
     /*
-     * Quantize the KV cache to q8_0: at 4096 ctx on a 7-9B model this frees
-     * roughly half a gigabyte versus fp16, which is the difference between
-     * surviving and being LMK-killed on 12 GB phones. Flash attention is
-     * required for a quantized V cache. If any model/device combination
-     * rejects this configuration, fall back to default fp16 KV below.
+     * The type of the KV cache. q8_0 for most models: at 4096 ctx on a 7-9B
+     * model this frees roughly half a gigabyte versus fp16, which is the
+     * difference between surviving and being LMK-killed on 12 GB phones.
+     *
+     * F16 where Kotlin asks for it: a small model on a phone with room
+     * (DeviceFit.llmPlan). ggml's fast matrix path for attention takes F16
+     * keys and values but not q8_0 ones (ggml-cpu/ops.cpp,
+     * ggml_compute_forward_flash_attn_ext_f16), and long prompts are read
+     * much faster on it. Not for sliding-window models (n_swa > 0): they
+     * gained nothing from it when measured, and would still pay the memory.
+     *
+     * Flash attention stays on for both: a quantized V cache requires it,
+     * and the fast F16 path is inside it. If a model/device combination
+     * rejects F16, q8_0 is next; if it rejects that too, default fp16 KV
+     * with flash attention left to llama.cpp.
      */
+    const bool try_f16 = f16_cache && n_swa <= 0;
+    const char *cache_type = try_f16 ? "F16" : "q8_0";
     cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
-    cparams.type_k = GGML_TYPE_Q8_0;
-    cparams.type_v = GGML_TYPE_Q8_0;
+    cparams.type_k = try_f16 ? GGML_TYPE_F16 : GGML_TYPE_Q8_0;
+    cparams.type_v = try_f16 ? GGML_TYPE_F16 : GGML_TYPE_Q8_0;
     struct llama_context *ctx = llama_init_from_model(model, cparams);
+    if (ctx == NULL && try_f16) {
+        LOGI("F16 KV + flash-attn rejected; retrying with q8_0");
+        cache_type = "q8_0";
+        cparams.type_k = GGML_TYPE_Q8_0;
+        cparams.type_v = GGML_TYPE_Q8_0;
+        ctx = llama_init_from_model(model, cparams);
+    }
     if (ctx == NULL) {
         LOGI("q8_0 KV + flash-attn rejected; retrying with default cache");
+        cache_type = "F16 (default attention)";
         cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
         cparams.type_k = GGML_TYPE_F16;
         cparams.type_v = GGML_TYPE_F16;
@@ -250,9 +270,9 @@ Java_com_meetily_mobile_llm_LlamaBridge_initModel(
     llm->cached = NULL;
     llm->n_cached = 0;
     llm->n_swa = n_swa;
-    LOGI("local model loaded (n_ctx=%u, requested %d, trained %d; n_swa=%d, %s SWA cache)",
+    LOGI("local model loaded (n_ctx=%u, requested %d, trained %d; n_swa=%d, %s SWA cache; %s KV)",
          llama_n_ctx(ctx), (int) n_ctx, (int) n_ctx_train, (int) n_swa,
-         n_swa <= 0 ? "no" : (cparams.swa_full ? "full" : "small"));
+         n_swa <= 0 ? "no" : (cparams.swa_full ? "full" : "small"), cache_type);
     return (jlong) (intptr_t) llm;
 }
 

@@ -526,6 +526,7 @@ object LocalLlm {
         // phone. A small model gets 8K only where it still fits comfortably
         // with the larger KV cache; where it is tight, a sliding-window
         // model's (Gemma's) local layers get the small cache: llama_jni.c.
+        // A small model that is not tight gets its cache uncompressed.
         val plan = plan(context, model)
         // Before native code sees the file: llama.cpp picks its loader from
         // the file's own architecture entry, so a file that does not name
@@ -552,7 +553,7 @@ object LocalLlm {
         val loaded = try {
             LlamaBridge.initModel(
                 file.absolutePath,
-                plan.contextTokens, threads, !plan.ramTight
+                plan.contextTokens, threads, !plan.ramTight, plan.f16Cache
             )
         } catch (t: Throwable) {
             endWorkLocked()
