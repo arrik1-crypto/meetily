@@ -176,6 +176,14 @@ class AudioTroubleTest {
     }
 
     @Test
+    fun aDiscardEndsTheWriterBeforeItsFileIsDeleted() {
+        val discard = function("fun discard() {")
+        val writer = discard.indexOf("audioWriter?.abandon()")
+        assertTrue(discard, writer in 0 until discard.indexOf("teardownEngines()"))
+        assertTrue(discard, writer < discard.indexOf("AudioStore.delete(this, audioFileName)"))
+    }
+
+    @Test
     fun aLiveModelThatFailsAfterTheAudioDidLeavesNothingRecording() {
         val failed = function("private fun liveModelFailed(")
         val back = failed.indexOf("audioFileName = partialAudioName")

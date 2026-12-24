@@ -978,6 +978,9 @@ class RecordingService : Service() {
         // that finishes anyway has no meeting to go to (never sealed).
         whisperRecorder?.abandonBacklog()
         lateChunks = null
+        // Before its file is deleted below: a writer still opening or
+        // retrying its encoder made the file, and its waveform, after that.
+        audioWriter?.abandon()
         teardownEngines()
         main.removeCallbacks(saveRunnable)
         // Cleared with it: left set, the next session on this instance

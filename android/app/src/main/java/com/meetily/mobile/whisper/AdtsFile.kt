@@ -15,7 +15,8 @@ import kotlin.concurrent.withLock
  * A write that fails keeps what it was writing, and cuts the file back to
  * the last block written whole, so it can be tried again ([flush]) and the
  * file always ends on a complete frame. The lock is there for [close] from
- * the finishing thread when the writer's own thread hangs in the encoder.
+ * the finishing thread when the writer's own thread hangs in the encoder,
+ * and for [abandon] from the main thread.
  */
 internal class AdtsFile(
     private val target: File,
@@ -36,6 +37,10 @@ internal class AdtsFile(
     @Volatile
     private var over = false
 
+    /** [abandon] was called: the file itself is not wanted either. */
+    @Volatile
+    private var abandoned = false
+
     /** Bytes in the file, in blocks written whole. */
     private var written = 0L
 
@@ -52,10 +57,17 @@ internal class AdtsFile(
     fun open() {
         lock.withLock {
             if (closed || over || stream != null) return
-            stream = try {
+            val opened = try {
                 openFile(target)
             } catch (e: IOException) {
                 throw Unwritable(e)
+            }
+            stream = opened
+            // Made while [abandon] was called, perhaps after its caller
+            // deleted the file: this one goes too.
+            if (abandoned) {
+                shut()
+                target.delete()
             }
         }
     }
@@ -112,16 +124,40 @@ internal class AdtsFile(
             } catch (_: Unwritable) {
                 false
             }
-            closed = true
-            holdsFrames = false
-            return try {
-                stream?.close()
-                ok
-            } catch (_: IOException) {
-                false
-            }
+            return shut() && ok
         } finally {
             lock.unlock()
+        }
+    }
+
+    /**
+     * Drops what is left and closes the file, for a recording that is thrown
+     * away: once this has returned nothing opens or writes it, so the caller
+     * can delete it for good. When another thread still held the file after
+     * [waitMs], a write under way ends in the deleted file, and one it is
+     * only opening is deleted there ([open]).
+     */
+    fun abandon(waitMs: Long) {
+        abandoned = true
+        over = true
+        if (!lock.tryLock(waitMs, TimeUnit.MILLISECONDS)) return
+        try {
+            shut()
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    /** Closes the stream, for good; holding the lock. */
+    private fun shut(): Boolean {
+        closed = true
+        waiting.reset()
+        holdsFrames = false
+        return try {
+            stream?.close()
+            true
+        } catch (_: IOException) {
+            false
         }
     }
 

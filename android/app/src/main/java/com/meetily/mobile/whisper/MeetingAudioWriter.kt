@@ -114,7 +114,8 @@ class MeetingAudioWriter internal constructor(
      */
     private val loudness = com.meetily.mobile.data.Waveform.collector()
 
-    // The encoder thread's own, except AdtsFile.close (see [finish]).
+    // The encoder thread's own, except AdtsFile.close (see [finish]) and
+    // AdtsFile.abandon.
     private val file = AdtsFile(outFile, openFile)
     private val feed = EncoderFeed(LEAD_IN_SAMPLES)
     private var lookedAtSpaceNanos = System.nanoTime()
@@ -193,6 +194,19 @@ class MeetingAudioWriter internal constructor(
         return failure.get() == null && outFile.length() > 0
     }
 
+    /**
+     * Ends the recording without keeping any of it, whatever the encoder
+     * thread is doing: what waits is dropped, no other encoder is tried, and
+     * the file is not opened or written any more, so that once the caller
+     * has deleted it, it stays deleted. [finish] then returns false, and
+     * there is no waveform. Any thread; waits a moment at most.
+     */
+    fun abandon() {
+        running = false
+        stop(Failure.NOT_SAVED)
+        file.abandon(FILE_WAIT_MS)
+    }
+
     /** Whether [finish], called at [askedNanos], stops waiting for the encoder thread at [now]. */
     private fun isStuck(now: Long, askedNanos: Long): Boolean {
         val waited = now - askedNanos
@@ -224,11 +238,12 @@ class MeetingAudioWriter internal constructor(
 
     /**
      * Caches the waveform of the finished file. Call after [finish] returned
-     * true; does nothing if the encoder thread is somehow still running, as
-     * the histogram is then still being written.
+     * true; does nothing after trouble or [abandon], or if the encoder
+     * thread is somehow still running, as the histogram is then still being
+     * written.
      */
     fun saveWaveform(context: android.content.Context): Boolean {
-        if (thread.isAlive || !outFile.exists()) return false
+        if (failure.get() != null || thread.isAlive || !outFile.exists()) return false
         return com.meetily.mobile.data.Waveform.saveFrom(context, outFile.name, loudness)
     }
 

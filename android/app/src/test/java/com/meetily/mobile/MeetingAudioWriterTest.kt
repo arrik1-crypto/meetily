@@ -700,6 +700,112 @@ class MeetingAudioWriterTest {
         assertTrue(failures.isEmpty())
     }
 
+    /**
+     * Discards [w] as RecordingService does, and checks that nothing of it
+     * is left then or once the threads still in the encoder come back.
+     */
+    private fun discarded(what: String, w: MeetingAudioWriter, target: File) {
+        w.record(5)
+        val asked = System.nanoTime()
+        w.abandon()
+        target.delete()
+        // On the main thread, so a file that hangs is not waited for long.
+        assertTrue(what, (System.nanoTime() - asked) / 1_000_000 < 1_500)
+        assertEquals(what, 0, queueOf(w).size)
+        w.record(5)
+        // So the service makes no waveform of it either.
+        assertFalse(what, w.finish())
+        letGo.countDown()
+        (w.field("thread") as Thread).join(5_000)
+        assertFalse(what, (w.field("thread") as Thread).isAlive)
+        assertEquals(what, emptyList<String>(), dir.list()!!.toList())
+        assertFalse(what, w.holdsAudio)
+        assertTrue("$what: $failures", failures.isEmpty())
+    }
+
+    @Test
+    fun aDiscardedRecordingLeavesNothingWhileItsEncoderOpens() {
+        val w = writer { letGo.await(); Copier() }
+        w.record(20)
+        within(5_000, "the first try") { encoders.get() == 1 }
+        discarded("opening the encoder", w, out)
+    }
+
+    @Test
+    fun aDiscardedRecordingLeavesNothingWhileATryIsWaitedFor() {
+        val w = writer(timing = timing(retryWaitMs = 300)) { n ->
+            if (n == 1) throw IOException("no codec")
+            Copier()
+        }
+        w.record(20)
+        within(5_000, "the first try") { encoders.get() == 1 }
+        Thread.sleep(30)
+        discarded("waiting to retry", w, out)
+        assertEquals("another try", 1, encoders.get())
+    }
+
+    @Test
+    fun aDiscardedRecordingLeavesNothingWhileItsFileOpens() {
+        val opening = CountDownLatch(1)
+        val w = writer(
+            openFile = { file ->
+                opening.countDown()
+                letGo.await()
+                FileOutputStream(file)
+            }
+        ) { Copier() }
+        assertTrue(opening.await(5, TimeUnit.SECONDS))
+        discarded("opening the file", w, out)
+    }
+
+    @Test
+    fun aDiscardedRecordingLeavesNothingWhileItIsEncoded() {
+        val w = writer {
+            object : Copier() {
+                override fun feed(pcm: ShortArray, offset: Int): Int {
+                    Thread.sleep(1)
+                    return super.feed(pcm, offset)
+                }
+            }
+        }
+        w.record(200)
+        within(5_000, "something in the file") { out.length() > 0 }
+        discarded("encoding", w, out)
+    }
+
+    @Test
+    fun aDiscardedRecordingLeavesNothingBehindAThreadThatHangs() {
+        val w = writer { HangsAt(100) }
+        w.record(100)
+        within(5_000, "a full block") { out.length() > 0 || w.holdsAudio }
+        discarded("hung in the encoder", w, out)
+        // And the next recording is not affected.
+        val nextOne = File(dir, "next.aac")
+        val after = writer(target = nextOne) { Copier() }
+        after.record(50)
+        assertTrue(after.finish())
+        assertEquals(50 * 1_600, samplesIn(nextOne).count { it != PADDING.toInt() })
+    }
+
+    @Test
+    fun aDiscardedRecordingLeavesNothingBehindAWriteThatHangs() {
+        val writing = CountDownLatch(1)
+        val w = writer(
+            openFile = { file ->
+                object : FileOutputStream(file) {
+                    override fun write(b: ByteArray, off: Int, len: Int) {
+                        writing.countDown()
+                        letGo.await()
+                        super.write(b, off, len)
+                    }
+                }
+            }
+        ) { Copier() }
+        w.record(100)
+        assertTrue(writing.await(5, TimeUnit.SECONDS))
+        discarded("hung in a write", w, out)
+    }
+
     @Test
     fun theFreeSpaceIsReadWhileRecordingAndNotAfterFinish() {
         val w = writer(freeBytes = { 12_345L }, timing = timing(lookAtSpaceMs = 20)) { Copier() }
