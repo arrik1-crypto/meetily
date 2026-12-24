@@ -212,6 +212,13 @@ class RecordingService : Service() {
     private var notesDirty = false
     private var attendeesDirty = false
 
+    /**
+     * Those of an earlier snapshot of this session that could not be
+     * written. Replaced on the main thread as a session starts or is
+     * discarded; what it holds is the save thread's.
+     */
+    private var owedEdits = OwedEdits()
+
     private var status = Status.STARTING
     private var statusText = ""
     private var partial = ""
@@ -384,6 +391,7 @@ class RecordingService : Service() {
         captureEnd = null
         liveLoading = false
         if (saveExecutor.isShutdown) saveExecutor = newSaveExecutor()
+        owedEdits = OwedEdits()
         meetingId = UUID.randomUUID().toString()
         startedAtMs = System.currentTimeMillis()
         lastResumeAt = SystemClock.elapsedRealtime()
@@ -978,6 +986,7 @@ class RecordingService : Service() {
         titleDirty = false
         notesDirty = false
         attendeesDirty = false
+        owedEdits = OwedEdits()
         // Kill any queued snapshot first: an in-flight write landing after
         // the delete would recreate the meeting the user just discarded.
         try {
@@ -1980,17 +1989,20 @@ class RecordingService : Service() {
         titleDirty = false
         notesDirty = false
         attendeesDirty = false
+        val owed = owedEdits
         try {
             saveExecutor.execute {
-                // A merge, not an overwrite: the meeting is in the library
-                // while it records, and a star, tag, attachment or summary
-                // added from there was reset by the next snapshot.
-                store.saveRecordingSnapshot(
-                    snapshot,
-                    withTitle = withTitle,
-                    withNotes = withNotes,
-                    withAttendees = withAttendees
-                )
+                owed.write(withTitle, withNotes, withAttendees) { title, notes, attendees ->
+                    // A merge, not an overwrite: the meeting is in the library
+                    // while it records, and a star, tag, attachment or summary
+                    // added from there was reset by the next snapshot.
+                    store.saveRecordingSnapshot(
+                        snapshot,
+                        withTitle = title,
+                        withNotes = notes,
+                        withAttendees = attendees
+                    )
+                }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {
             // Shut down by the final flush; that write already happened.
