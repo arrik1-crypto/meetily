@@ -545,15 +545,35 @@ class MeetingAudioWriterTest {
                             }
                         }
                     ) { Copier() }
+                },
+                // Its trouble is over by Finish + 2.5 s, or begins after that.
+                "replaced early" to {
+                    finishedWithTheShippedWaits("c", 290) { n -> FirstDiesAfter(50, n) }
+                },
+                "replaced late" to {
+                    finishedWithTheShippedWaits("d", 290) { n -> FirstDiesAfter(200, n) }
                 }
             )
         )
         for ((what, it) in done) {
             assertTrue(what, it.said)
             assertTrue("$what: only ${it.tookMs} ms", it.tookMs > 2_500)
-            assertEquals(what, it.recorded, recordedIn(it.file))
+            val mayRepeat = if (what.startsWith("replaced")) 2_112 + FRAME else 0
+            assertEquals(what, it.recorded, recordedIn(it.file, mayRepeat))
         }
         assertTrue(failures.isEmpty())
+    }
+
+    /** Encodes 30 s of audio in 8 s. The first one dies after [frames] of it. */
+    private class FirstDiesAfter(private val frames: Int, private val n: Int) : Copier() {
+        private var given = 0
+        override fun next(): ByteArray? {
+            if (n == 1 && given == frames) throw IllegalStateException("codec died")
+            return super.next()?.also {
+                given++
+                Thread.sleep(17)
+            }
+        }
     }
 
     /**
