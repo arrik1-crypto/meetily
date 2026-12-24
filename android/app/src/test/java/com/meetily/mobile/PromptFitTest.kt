@@ -536,10 +536,13 @@ class PromptFitTest {
 
     @Test
     fun theRetryWithALongerReplyFitsToo() {
-        val transcript = english(26_000)
+        // Fits beside a reply of 700 tokens and not beside one of 1,400.
+        val transcript = english(27_000)
         val messages = ask(transcript, "Who?") + ("system" to "Answer directly.")
+        assertEquals(messages, fit(8192).shape(messages, transcript, reply))
         val shaped = fit(8192).shape(messages, transcript, 1_400)
         assertTrue(tokens(shaped) <= limit(8192, 1_400))
+        assertTrue(shaped[0].second.contains(PromptShaping.OMISSION_MARKER))
         assertEquals(messages.drop(1), shaped.drop(1))
         assertTrue(shaped[0].second.endsWith(notes))
     }
