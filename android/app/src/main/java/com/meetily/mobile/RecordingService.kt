@@ -21,6 +21,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.view.View
 import android.widget.RemoteViews
+import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.meetily.mobile.data.AppSettings
@@ -28,6 +29,7 @@ import com.meetily.mobile.data.ElapsedTime
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.PhotoStore
+import com.meetily.mobile.data.RecordingSpace
 import com.meetily.mobile.data.TranscriptSegment
 import com.meetily.mobile.data.AudioStore
 import com.meetily.mobile.security.NotificationUnlock
@@ -76,6 +78,13 @@ class RecordingService : Service() {
          * meeting). Sent once the session has resolved its engine.
          */
         fun onCaptureMode(audioOnly: Boolean) {}
+
+        /**
+         * The session that was asked for has been called off before it
+         * recorded anything, because it could not have saved it. There is
+         * no meeting. [message] says why.
+         */
+        fun onStartRefused(message: String) {}
     }
 
     /** What a tap on Highlight did. */
@@ -167,6 +176,21 @@ class RecordingService : Service() {
     private var embedder: SherpaEmbedder? = null
     private var audioWriter: MeetingAudioWriter? = null
     private var audioFileName: String? = null
+
+    /**
+     * The file of a session whose live words go on after its audio could no
+     * longer be saved. The meeting keeps it for what it holds, while
+     * [audioFileName] is null: from there on this is a session that keeps
+     * no audio, and nothing at Finish may take a file that ends early for
+     * the whole meeting (its transcript would replace complete live words).
+     */
+    private var partialAudioName: String? = null
+
+    /** What the running session says about its audio, or null: all is well. */
+    private var audioNotice: AudioNotice? = null
+
+    /** What was last said about the free space (RecordingSpace). */
+    private var spaceLevel = RecordingSpace.Level.ENOUGH
     private var voiceProfiles: List<VoiceProfile> = emptyList()
     /** Speaker-model key the live embedder was created from ("" = none). */
     private var diarizeModelKey: String = ""
@@ -187,6 +211,13 @@ class RecordingService : Service() {
     private var titleDirty = false
     private var notesDirty = false
     private var attendeesDirty = false
+
+    /**
+     * Those of an earlier snapshot of this session that could not be
+     * written. Replaced on the main thread as a session starts or is
+     * discarded; what it holds is the save thread's.
+     */
+    private var owedEdits = OwedEdits()
 
     private var status = Status.STARTING
     private var statusText = ""
@@ -209,13 +240,16 @@ class RecordingService : Service() {
     private var liveLoading = false
 
     /**
-     * The microphone capture stopped for good on its own (WhisperRecorder's
-     * onCaptureEnded): the session is held as a pause holds it, clock
-     * stopped, and only Finish is left. The device-audio equivalent is
-     * [deviceAudioEnded].
+     * Why the capture stopped for good, or null while it has not: the
+     * microphone stopped on its own (WhisperRecorder's onCaptureEnded), or
+     * the audio could not be saved. The session is held as a pause holds
+     * it, clock stopped, and only Finish is left. The equivalent for device
+     * audio that Android ended is [deviceAudioEnded].
      */
-    var captureEnded = false
+    var captureEnd: CaptureEnd? = null
         private set
+
+    val captureEnded: Boolean get() = captureEnd != null
 
     private var saveScheduled = false
 
@@ -285,6 +319,22 @@ class RecordingService : Service() {
     fun capturesAudioOnly(): Boolean = active && whisperMode && !liveWhisper
 
     /**
+     * True while the session records device audio, running or paused. Only
+     * the service knows: a recording screen opened from the notification
+     * was not told, and a session asked for device audio can turn out not
+     * to have it.
+     */
+    fun capturesDeviceAudio(): Boolean = active && deviceAudioMode
+
+    /**
+     * True while words are transcribed as they are said, for the recording
+     * screen to show: not once they have fallen behind and stopped, nor
+     * when the phone has no speech recognizer to make them.
+     */
+    fun showsLiveWords(): Boolean = active && !capturesAudioOnly() &&
+        whisperRecorder?.liveSuspended != true && status != Status.UNAVAILABLE
+
+    /**
      * Wall clock at which this session started — the same value the saved
      * meeting carries as createdAtMs. The live transcript needs it to label
      * lines by their offset into the recording when audio is not being kept
@@ -338,9 +388,10 @@ class RecordingService : Service() {
         photos.clear()
         pendingHighlights.clear()
         partial = ""
-        captureEnded = false
+        captureEnd = null
         liveLoading = false
         if (saveExecutor.isShutdown) saveExecutor = newSaveExecutor()
+        owedEdits = OwedEdits()
         meetingId = UUID.randomUUID().toString()
         startedAtMs = System.currentTimeMillis()
         lastResumeAt = SystemClock.elapsedRealtime()
@@ -360,6 +411,9 @@ class RecordingService : Service() {
         status = Status.STARTING
         audioWriter = null
         audioFileName = null
+        partialAudioName = null
+        audioNotice = null
+        spaceLevel = RecordingSpace.Level.ENOUGH
         // The title has to arrive on THIS Intent rather than be pushed
         // afterwards. start() uses startForegroundService, so onStartCommand
         // is a queued main-thread message that runs after the caller has
@@ -406,7 +460,7 @@ class RecordingService : Service() {
 
     /** The status line for a running, unpaused on-device session. */
     private fun normalListeningText(): String = getString(
-        if (liveWhisper && whisperRecorder?.liveSuspended != true) {
+        audioNotice?.status ?: if (liveWhisper && whisperRecorder?.liveSuspended != true) {
             R.string.status_listening_whisper
         } else {
             R.string.status_recording_audio
@@ -924,6 +978,9 @@ class RecordingService : Service() {
         // that finishes anyway has no meeting to go to (never sealed).
         whisperRecorder?.abandonBacklog()
         lateChunks = null
+        // Before its file is deleted below: a writer still opening or
+        // retrying its encoder made the file, and its waveform, after that.
+        audioWriter?.abandon()
         teardownEngines()
         main.removeCallbacks(saveRunnable)
         // Cleared with it: left set, the next session on this instance
@@ -932,6 +989,7 @@ class RecordingService : Service() {
         titleDirty = false
         notesDirty = false
         attendeesDirty = false
+        owedEdits = OwedEdits()
         // Kill any queued snapshot first: an in-flight write landing after
         // the delete would recreate the meeting the user just discarded.
         try {
@@ -959,7 +1017,9 @@ class RecordingService : Service() {
             PhotoStore.delete(this, name)
         }
         AudioStore.delete(this, audioFileName)
+        AudioStore.delete(this, partialAudioName)
         audioFileName = null
+        partialAudioName = null
         // Work queued for it from the meeting's page would wait for a
         // meeting that is gone.
         try {
@@ -1264,8 +1324,13 @@ class RecordingService : Service() {
      * kept only until its transcript exists (UnkeptAudio).
      */
     private fun openAudioWriter(): MeetingAudioWriter? = try {
-        val file = AudioStore.newRecordingFile(this, meetingId)
-        MeetingAudioWriter(file).also { writer ->
+        val session = meetingId
+        val file = AudioStore.newRecordingFile(this, session)
+        MeetingAudioWriter(
+            file,
+            onFailed = { failure -> main.post { audioWriteFailed(session, failure) } },
+            onFreeSpace = { bytes -> main.post { freeSpaceRead(session, bytes) } }
+        ).also { writer ->
             audioWriter = writer
             audioFileName = file.name
             if (!settings.saveAudio) UnkeptAudio.mark(this, meetingId)
@@ -1274,6 +1339,80 @@ class RecordingService : Service() {
         audioWriter = null
         audioFileName = null
         null
+    }
+
+    /** Free where the recordings are; 0, so refused, when that cannot be read. */
+    private fun freeAudioSpace(): Long = AudioStore.dir(this).usableSpace
+
+    /**
+     * Calls off a session that could only have recorded nothing, before it
+     * starts: no meeting is left of it, and the screen says why.
+     */
+    private fun refuseStart(@StringRes message: Int) {
+        discard()
+        val screen = observer
+        if (screen != null) {
+            screen.onStartRefused(getString(message))
+        } else {
+            android.widget.Toast.makeText(
+                applicationContext, message, android.widget.Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    /**
+     * The audio can no longer be saved: the writer has tried what it could
+     * and takes nothing more. Until 3.25 it kept that to itself, and the
+     * meeting ran on to its end with the clock and "Recording" up, over a
+     * recording that had stopped long before or had never begun.
+     *
+     * Live words go on without the audio. A session that records audio
+     * alone stops here, as when its source dies. So does one whose live
+     * words had already stopped for the saved audio's sake: that file holds
+     * everything up to now, and Finish has it transcribed as before.
+     */
+    private fun audioWriteFailed(session: String, failure: MeetingAudioWriter.Failure) {
+        if (!active || finishing || meetingId != session) return
+        if (liveWhisper && whisperRecorder?.detachFrameSink() == true) {
+            partialAudioName = audioFileName
+            audioFileName = null
+            scheduleSave()
+            // A capture that is over already says so, and why.
+            if (!captureEnded && !deviceAudioEnded) tellAboutAudio(AudioNotice.of(failure))
+            return
+        }
+        captureStopped(session, CaptureEnd.of(failure, anyAudioKept()))
+    }
+
+    /** There is audio of this session in its file, or in memory for Finish to add. */
+    private fun anyAudioKept(): Boolean =
+        AudioStore.exists(this, audioFileName) || audioWriter?.holdsAudio == true
+
+    /** The writer's look at the free space, about once a minute. */
+    private fun freeSpaceRead(session: String, bytes: Long) {
+        if (!active || finishing || meetingId != session || captureEnded || deviceAudioEnded) return
+        if (audioNotice?.audioLost == true) return
+        val level = RecordingSpace.whileRecording(spaceLevel, bytes)
+        if (level == spaceLevel) return
+        spaceLevel = level
+        tellAboutAudio(AudioNotice.of(level))
+    }
+
+    /**
+     * Shows [notice] from now on: on the status line at once, or on Resume
+     * when it is only about space, and in the notification.
+     */
+    private fun tellAboutAudio(notice: AudioNotice?) {
+        audioNotice = notice
+        if (notice?.audioLost == true) {
+            setStatus(status, getString(notice.status))
+        } else if (!paused && !micWarned) {
+            // The status itself stays: only its words change, which is what
+            // has a screen reader say them (RecordingStatusSpeech).
+            setStatus(status, runningStatusText())
+        } else {
+            updateNotification()
+        }
     }
 
     private fun finishStartWhisper(
@@ -1329,7 +1468,22 @@ class RecordingService : Service() {
          * until the transcript exists (UnkeptAudio).
          */
         val mustKeepAudio = !liveWhisper
-        if ((settings.saveAudio || mustKeepAudio) && audioWriter == null) openAudioWriter()
+        if ((settings.saveAudio || mustKeepAudio) && audioWriter == null) {
+            val free = freeAudioSpace()
+            if (!RecordingSpace.mayStart(free, audioOnly = mustKeepAudio)) {
+                refuseStart(R.string.services_start_refused_space)
+                return
+            }
+            spaceLevel = RecordingSpace.atStart(free)
+            audioNotice = AudioNotice.of(spaceLevel)
+            if (openAudioWriter() == null) {
+                if (mustKeepAudio) {
+                    refuseStart(R.string.services_start_refused_audio)
+                    return
+                }
+                audioNotice = AudioNotice.AUDIO_LOST
+            }
+        }
         val writer = audioWriter
         val modelName = nemoModel?.displayName ?: model.displayName
         val late = LateChunks(session).also { lateChunks = it }
@@ -1478,37 +1632,81 @@ class RecordingService : Service() {
             openAudioWriter()?.let { writer ->
                 whisperRecorder?.attachFrameSink { frame -> writer.write(frame) }
                 scheduleSave()
+                // Never refused here, only warned about: the meeting is
+                // under way. A file that could not be opened at the start
+                // is no longer missed, and whatever was said about space
+                // then is said again.
+                audioNotice = null
+                spaceLevel = RecordingSpace.Level.ENOUGH
+                freeSpaceRead(session, freeAudioSpace())
             }
         }
+        // The audio was given up for the sake of the live words, which are
+        // not coming: what is in its file is all there is of the meeting,
+        // and Finish has it transcribed.
+        val lost = audioNotice?.takeIf { it.audioLost }
+        if (partialAudioName != null) {
+            audioFileName = partialAudioName
+            partialAudioName = null
+        }
         observer?.onCaptureMode(capturesAudioOnly())
+        if (lost != null || audioWriter == null) {
+            // Neither words nor audio: nothing is being recorded any more.
+            val failure = if (lost == AudioNotice.AUDIO_LOST_FULL) {
+                MeetingAudioWriter.Failure.STORAGE_FULL
+            } else {
+                MeetingAudioWriter.Failure.NOT_SAVED
+            }
+            captureStopped(session, CaptureEnd.of(failure, anyAudioKept()))
+            return
+        }
         if (!finishing && !paused) {
-            setStatus(Status.LISTENING, getString(R.string.services_live_model_failed, modelName))
+            // And what there is to say about space, which this line would
+            // otherwise take the place of for good: a session of audio
+            // alone has no chunks whose end writes it again.
+            setStatus(
+                Status.LISTENING,
+                listOfNotNull(
+                    getString(R.string.services_live_model_failed, modelName),
+                    audioNotice?.let { getString(it.status) }
+                ).joinToString(" ")
+            )
         }
     }
 
     /**
-     * The recorder's capture stopped for good without being asked to. Held
-     * the way an ended device-audio capture is: clock stopped, nothing more
+     * The recorder's capture stopped for good without being asked to, or
+     * what it captures can no longer be saved ([end] says which). Held the
+     * way an ended device-audio capture is: clock stopped, nothing more
      * recorded, only Finish left. It used to set an error line only, so the
      * notification kept a running "Recording in progress" clock with Mark,
      * Resume put "Recording" back on screen, and the user learned at Finish
      * that the rest of the meeting was never recorded.
      */
-    private fun captureStopped(session: String) {
+    private fun captureStopped(session: String, end: CaptureEnd = CaptureEnd.SOURCE) {
         if (!active || finishing || meetingId != session) return
+        // The first reason stands: ending the capture below is itself seen
+        // by the recorder as a source that died.
+        if (captureEnded || deviceAudioEnded) return
         // In device-audio mode a dead source is the projection ending, and
         // that path says why.
-        if (deviceAudioMode) {
+        if (deviceAudioMode && end == CaptureEnd.SOURCE) {
             onDeviceAudioEnded()
             return
         }
-        if (captureEnded) return
-        captureEnded = true
+        captureEnd = end
+        captureOver = true
         if (!paused) {
             accumulatedMs += SystemClock.elapsedRealtime() - lastResumeAt
             paused = true
         }
-        setStatus(Status.PAUSED, getString(R.string.services_capture_ended_status))
+        if (end != CaptureEnd.SOURCE) {
+            // The source still delivers: the microphone is turned off, and
+            // device audio given back, rather than held until Finish.
+            whisperRecorder?.pause()
+            releaseProjection()
+        }
+        setStatus(Status.PAUSED, getString(end.status))
     }
 
     /**
@@ -1808,17 +2006,20 @@ class RecordingService : Service() {
         titleDirty = false
         notesDirty = false
         attendeesDirty = false
+        val owed = owedEdits
         try {
             saveExecutor.execute {
-                // A merge, not an overwrite: the meeting is in the library
-                // while it records, and a star, tag, attachment or summary
-                // added from there was reset by the next snapshot.
-                store.saveRecordingSnapshot(
-                    snapshot,
-                    withTitle = withTitle,
-                    withNotes = withNotes,
-                    withAttendees = withAttendees
-                )
+                owed.write(withTitle, withNotes, withAttendees) { title, notes, attendees ->
+                    // A merge, not an overwrite: the meeting is in the library
+                    // while it records, and a star, tag, attachment or summary
+                    // added from there was reset by the next snapshot.
+                    store.saveRecordingSnapshot(
+                        snapshot,
+                        withTitle = title,
+                        withNotes = notes,
+                        withAttendees = attendees
+                    )
+                }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {
             // Shut down by the final flush; that write already happened.
@@ -1857,7 +2058,7 @@ class RecordingService : Service() {
         notes = notes,
         attendees = Meeting.parseAttendees(attendeesRaw),
         photos = photos.toMutableList(),
-        audioFile = audioFileName,
+        audioFile = audioFileName ?: partialAudioName,
         highlightMarksMs = highlightMarks.toMutableList()
     ).also { meeting ->
         // Only a model that actually transcribed live made these lines; the
@@ -1913,8 +2114,9 @@ class RecordingService : Service() {
      * source swap that WhisperRecorder does not have.
      */
     private fun onDeviceAudioEnded() {
-        if (!active || finishing || deviceAudioEnded) return
+        if (!active || finishing || deviceAudioEnded || captureEnded) return
         deviceAudioEnded = true
+        captureOver = true
         if (!paused) {
             accumulatedMs += SystemClock.elapsedRealtime() - lastResumeAt
             paused = true
@@ -1923,20 +2125,27 @@ class RecordingService : Service() {
         // recording after this point.
         whisperRecorder?.pause()
         // The capture can also end with the projection still granted (a read
-        // error, a source that stops delivering). Nothing reads from it any
-        // more, so it is given back now rather than held, with its status
-        // bar indicator, until Finish. The field is cleared first: the
-        // callback's identity check then ignores the onStop this causes.
+        // error, a source that stops delivering).
+        releaseProjection()
+        setStatus(
+            Status.PAUSED,
+            getString(DeviceAudioLock.endedStatusRes(Build.VERSION.SDK_INT))
+        )
+    }
+
+    /**
+     * Nothing reads from the projection any more, so it is given back now
+     * rather than held, with its status bar indicator, until Finish. The
+     * field is cleared first: the callback's identity check then ignores
+     * the onStop this causes.
+     */
+    private fun releaseProjection() {
         val projection = mediaProjection
         mediaProjection = null
         try {
             projection?.stop()
         } catch (_: Exception) {
         }
-        setStatus(
-            Status.PAUSED,
-            getString(DeviceAudioLock.endedStatusRes(Build.VERSION.SDK_INT))
-        )
     }
 
     /**
@@ -2030,14 +2239,15 @@ class RecordingService : Service() {
      * SystemUI re-inflate, all for an identical row.
      */
     private fun notificationKey(): NotificationKey =
-        NotificationKey(title, notificationLine(), markConfirmation, finishing)
+        NotificationKey(title, notificationLine(), markConfirmation, finishing, audioNotice)
 
     /** [finishing] is there because it takes Mark off; see NotificationMark.offered. */
     private data class NotificationKey(
         val title: String,
         val line: DeviceAudioLock.NotificationLine,
         val markConfirmation: String?,
-        val finishing: Boolean
+        val finishing: Boolean,
+        val audioNotice: AudioNotice?
     )
 
     private var postedNotificationKey: NotificationKey? = null
@@ -2227,10 +2437,10 @@ class RecordingService : Service() {
                 builder.setUsesChronometer(false)
             }
             DeviceAudioLock.NotificationLine.CAPTURE_ENDED -> {
-                builder.setContentText(getString(R.string.services_notif_capture_ended))
+                val end = captureEnd ?: CaptureEnd.SOURCE
+                builder.setContentText(getString(end.line))
                 builder.setStyle(
-                    NotificationCompat.BigTextStyle()
-                        .bigText(getString(R.string.services_notif_capture_ended_detail))
+                    NotificationCompat.BigTextStyle().bigText(getString(end.detail))
                 )
                 builder.setUsesChronometer(false)
             }
@@ -2257,15 +2467,23 @@ class RecordingService : Service() {
             }
             DeviceAudioLock.NotificationLine.DEVICE_AUDIO_LIVE,
             DeviceAudioLock.NotificationLine.RECORDING -> {
-                builder.setContentText(
-                    markConfirmation ?: getString(
-                        if (line == DeviceAudioLock.NotificationLine.DEVICE_AUDIO_LIVE) {
-                            R.string.devaudio_notif_live
-                        } else {
-                            R.string.notif_recording
-                        }
-                    )
+                val usual = getString(
+                    if (line == DeviceAudioLock.NotificationLine.DEVICE_AUDIO_LIVE) {
+                        R.string.devaudio_notif_live
+                    } else {
+                        R.string.notif_recording
+                    }
                 )
+                val notice = audioNotice?.let { getString(it.line) }
+                builder.setContentText(markConfirmation ?: notice ?: usual)
+                if (notice != null && line == DeviceAudioLock.NotificationLine.DEVICE_AUDIO_LIVE) {
+                    // Expanded, it still says to keep the screen unlocked.
+                    builder.setStyle(
+                        NotificationCompat.BigTextStyle().bigText(
+                            listOfNotNull(markConfirmation, notice, usual).joinToString("\n")
+                        )
+                    )
+                }
                 builder.setWhen(System.currentTimeMillis() - elapsedMs())
                 builder.setUsesChronometer(true)
             }
@@ -2576,6 +2794,8 @@ class RecordingService : Service() {
         @Volatile
         var isRunning = false
             set(value) {
+                // As a session starts and as it ends.
+                if (value != field) captureOver = false
                 field = value
                 // Timestamp the transition so the calendar nudge can tell
                 // "recording THIS meeting" from "still recording the previous
@@ -2586,6 +2806,15 @@ class RecordingService : Service() {
         /** When the current recording started, or null when idle. */
         @Volatile
         var runningSinceMs: Long? = null
+            private set
+
+        /**
+         * True while the running session records nothing more and only waits
+         * for Finish ([captureEnded], [deviceAudioEnded]). [isRunning] stays
+         * true until then; this is for what says "Recording" by it.
+         */
+        @Volatile
+        var captureOver = false
             private set
 
         fun start(context: Context, deviceAudio: Boolean = false, initialTitle: String = "") {

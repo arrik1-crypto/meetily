@@ -195,6 +195,7 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
         override fun onServiceDisconnected(name: ComponentName?) {
             service = null
             bound = false
+            applyKeepScreenOn()
         }
     }
 
@@ -251,7 +252,6 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
         deviceAudioRequested =
             intent?.getBooleanExtra(EXTRA_DEVICE_AUDIO, false) == true
         readNudgeExtras(intent)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         titleInput = findViewById(R.id.titleInput)
         attendeesInput = findViewById(R.id.attendeesInput)
@@ -530,6 +530,7 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
         // the meeting before the save that the first one started has landed.
         if (svc.currentStatus() == RecordingService.Status.FINISHING) disableForFinish()
         applyDeviceAudioEndedUi()
+        applyKeepScreenOn()
         rebuildSpeakerChips()
         startTimer()
     }
@@ -701,6 +702,10 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
 
     override fun onCaptureMode(audioOnly: Boolean) {
         applyCaptureMode(audioOnly)
+        // A live model that fails to load after the capture has ended comes
+        // through here too, and must not put "Recording" back.
+        applyDeviceAudioEndedUi()
+        applyKeepScreenOn()
     }
 
     /**
@@ -716,6 +721,12 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
         findViewById<View>(R.id.transcriptHeading).visibility =
             if (audioOnly) View.GONE else View.VISIBLE
         audioOnlyPanel.visibility = if (audioOnly) View.VISIBLE else View.GONE
+        // Only the microphone records on once the screen goes off. What this
+        // screen was opened with is a guess until the session says.
+        val deviceAudio = service?.capturesDeviceAudio() ?: deviceAudioRequested
+        findViewById<TextView>(R.id.audioOnlyNote).setText(
+            if (deviceAudio) R.string.device_audio_only_note else R.string.audio_only_note
+        )
     }
 
     override fun onSegmentAppended(index: Int, segment: TranscriptSegment) {
@@ -742,6 +753,34 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
         // Mark is refused by then too).
         if (status == RecordingService.Status.FINISHING) disableForFinish()
         applyDeviceAudioEndedUi()
+        applyKeepScreenOn()
+    }
+
+    /** What the window has been told; every flag change lays it out again. */
+    private var screenHeldOn = false
+
+    /**
+     * Holds the display on, or lets the phone's own timeout have it, by
+     * what the session is doing now (KeepScreenOn). The recording itself
+     * goes on either way.
+     */
+    private fun applyKeepScreenOn() {
+        val svc = service
+        val hold = svc != null && KeepScreenOn.wanted(
+            active = svc.active,
+            finishing = svc.currentStatus() == RecordingService.Status.FINISHING,
+            captureOver = svc.captureEnded || svc.deviceAudioEnded,
+            deviceAudio = svc.capturesDeviceAudio(),
+            liveWords = svc.showsLiveWords(),
+            paused = svc.paused
+        )
+        if (hold == screenHeldOn) return
+        screenHeldOn = hold
+        if (hold) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 
     /**
@@ -765,26 +804,47 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
     private fun applyDeviceAudioEndedUi() {
         val svc = service ?: return
         val deviceAudio = svc.deviceAudioEnded
-        // The microphone capture stopping on its own ends the session's
-        // capture the same way.
-        if (!deviceAudio && !svc.captureEnded) return
+        // The microphone capture stopping on its own, or audio that can no
+        // longer be saved, ends the session's capture the same way.
+        val end = svc.captureEnd
+        if (!deviceAudio && end == null) return
         pauseButton.isEnabled = false
         // applyPausedUi labelled it "Resume", which TalkBack would still
         // announce for an action that no longer exists.
         pauseButton.contentDescription = getString(
-            if (deviceAudio) R.string.devaudio_notif_ended else R.string.services_notif_capture_ended
+            if (deviceAudio || end == null) R.string.devaudio_notif_ended else end.line
         )
         // In audio-only capture (the default) this panel is the screen's main
         // text, and "Recording audio." under a status line saying device
         // audio stopped left the user to guess which one was true.
         findViewById<TextView>(R.id.audioOnlyNote).setText(
-            if (deviceAudio) DeviceAudioLock.endedDetailRes(Build.VERSION.SDK_INT)
-            else R.string.services_notif_capture_ended_detail
+            if (deviceAudio || end == null) DeviceAudioLock.endedDetailRes(Build.VERSION.SDK_INT)
+            else end.detail
         )
     }
 
     override fun onFinished(meetingId: String) {
         openDetail(meetingId)
+    }
+
+    /**
+     * Nothing is recording and there is no meeting: the screen says why over
+     * a stopped clock, and closes with the message.
+     */
+    override fun onStartRefused(message: String) {
+        handler.removeCallbacks(timerTick)
+        applyKeepScreenOn()
+        applyPausedUi(true)
+        disableForFinish()
+        statusView.text = message
+        findViewById<TextView>(R.id.audioOnlyNote).text = message
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle(R.string.services_start_refused_title)
+            .setMessage(message)
+            .setPositiveButton(android.R.string.ok, null)
+            .setOnDismissListener { finish() }
+            .show()
     }
 
     // --- Transcript rendering (recycled list) -----------------------------
@@ -1306,6 +1366,7 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
         super.onStart()
         visible = true
         if (closeIfSessionOver()) return
+        applyKeepScreenOn()
         scheduleAmbient()
         // The timer only ever shows a live session's clock; it idles on its
         // own until the service is active.

@@ -222,30 +222,25 @@ class WhisperRecorder(
     /** Samples handed to the transcriber and not yet decoded. */
     private val queuedSamples = AtomicLong(0L)
 
-    /**
-     * Live transcription cannot be allowed to fall arbitrarily far behind:
-     * every queued chunk is a FloatArray on the Java heap (64 KB a second),
-     * and a model slower than realtime grows that for the whole meeting until
-     * the process runs out of memory. When the audio is being kept, the words
-     * are not lost by stopping — the saved file is transcribed afterwards —
-     * so the cap is short. When it is not, dropping a chunk loses its words
-     * for good, so the cap only has to keep the heap safe.
-     */
-    private val maxQueuedSamples =
-        (if (frameSink != null) BACKLOG_CAP_KEPT_SEC else BACKLOG_CAP_UNKEPT_SEC) * sampleRate
-
-    /**
-     * Set once a chunk was dropped because the transcriber could not keep up.
-     * Read by the service to decide whether the live transcript is complete.
-     */
-    @Volatile var fellBehind = false
-        private set
+    /** How far behind live transcription may fall, by whether the audio is kept. */
+    private val backlog = LiveBacklog(
+        audioKept = frameSink != null,
+        keptCap = BACKLOG_CAP_KEPT_SEC * sampleRate,
+        unkeptCap = BACKLOG_CAP_UNKEPT_SEC * sampleRate
+    )
 
     /**
      * True when live transcription has stopped for good because it fell
      * behind and the saved audio will be transcribed instead.
      */
-    val liveSuspended: Boolean get() = fellBehind && frameSink != null
+    val liveSuspended: Boolean get() = backlog.suspended
+
+    /**
+     * What [frameSink] is given is no longer kept (its file cannot be
+     * written). Live transcription then goes on as in a session that keeps
+     * no audio. False when it had already stopped in favour of that file.
+     */
+    fun detachFrameSink(): Boolean = backlog.audioLost()
 
     /**
      * True while chunks wait behind the one being decoded, as while the
@@ -661,11 +656,7 @@ class WhisperRecorder(
         // Once live has been given up in favour of the saved audio, further
         // chunks would only be decoded to be replaced; and with no model
         // loaded there is nothing to decode them.
-        if (liveSuspended || liveFailed) return
-        if (queuedSamples.get() + audio.size > maxQueuedSamples) {
-            fellBehind = true
-            return
-        }
+        if (liveFailed || !backlog.admits(queuedSamples.get(), audio.size)) return
         queuedSamples.addAndGet(audio.size.toLong())
         pendingJobs.incrementAndGet()
         onProcessingChange(true)

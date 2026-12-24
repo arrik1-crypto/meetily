@@ -688,6 +688,8 @@ class MainActivity : AppCompatActivity() {
         }
         orbCaption.setText(
             when {
+                // Still running, as the meeting waits to be finished.
+                RecordingService.captureOver -> R.string.orb_stopped_caption
                 RecordingService.isRunning -> R.string.orb_recording_caption
                 // Only claim it when the settings actually keep it. The
                 // system recognizer is cloud-backed on most phones, and a

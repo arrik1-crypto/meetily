@@ -8,9 +8,10 @@ import androidx.annotation.StringRes
  * Device audio is AudioPlaybackCapture riding a MediaProjection, and on
  * Android 15 QPR1 and later "screen projection automatically stops when the
  * device screen is locked" (developer.android.com, Media projection, "Status
- * bar chip and auto stop"). RecordingActivity keeps the screen awake, but
- * only while it is in front; a user watching a webinar in another app is on
- * that app's screen timeout, and the capture ends when it runs out.
+ * bar chip and auto stop"). RecordingActivity keeps the screen awake for a
+ * device-audio session (KeepScreenOn), but only while it is in front; a user
+ * watching a webinar in another app is on that app's screen timeout, and the
+ * capture ends when it runs out.
  *
  * A quarterly platform release cannot be told apart from its base release
  * at runtime, so API 35 is treated as the line: a warning that turns out to
@@ -58,9 +59,10 @@ object DeviceAudioLock {
         DEVICE_AUDIO_ENDED,
 
         /**
-         * The microphone capture stopped for good (it could not be opened,
-         * a read failed, or it stopped delivering audio): nothing more is
-         * recorded, and only Finish is left.
+         * The capture stopped for good: the microphone could not be opened,
+         * a read failed, it stopped delivering audio, or the audio could
+         * not be saved ([CaptureEnd]). Nothing more is recorded, and only
+         * Finish is left.
          */
         CAPTURE_ENDED;
 
@@ -72,7 +74,7 @@ object DeviceAudioLock {
      * Ended wins over everything, paused included: a capture Android has
      * stopped cannot be resumed, so "Paused" with a Resume button would
      * promise something the session can no longer do. [captureEnded] is the
-     * same for a microphone capture that stopped on its own.
+     * same for a capture that stopped for any other reason ([CaptureEnd]).
      */
     fun notificationLine(
         paused: Boolean,
