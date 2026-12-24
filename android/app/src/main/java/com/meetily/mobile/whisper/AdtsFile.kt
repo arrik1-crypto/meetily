@@ -29,6 +29,13 @@ internal class AdtsFile(
     private var stream: FileOutputStream? = null
     private var closed = false
 
+    /**
+     * Nothing more is written, whatever comes. Set without the lock, for a
+     * thread that hangs while it holds that and may come back later.
+     */
+    @Volatile
+    private var over = false
+
     /** Bytes in the file, in blocks written whole. */
     private var written = 0L
 
@@ -44,7 +51,7 @@ internal class AdtsFile(
     /** Opens the file, replacing what is there; does nothing once it is open. */
     fun open() {
         lock.withLock {
-            if (closed || stream != null) return
+            if (closed || over || stream != null) return
             stream = try {
                 openFile(target)
             } catch (e: IOException) {
@@ -55,7 +62,7 @@ internal class AdtsFile(
 
     fun add(frame: ByteArray) {
         lock.withLock {
-            if (closed) return
+            if (closed || over) return
             waiting.write(adtsHeader(frame.size))
             waiting.write(frame)
             holdsFrames = true
@@ -66,7 +73,7 @@ internal class AdtsFile(
     fun flush() {
         lock.withLock {
             val out = stream ?: return
-            if (closed || waiting.size() == 0) return
+            if (closed || over || waiting.size() == 0) return
             try {
                 waiting.writeTo(out)
             } catch (e: IOException) {
@@ -89,13 +96,17 @@ internal class AdtsFile(
 
     /**
      * Writes what is left and closes the file. False when that failed, or
-     * when another thread was still writing after [waitMs].
+     * when another thread was still writing after [waitMs]: that write is
+     * then the last, and the file is closed by whoever comes next.
      */
     fun close(waitMs: Long): Boolean {
-        if (!lock.tryLock(waitMs, TimeUnit.MILLISECONDS)) return false
+        if (!lock.tryLock(waitMs, TimeUnit.MILLISECONDS)) {
+            over = true
+            return false
+        }
         try {
             if (closed) return true
-            val ok = try {
+            val ok = !over && try {
                 flush()
                 true
             } catch (_: Unwritable) {

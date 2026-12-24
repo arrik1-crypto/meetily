@@ -71,12 +71,25 @@ class MeetingAudioWriter internal constructor(
          */
         val stallMs: Long = 5_000L,
         /** The same once Finish was tapped, when somebody is waiting for the file. */
-        val finishStallMs: Long = 2_000L,
+        val finishStallMs: Long = 1_500L,
         /**
          * Before each retry. A crashed media service needs a second or two to
          * come back. Together with [stallMs] well inside the queue's 30 s.
          */
         val retryWaitsMs: List<Long> = listOf(500L, 2_000L, 5_000L),
+        /** At most this much of each once Finish was tapped. */
+        val finishRetryWaitMs: Long = 500L,
+        /** At Finish, a thread that has not moved for this long hangs... */
+        val hungMs: Long = 2_000L,
+        /** ...but it is given at least this long after the tap. */
+        val finishLeastMs: Long = 1_000L,
+        /**
+         * An encoder that failed is retried until then after Finish. All of
+         * this ends within the time the service waits for the file
+         * (RecordingService.AUDIO_CLOSE_WAIT_MS, 3 s): past that, what was
+         * recorded is saved but its transcript is not started.
+         */
+        val finishRetryMs: Long = 2_500L,
         val lookAtSpaceMs: Long = RecordingSpace.LOOK_EVERY_MS
     )
 
@@ -86,6 +99,12 @@ class MeetingAudioWriter internal constructor(
 
     /** When [queue] was first found full without a gap since; 0 when it was not. */
     @Volatile private var fullSinceNanos = 0L
+
+    /** The encoder thread's last sign of life: see [moving]. */
+    @Volatile private var movedNanos = System.nanoTime()
+
+    /** When an encoder failed, until a next one gives something back; else 0. */
+    @Volatile private var retryingSinceNanos = 0L
 
     /**
      * Loudness of exactly the frames that went into the file, for the Audio
@@ -133,26 +152,67 @@ class MeetingAudioWriter internal constructor(
     }
 
     private fun giveUp(reason: Failure) {
-        if (!failure.compareAndSet(null, reason)) return
+        if (stop(reason)) onFailed(reason)
+    }
+
+    /** Ends the writing for good. False when it had ended already. */
+    private fun stop(reason: Failure): Boolean {
+        if (!failure.compareAndSet(null, reason)) return false
         queue.clear()
-        onFailed(reason)
+        return true
     }
 
     /**
      * Flushes and closes the file. Blocking (bounded); call off the audio
      * thread. Returns true if the file was written successfully.
+     *
+     * A thread that hangs, or an encoder that cannot be replaced, is waited
+     * for less than 3 s ([Timing]), and what was encoded is in the file by
+     * then; [onFailed] is not called, as nothing is being recorded any more.
+     * One that is only slow, or works again, is waited for longer, and
+     * closes the file itself if that is not enough.
      */
     fun finish(): Boolean {
+        val askedNanos = System.nanoTime()
         running = false
-        val gaveUp = failure.get() != null
         try {
-            thread.join(if (gaveUp) HUNG_JOIN_MS else 20_000L)
+            while (thread.isAlive) {
+                val now = System.nanoTime()
+                if (now - askedNanos >= nanos(SLOW_JOIN_MS)) return false
+                if (isStuck(now, askedNanos)) {
+                    stop(Failure.NOT_SAVED)
+                    break
+                }
+                thread.join(20)
+            }
         } catch (_: InterruptedException) {
         }
         // Given up on, for a full phone or a thread that hangs: the last
         // block it had encoded is still in memory, and is written from here.
-        if (failure.get() != null) file.close(HUNG_JOIN_MS)
+        if (failure.get() != null) file.close(FILE_WAIT_MS)
         return failure.get() == null && outFile.length() > 0
+    }
+
+    /** Whether [finish], called at [askedNanos], stops waiting for the encoder thread at [now]. */
+    private fun isStuck(now: Long, askedNanos: Long): Boolean {
+        val waited = now - askedNanos
+        if (waited < nanos(timing.finishLeastMs)) return false
+        if (failure.get() != null || now - movedNanos >= nanos(timing.hungMs)) return true
+        // Trouble that only began later has missed that time already, and
+        // is left all its tries.
+        val since = retryingSinceNanos
+        val retryNanos = nanos(timing.finishRetryMs)
+        return since != 0L && since - askedNanos < retryNanos && waited >= retryNanos
+    }
+
+    /**
+     * The encoder thread is at work, or waits for something it can give up
+     * waiting for. Said before every step that may take long, so that a
+     * slow one, such as a write to a busy disk, is not taken for a thread
+     * that hangs.
+     */
+    private fun moving() {
+        movedNanos = System.nanoTime()
     }
 
     /**
@@ -182,8 +242,9 @@ class MeetingAudioWriter internal constructor(
             } catch (t: Throwable) {
                 t
             }
+            moving()
             if (trouble == null || failure.get() != null) {
-                if (!file.close(HUNG_JOIN_MS)) giveUp(Failure.NOT_SAVED)
+                if (!file.close(FILE_WAIT_MS)) giveUp(Failure.NOT_SAVED)
                 return
             }
             val full = trouble is AdtsFile.Unwritable && RecordingSpace.isFull(freeBytes())
@@ -192,20 +253,35 @@ class MeetingAudioWriter internal constructor(
                 // recorded is in the file by then. Not on a full phone,
                 // whose owner is asked to free up space before Finish: the
                 // block that did not fit is kept until then.
-                if (!full) file.close(HUNG_JOIN_MS)
+                if (!full) file.close(FILE_WAIT_MS)
                 giveUp(if (full) Failure.STORAGE_FULL else Failure.NOT_SAVED)
                 return
             }
+            if (retryingSinceNanos == 0L) retryingSinceNanos = System.nanoTime()
             waitBeforeRetry(timing.retryWaitsMs[retries])
             retries++
             feed.rewind()
         }
     }
 
-    /** Ends early once Finish is tapped: the file is waited for then. */
+    /**
+     * Cut short once Finish is tapped, as the file is waited for then, but
+     * not to nothing: a media service that is away is not back at once, and
+     * the tries that are left would be over before it is.
+     */
     private fun waitBeforeRetry(waitMs: Long) {
-        val until = System.nanoTime() + nanos(waitMs)
-        while (running && failure.get() == null && System.nanoTime() < until) Thread.sleep(20)
+        var until = System.nanoTime() + nanos(waitMs)
+        var cut = false
+        while (failure.get() == null) {
+            moving()
+            val now = System.nanoTime()
+            if (!running && !cut) {
+                cut = true
+                until = minOf(until, now + nanos(timing.finishRetryWaitMs))
+            }
+            if (now >= until) return
+            Thread.sleep(20)
+        }
     }
 
     /**
@@ -214,14 +290,18 @@ class MeetingAudioWriter internal constructor(
      * [file] then hold what the next encoder needs.
      */
     private fun encode() {
+        if (failure.get() != null) return
+        moving()
         val encoder = newEncoder()
         try {
+            moving()
             file.open()
             var inputDone = false
-            var movedNanos = System.nanoTime()
+            var workedNanos = System.nanoTime()
             while (failure.get() == null) {
+                moving()
                 lookAtSpace()
-                var moved = false
+                var worked = false
                 // It took audio, or there was none to take, as in a pause.
                 var inputFlows = false
                 if (!inputDone) {
@@ -232,7 +312,7 @@ class MeetingAudioWriter internal constructor(
                             feed.add(toPcm16(next))
                         } else if (!running && queue.isEmpty()) {
                             inputDone = encoder.endInput()
-                            moved = inputDone
+                            worked = inputDone
                         } else {
                             inputFlows = true
                         }
@@ -247,18 +327,20 @@ class MeetingAudioWriter internal constructor(
                 }
                 // No stall, unless it only ever takes: everything it has
                 // not given back is held (EncoderFeed), without a bound.
-                if (inputFlows && feed.owed <= OWED_AT_MOST) moved = true
+                if (inputFlows && feed.owed <= OWED_AT_MOST) worked = true
                 val frame = encoder.next()
                 if (frame != null) {
                     feed.cameOut(FRAME_SAMPLES)
+                    worked = true
+                    retryingSinceNanos = 0L
+                    moving()
                     file.add(frame)
-                    moved = true
                 }
                 if (encoder.drained) break
                 val now = System.nanoTime()
-                if (moved) {
-                    movedNanos = now
-                } else if (now - movedNanos >= nanos(if (running) timing.stallMs else timing.finishStallMs)) {
+                if (worked) {
+                    workedNanos = now
+                } else if (now - workedNanos >= nanos(if (running) timing.stallMs else timing.finishStallMs)) {
                     // Everything is in, and the encoder never says it is
                     // done: at most its last frames are missing.
                     if (!running && feed.isEmpty && queue.isEmpty() && feed.owed <= LAST_FRAMES) break
@@ -266,8 +348,10 @@ class MeetingAudioWriter internal constructor(
                 }
             }
             feed.clear()
+            moving()
             file.flush()
         } finally {
+            moving()
             try {
                 encoder.release()
             } catch (_: Throwable) {
@@ -315,7 +399,14 @@ class MeetingAudioWriter internal constructor(
         /** The same at the end of the recording, half a second. */
         const val LAST_FRAMES = SAMPLE_RATE / 2L
 
-        /** How long a thread or a lock that may hang is waited for at the end. */
-        private const val HUNG_JOIN_MS = 1_000L
+        /** How long [finish] waits at most for a thread that is slow but at work. */
+        private const val SLOW_JOIN_MS = 20_000L
+
+        /**
+         * How long the file is waited for at the end while the other thread
+         * writes to it: only behind a write that hangs, so waiting longer
+         * would not help.
+         */
+        const val FILE_WAIT_MS = 400L
     }
 }

@@ -382,6 +382,175 @@ class MeetingAudioWriterTest {
         assertEquals(1, failures.size)
     }
 
+    /** What [finish] did with a recording of [record], and how long it took. */
+    private class Finished(val said: Boolean, val tookMs: Long, val file: File, val recorded: Long)
+
+    /** Records [frames] into its own file with the shipped waits, and taps Finish [afterMs] later. */
+    private fun finishedWithTheShippedWaits(
+        name: String,
+        frames: Int,
+        afterMs: Long = 0L,
+        openFile: (File) -> FileOutputStream = { FileOutputStream(it) },
+        encoder: (Int) -> AacEncoder
+    ): Finished {
+        val file = File(dir, "$name.aac")
+        val made = AtomicInteger(0)
+        val w = MeetingAudioWriter(
+            file, onFailed = { failures.add(it) }, onFreeSpace = {},
+            newEncoder = { encoder(made.incrementAndGet()) },
+            freeBytes = { PLENTY }, openFile = openFile, timing = MeetingAudioWriter.Timing()
+        )
+        var n = 0L
+        repeat(frames) {
+            w.write(FloatArray(1_600) { ((n++ % CYCLE).toInt() + 0.5f) / 32767f })
+        }
+        Thread.sleep(afterMs)
+        val asked = System.nanoTime()
+        val said = w.finish()
+        return Finished(said, (System.nanoTime() - asked) / 1_000_000, file, n)
+    }
+
+    /** Runs [cases] side by side: each of them takes seconds. */
+    private fun <T> together(cases: Map<String, () -> T>): Map<String, T> {
+        val results = java.util.concurrent.ConcurrentHashMap<String, T>()
+        cases.map { (name, case) -> Thread { results[name] = case()!! }.apply { start() } }
+            .forEach { it.join(20_000) }
+        assertEquals(cases.keys, results.keys)
+        return results
+    }
+
+    private inner class HangsAt(private val feed: Int) : Copier() {
+        override fun feed(pcm: ShortArray, offset: Int): Int {
+            if (calls == feed) letGo.await()
+            return super.feed(pcm, offset)
+        }
+    }
+
+    /**
+     * completeFinish waits 3 s for the file. Past that the audio is saved
+     * but not transcribed, so no trouble may take longer, and what was
+     * encoded has to be in the file by then.
+     */
+    @Test
+    fun whateverTheTroubleFinishEndsWhileTheServiceWaits() {
+        val serviceWaits = RecordingService::class.java.getDeclaredField("AUDIO_CLOSE_WAIT_MS")
+            .apply { isAccessible = true }.getLong(null)
+        val writes = AtomicInteger(0)
+        val hangsInAWrite: (File) -> FileOutputStream = { file ->
+            object : FileOutputStream(file) {
+                override fun write(b: ByteArray, off: Int, len: Int) {
+                    if (writes.incrementAndGet() == 2) {
+                        letGo.await()
+                        throw IOException("timed out")
+                    }
+                    super.write(b, off, len)
+                }
+            }
+        }
+        val done = together(
+            mapOf(
+                // Up to 30 s of audio and 10 s more before write() notices.
+                "hung before" to { finishedWithTheShippedWaits("a", 200, 1_500) { HangsAt(100) } },
+                "hangs at the end" to {
+                    finishedWithTheShippedWaits("b", 50) {
+                        object : Copier() {
+                            override fun endInput(): Boolean = letGo.await().let { true }
+                        }
+                    }
+                },
+                "hangs in a write" to {
+                    finishedWithTheShippedWaits("c", 200, openFile = hangsInAWrite) { Copier() }
+                },
+                "takes no more, and the next takes nothing" to {
+                    finishedWithTheShippedWaits("d", 200) { n ->
+                        object : Copier() {
+                            override fun feed(pcm: ShortArray, offset: Int): Int =
+                                if (n > 1 || calls >= 100) 0 else super.feed(pcm, offset)
+                        }
+                    }
+                },
+                "dies, and the next hangs as it opens" to {
+                    finishedWithTheShippedWaits("e", 200, 300) { n ->
+                        if (n > 1) letGo.await()
+                        object : Copier() {
+                            override fun next(): ByteArray? =
+                                if (calls > 100) throw IllegalStateException("died") else super.next()
+                        }
+                    }
+                },
+                "is never there" to {
+                    finishedWithTheShippedWaits("f", 50) { throw IOException("no codec") }
+                }
+            )
+        )
+        val inTheFile = done.mapValues { (_, it) -> it.file.length() }
+        for ((what, it) in done) {
+            assertTrue("$what: ${it.tookMs} ms", it.tookMs < serviceWaits - 50)
+            assertFalse(what, it.said)
+            if (what == "is never there") continue
+            // What came out of the encoder by then, whole frames of it.
+            assertTrue(what, recordedIn(it.file, mayRepeat = 2_112 + FRAME) > 30 * FRAME)
+        }
+        // Given at least a second, but no more than it needs.
+        assertTrue(done.getValue("hung before").tookMs in 950..1_900)
+        // The hung threads come back, to a file that is being transcribed.
+        letGo.countDown()
+        Thread.sleep(300)
+        for ((what, it) in done) assertEquals(what, inTheFile[what], it.file.length())
+    }
+
+    @Test
+    fun aThreadThatIsSlowButAtWorkIsWaitedFor() {
+        val done = together(
+            mapOf(
+                // Nearly 30 s of audio still queued, and it takes over 3 s.
+                "a slow encoder" to {
+                    finishedWithTheShippedWaits("a", 290) {
+                        object : Copier() {
+                            override fun feed(pcm: ShortArray, offset: Int): Int {
+                                Thread.sleep(4)
+                                return super.feed(pcm, offset)
+                            }
+                        }
+                    }
+                },
+                "a slow disk" to {
+                    finishedWithTheShippedWaits(
+                        "b", 60,
+                        openFile = { file ->
+                            object : FileOutputStream(file) {
+                                override fun write(b: ByteArray, off: Int, len: Int) {
+                                    Thread.sleep(1_000)
+                                    super.write(b, off, len)
+                                }
+                            }
+                        }
+                    ) { Copier() }
+                }
+            )
+        )
+        for ((what, it) in done) {
+            assertTrue(what, it.said)
+            assertTrue("$what: only ${it.tookMs} ms", it.tookMs > 2_500)
+            assertEquals(what, it.recorded, recordedIn(it.file))
+        }
+        assertTrue(failures.isEmpty())
+    }
+
+    @Test
+    fun aMediaServiceThatIsBackSoonAfterFinishLosesNothing() {
+        val opened = System.nanoTime()
+        val done = finishedWithTheShippedWaits("a", 100, afterMs = 100) {
+            // Away for a second after Finish, with the first try over by then.
+            if (System.nanoTime() - opened < 1_100_000_000L) throw IOException("no codec")
+            Copier()
+        }
+        assertTrue(done.said)
+        assertTrue("${done.tookMs}", done.tookMs < 2_900)
+        assertEquals(done.recorded, recordedIn(done.file))
+        assertTrue(failures.isEmpty())
+    }
+
     @Test
     fun aQueueThatFillsButMovesAgainIsNotStuck() {
         val w = writer(timing = timing(stuckMs = 1_000)) {
@@ -552,8 +721,14 @@ class MeetingAudioWriterTest {
         // the next two after it, are replaced before a frame is dropped.
         val untilFourth = 3 * t.stallMs + t.retryWaitsMs.sum()
         assertTrue("$untilFourth", untilFourth < MeetingAudioWriter.QUEUE_CAP * 100L)
-        // completeFinish waits 3 s for the file to close.
-        assertTrue(t.finishStallMs < 3_000L)
+        // completeFinish waits 3 s for the file to close, and a write under
+        // way may have to be waited for on top of these.
+        for (ms in listOf(t.hungMs, t.finishLeastMs, t.finishRetryMs)) {
+            assertTrue("$ms", ms + MeetingAudioWriter.FILE_WAIT_MS < 3_000L)
+        }
+        // All three tries fit in, and one after a stall does.
+        assertTrue(3 * t.finishRetryWaitMs < t.finishRetryMs)
+        assertTrue(t.finishStallMs + t.finishRetryWaitMs < t.finishRetryMs)
     }
 
     private fun Any.field(name: String): Any? =
@@ -575,7 +750,8 @@ class MeetingAudioWriterTest {
         fun timing(stuckMs: Long = 200, retryWaitMs: Long = 20, lookAtSpaceMs: Long = 60_000) =
             MeetingAudioWriter.Timing(
                 stuckMs = stuckMs, stallMs = 150, finishStallMs = 300,
-                retryWaitsMs = List(3) { retryWaitMs }, lookAtSpaceMs = lookAtSpaceMs
+                retryWaitsMs = List(3) { retryWaitMs }, finishRetryWaitMs = 20,
+                lookAtSpaceMs = lookAtSpaceMs
             )
 
         val FAST = timing()
