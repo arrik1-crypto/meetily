@@ -136,6 +136,8 @@ class PromptFitTest {
     private fun longest(window: Int, wanted: String): String {
         var last = window * 2
         while (true) {
+            // Without this a fault that never condenses would hang the suite.
+            assertTrue("still $wanted at $last characters in $window", last < window * 8)
             val transcript = english(last + 100)
             val messages = ask(transcript, questions[0])
             val run = run(window, messages, transcript)
