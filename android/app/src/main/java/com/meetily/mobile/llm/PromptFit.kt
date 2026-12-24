@@ -106,6 +106,58 @@ internal class PromptFit(
     }
 
     /**
+     * [text] condensed into ordered section notes ([PromptShaping.condense]):
+     * each of its [sections] through [generate], in a prompt that fits, with
+     * the reply it may take ([sectionReply]).
+     *
+     * What goes to [generate] depends on [text], the model and its window,
+     * never on the question or the history: LocalLlm keeps the notes under
+     * those three.
+     */
+    fun condense(
+        text: String,
+        onSection: (Int, Int) -> Unit = { _, _ -> },
+        shouldStop: () -> Boolean = { false },
+        generate: (List<Pair<String, String>>, Int) -> String
+    ): String? {
+        val sections = sections(text)
+        return PromptShaping.condense(
+            content = text,
+            charBudget = PromptShaping.charBudget(contextTokens),
+            // Fitted like the final pass, should a section still be too
+            // long: an overflowing one came back as "(section notes
+            // unavailable)", which reads like the model failing rather than
+            // the prompt never having fitted.
+            generate = { messages, replyTokens ->
+                generate(shape(messages, messages.last().second, replyTokens), replyTokens)
+            },
+            onSection = onSection,
+            shouldStop = shouldStop,
+            chunkChars = PromptShaping.mapChunkChars(contextTokens),
+            sections = sections,
+            replyTokens = sections?.let { sectionReply(it.size) } ?: PromptShaping.MAP_REPLY_TOKENS
+        )
+    }
+
+    /**
+     * The tokens each of [sections] may come back as: an even share of what
+     * the final pass has room for, so that the notes of every section reach
+     * it instead of the middle ones being cut.
+     *
+     * That room is two thirds of the final pass whatever is asked, since the
+     * notes are kept for the next question. The third left over holds the
+     * instructions, a summary of 600 tokens and an ordinary question. More
+     * than [PromptShaping.MAP_REPLY_TOKENS] is never needed, and under
+     * [MIN_SECTION_REPLY] notes say nothing: beyond about 30 sections of a
+     * 4096-token window the middle is cut after all, and marked.
+     */
+    fun sectionReply(sections: Int): Int {
+        val room = limit(PromptShaping.REPLY_TOKENS) * 2 / 3
+        return (room / sections.coerceAtLeast(1) - SECTION_HEADER_TOKENS)
+            .coerceIn(MIN_SECTION_REPLY, PromptShaping.MAP_REPLY_TOKENS)
+    }
+
+    /**
      * [text] cut into the sections to condense, each of which fits a pass of
      * its own, or null when tokens cannot be counted. One section when
      * condensing could not make it much shorter.
@@ -121,14 +173,20 @@ internal class PromptFit(
             PromptShaping.mapChunkChars(contextTokens, text.length, tokens),
             (text.length + 1) / 2
         )
-        return PromptShaping.splitIntoChunks(text, size, PromptShaping.MAP_MAX_CHUNKS)
-            .flatMap { fitting(it, limit) }
+        fun cut(most: Int) =
+            PromptShaping.splitIntoChunks(text, size, most).flatMap { fitting(it, limit) }
+        val usual = cut(PromptShaping.MAP_MAX_CHUNKS)
+        // As many as the text costs, at nine tenths of a pass each. Halving
+        // the twelve that no longer fit made nearly twice that: more passes,
+        // and more notes than the last one can read.
+        val needed = (tokens * 10L / ((limit - around) * 9L)).toInt() + 1
+        if (usual.size <= maxOf(needed, PromptShaping.MAP_MAX_CHUNKS)) return usual
+        return listOf(usual, cut(needed)).minBy { it.size }
     }
 
     /**
      * [section], split further while it does not fit a pass: a part in
-     * another script than the rest, or a text so long that
-     * [PromptShaping.MAP_MAX_CHUNKS] sections cannot hold it.
+     * another script than the rest.
      */
     private fun fitting(section: String, limit: Int): List<String> {
         val tokens = count(PromptShaping.sectionPrompt(section))
@@ -249,5 +307,11 @@ internal class PromptFit(
 
         /** A section this short is not split again, whatever it counts. */
         const val MIN_SECTION_CHARS = 400
+
+        /** Notes of fewer tokens than this are not worth a pass. */
+        const val MIN_SECTION_REPLY = 60
+
+        /** What the line above a section's notes costs, and its part of the one above them all. */
+        const val SECTION_HEADER_TOKENS = 12
     }
 }

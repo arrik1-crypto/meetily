@@ -16,7 +16,8 @@ import org.junit.Test
 /**
  * Prompts fitted to the window by counted tokens, with a stand-in for the
  * model's tokenizer at the densities measured with the recommended model:
- * about 4.1 characters a token of English meeting text, 1.6 of Chinese.
+ * about 4.1 characters a token of English meeting text, 1.6 of Chinese, 1.1
+ * of Hindi.
  */
 class PromptFitTest {
 
@@ -24,7 +25,8 @@ class PromptFitTest {
 
     private fun textTokens(text: String): Int {
         val ascii = text.count { it.code < 128 }
-        return ceil(ascii / 4.1 + (text.length - ascii) / 1.6).toInt()
+        val devanagari = text.count { it in '\u0900'..'\u097F' }
+        return ceil(ascii / 4.1 + devanagari / 1.1 + (text.length - ascii - devanagari) / 1.6).toInt()
     }
 
     /** As countTokens: the template costs a little, and so does each message. */
@@ -51,7 +53,17 @@ class PromptFitTest {
         }
     }.take(chars)
 
+    private fun hindi(chars: Int): String = buildString {
+        var i = 0
+        while (length < chars) {
+            append("प्रिया: बिंदु ").append(i++).append(" यह है कि विक्रेता के साथ बैठक गुरुवार को होगी और बजट का नया मसौदा शुक्रवार तक सबको भेजा जाएगा।\n")
+        }
+    }.take(chars)
+
     private val summary = "The pilot starts in March. ".repeat(40)
+
+    /** As much summary as Ask is given room for beside the notes: 600 tokens. */
+    private val longSummary = english(2_460)
     private val notes = "Ask Priya about the badge readers.\nBook the room."
 
     /** The messages of Ask on the phone, by the app's own builder. */
@@ -59,7 +71,8 @@ class PromptFitTest {
         transcript: String,
         question: String,
         history: List<Pair<String, String>> = emptyList(),
-        notes: String = this.notes
+        notes: String = this.notes,
+        summary: String = this.summary
     ): List<Pair<String, String>> {
         val array = LlmClient.askMessages(
             onDevice = true, body = transcript, notes = notes, summary = summary,
@@ -73,9 +86,15 @@ class PromptFitTest {
     }
 
     /** What one on-device run sent to the model: the section passes, then the final prompt. */
-    private class Run(val sections: List<String>, val final: List<Pair<String, String>>)
+    private class Run(
+        val sections: List<String>,
+        val final: List<Pair<String, String>>,
+        /** What the model made of each section, and how many tokens it was allowed. */
+        val replies: List<String>,
+        val allowed: Set<Int>
+    )
 
-    /** LocalLlm.chat's steps, with a model that answers a section with 60 words. */
+    /** LocalLlm.chat's steps, with a model that uses all the tokens a section's notes may take. */
     private fun run(
         window: Int,
         messages: List<Pair<String, String>>,
@@ -83,24 +102,24 @@ class PromptFitTest {
         fit: PromptFit = fit(window)
     ): Run {
         val sections = mutableListOf<String>()
+        val replies = mutableListOf<String>()
+        val allowed = mutableSetOf<Int>()
         val prompt = fit.prepare(messages, transcript, reply) { text ->
-            PromptShaping.condense(
-                content = text,
-                charBudget = PromptShaping.charBudget(window),
-                generate = { section, replyTokens ->
-                    val shaped = fit.shape(section, section.last().second, replyTokens)
-                    assertTrue(
-                        "a section fits its own pass",
-                        tokens(shaped) <= limit(window, replyTokens)
-                    )
-                    sections.add(shaped.last().second)
-                    "- note ".repeat(60)
-                },
-                chunkChars = PromptShaping.mapChunkChars(window),
-                sections = fit.sections(text)
-            )
+            fit.condense(text) { section, replyTokens ->
+                assertTrue(
+                    "a section fits its own pass",
+                    tokens(section) <= limit(window, replyTokens)
+                )
+                sections.add(section.last().second)
+                allowed.add(replyTokens)
+                val open = "- ${sections.size}: "
+                (open + "x".repeat((replyTokens * 4.1).toInt() - open.length)).also {
+                    assertEquals(replyTokens, textTokens(it))
+                    replies.add(it)
+                }
+            }
         }
-        return Run(sections, fit.shape(prompt.messages, prompt.bulk, reply))
+        return Run(sections, fit.shape(prompt.messages, prompt.bulk, reply), replies, allowed)
     }
 
     /**
@@ -210,6 +229,117 @@ class PromptFitTest {
         val run = run(8192, ask(day, "?"), day)
         assertTrue("${run.sections.size}", run.sections.size > PromptShaping.MAP_MAX_CHUNKS)
         assertTrue("a day", day == run.sections.joinToString(""))
+    }
+
+    /** [transcript] was read whole, and all that was written about it reached the final prompt. */
+    private fun assertNothingLost(name: String, window: Int, transcript: String, run: Run) {
+        assertTrue("$name: read whole", transcript == run.sections.joinToString(""))
+        assertTrue(name, tokens(run.final) <= limit(window))
+        val final = run.final[0].second
+        run.replies.forEachIndexed { i, notes ->
+            assertTrue("$name: section ${i + 1}", final.contains("--- Section ${i + 1} ---\n$notes\n"))
+        }
+        assertFalse(name, final.contains(PromptShaping.OMISSION_MARKER))
+    }
+
+    @Test
+    fun theNotesOfEverySectionReachTheFinalPrompt() {
+        // Twelve sections at 220 tokens each did not fit a 4096-token window
+        // beside a long summary, and more than twelve hardly ever did: the
+        // middle ones were made and then cut.
+        for ((name, transcript) in listOf(
+            "Chinese" to chinese(60_000),
+            "three hours of English" to english(185_000),
+            "more" to english(220_000),
+            "Hindi" to hindi(60_000),
+            "Hindi and English" to hindi(40_000) + "\n" + english(60_000)
+        )) {
+            for (window in listOf(4096, 8192)) {
+                val run = run(window, ask(transcript, "Who?", summary = longSummary), transcript)
+                assertNothingLost("$name at $window", window, transcript, run)
+            }
+        }
+    }
+
+    @Test
+    fun aVeryLongMeetingGetsTheSectionsItNeedsNotTwiceTwelve() {
+        for ((window, lengths) in listOf(4096 to 150_000..320_000, 8192 to 320_000..620_000)) {
+            var before = 0
+            for (chars in lengths step 10_000) {
+                val transcript = english(chars)
+                val sections = fit(window).sections(transcript)!!
+                val fewest = textTokens(transcript) / limit(window, PromptShaping.MAP_REPLY_TOKENS) + 1
+                val name = "$chars characters at $window: ${sections.size}, at least $fewest"
+                assertTrue(name, sections.size <= maxOf(PromptShaping.MAP_MAX_CHUNKS, fewest + fewest / 4))
+                // Twelve, thirteen, fourteen: never a jump to twenty-four.
+                if (before > 0) assertTrue(name, sections.size in before..before + 2)
+                before = sections.size
+            }
+        }
+        // A text in two scripts has the denser half cut smaller, no more.
+        val mixed = english(60_000) + "\n" + hindi(60_000)
+        assertTrue(fit(4096).sections(mixed)!!.size <= 24)
+    }
+
+    @Test
+    fun aSectionWritesAsMuchAsBeforeWhereThatFits() {
+        val before = "You are condensing one section of a longer meeting transcript. Write compact " +
+            "notes (up to 8 short bullets) capturing decisions, action items with their owners, key " +
+            "facts and numbers, and what was discussed. No preamble, no commentary."
+        assertEquals(listOf("system" to before, "user" to "text"), PromptShaping.sectionPrompt("text"))
+        for ((window, most) in listOf(8192 to 21, 4096 to 9)) {
+            for (sections in 1..most) {
+                assertEquals("$sections at $window", 220, fit(window).sectionReply(sections))
+            }
+            // Above that each gets its share, and is asked for no more than it holds.
+            var last = 220
+            for (sections in most + 1..200) {
+                val share = fit(window).sectionReply(sections)
+                assertTrue("$sections at $window: $share", share <= last && share >= 60)
+                last = share
+            }
+            assertTrue(fit(window).sectionReply(most + 1) < 220)
+            assertEquals(60, last)
+        }
+        val run = run(8192, ask(english(180_000), "Who?"), english(180_000))
+        assertEquals(12, run.sections.size)
+        assertEquals(setOf(220), run.allowed)
+        assertEquals(before, PromptShaping.sectionPrompt("text", 220)[0].second)
+        assertEquals(
+            before.replace("up to 8 short", "up to 4 short"),
+            PromptShaping.sectionPrompt("text", 121)[0].second
+        )
+    }
+
+    @Test
+    fun theNotesDependOnTheTranscriptAndNotOnTheQuestion() {
+        // They are kept for the next question, under the model, its window
+        // and the transcript.
+        val transcript = chinese(60_000)
+        val prompts = listOf(
+            ask(transcript, "Who?"),
+            ask(transcript, questions[3], questions.take(3).map { it to english(400) }, summary = longSummary),
+            listOf("system" to "Summarise the meeting.", "user" to "Transcript:\n$transcript")
+        )
+        val runs = prompts.map { run(4096, it, transcript) }
+        for (run in runs) {
+            assertEquals(runs[0].sections, run.sections)
+            assertEquals(runs[0].replies, run.replies)
+        }
+    }
+
+    @Test
+    fun wherePartOfTheNotesMustGoItIsTheMiddleAndMarked() {
+        // Ten hours at 4096: notes of under 60 tokens would say nothing.
+        val transcript = english(600_000)
+        val run = run(4096, ask(transcript, "Who?", summary = longSummary), transcript)
+        assertTrue("read whole", transcript == run.sections.joinToString(""))
+        assertEquals(setOf(60), run.allowed)
+        assertTrue(tokens(run.final) <= limit(4096))
+        val final = run.final[0].second
+        assertTrue(final.contains(PromptShaping.OMISSION_MARKER))
+        assertTrue(final.contains(run.replies.first()))
+        assertTrue(final.contains(run.replies.last()))
     }
 
     @Test

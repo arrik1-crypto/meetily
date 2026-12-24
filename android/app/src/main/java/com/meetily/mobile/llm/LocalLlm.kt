@@ -19,7 +19,7 @@ object LocalLlm {
 
     private const val TAG = "LocalLlm"
 
-    private const val MAX_REPLY_TOKENS = 700
+    private const val MAX_REPLY_TOKENS = PromptShaping.REPLY_TOKENS
 
     /**
      * Reply budget for the one retry after a model talks itself out of an
@@ -381,7 +381,8 @@ object LocalLlm {
 
     /**
      * [condense] through [condensedCache]; caller holds [lock]. Keyed by the
-     * window as well as the model, since the window sets the section size.
+     * window as well as the model: the two and the text set the sections and
+     * how long the notes of each may be, and nothing else does.
      */
     private fun condenseCached(modelKey: String, payload: String, fit: PromptFit): String? {
         val key = cacheKey("$modelKey@$loadedCtx", payload)
@@ -408,24 +409,14 @@ object LocalLlm {
      * called with [lock] held and the model loaded; the thread budget is
      * re-applied per section because a recording can start mid-summary.
      */
-    private fun condense(content: String, fit: PromptFit): String? = PromptShaping.condense(
-        content = content,
-        charBudget = PromptShaping.charBudget(loadedCtx),
-        chunkChars = PromptShaping.mapChunkChars(loadedCtx),
-        generate = { messages, replyTokens ->
-            applyThreadBudget()
-            // Fitted like the final pass, should a section still be too
-            // long: an overflowing one came back as "(section notes
-            // unavailable)", which reads like the model failing rather than
-            // the prompt never having fitted.
-            LlamaBridge.generate(
-                ptr, pack(fit.shape(messages, messages.last().second, replyTokens)), replyTokens
-            )?.trim().orEmpty()
-        },
+    private fun condense(content: String, fit: PromptFit): String? = fit.condense(
+        content,
         onSection = { index, total -> stageListener?.invoke(index, total) },
-        shouldStop = { stopRequested() },
-        sections = fit.sections(content)
-    )
+        shouldStop = { stopRequested() }
+    ) { messages, replyTokens ->
+        applyThreadBudget()
+        LlamaBridge.generate(ptr, pack(messages), replyTokens)?.trim().orEmpty()
+    }
 
     /** @see PromptShaping.splitIntoChunks — kept here so callers and tests don't move. */
     fun splitIntoChunks(text: String, maxChars: Int, maxChunks: Int): List<String> =
