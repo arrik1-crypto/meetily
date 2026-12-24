@@ -160,7 +160,15 @@ android {
     // languages are all ones the app lacks (issuetracker b/399131926; AGP
     // only stops writing it in 9.0.0-beta04). LocaleConfigTest keeps the
     // generation off until then. A translation adds its <locale> to that file
-    // along with its values-xx folder.
+    // along with its values-xx folder, and its qualifier to localeFilters.
+    androidResources {
+        // The languages the app is written in, and no others. AndroidX,
+        // Material and the Play services libraries bring their own few texts
+        // in about 90 languages: over 1 MB of resource table, for a screen
+        // reader or a dialog that switched language inside an English app.
+        // A translation adds its values-xx qualifier (LocaleConfigTest).
+        localeFilters += listOf("en")
+    }
 }
 
 dependencies {

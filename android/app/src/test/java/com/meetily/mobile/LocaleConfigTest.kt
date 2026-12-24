@@ -141,8 +141,38 @@ class LocaleConfigTest {
      */
     @Test
     fun theListNamesExactlyTheAppsLanguages() {
+        // Resource qualifiers as BCP 47 tags: pt-rBR is pt-BR, b+sr+Latn is sr-Latn.
+        val languages = translationQualifiers()
+            .map { it.removePrefix("b+").replace('+', '-').replace("-r", "-") }
+            .toSet()
+        val listed = listedLocales()
+        assertEquals(listed.size, listed.toSet().size)
+        assertEquals(languages + "en-US", listed.toSet())
+    }
+
+    /**
+     * The build keeps the libraries' texts, and the app's own, only in the
+     * languages of localeFilters. A values-xx folder missing from it would be
+     * dropped from the APK without a word, and the language settings would
+     * offer a translation that is not there.
+     */
+    @Test
+    fun theBuildKeepsExactlyTheAppsLanguages() {
+        val lists = Regex("""^\s*localeFilters\s*\+=\s*listOf\(([^)]*)\)""", RegexOption.MULTILINE)
+            .findAll(gradle()).toList()
+        assertEquals("one localeFilters line in app/build.gradle.kts", 1, lists.size)
+        val filters = Regex(""""([^"]+)"""").findAll(lists.single().groupValues[1])
+            .map { it.groupValues[1] }.toList()
+        assertEquals(filters.size, filters.toSet().size)
+        assertEquals(translationQualifiers() + "en", filters.toSet())
+        // The older spelling would filter a second time.
+        assertFalse(Regex("""resourceConfigurations|resConfigs?\b""").containsMatchIn(gradle()))
+    }
+
+    /** The language qualifier of every values-xx folder the app has: "pt-rBR", "b+sr+Latn". */
+    private fun translationQualifiers(): Set<String> {
         val uiModes = setOf("car", "desk")
-        val languages = moduleFile("src/main/res").listFiles().orEmpty()
+        return moduleFile("src/main/res").listFiles().orEmpty()
             .filter { it.isDirectory && it.name.startsWith("values-") }
             .mapNotNull { dir ->
                 val qualifier = dir.name.removePrefix("values-")
@@ -150,11 +180,6 @@ class LocaleConfigTest {
                     .find(qualifier) ?: return@mapNotNull null
                 match.groupValues[1].takeUnless { it in uiModes }
             }
-            // Resource qualifiers as BCP 47 tags: pt-rBR is pt-BR, b+sr+Latn is sr-Latn.
-            .map { it.removePrefix("b+").replace('+', '-').replace("-r", "-") }
             .toSet()
-        val listed = listedLocales()
-        assertEquals(listed.size, listed.toSet().size)
-        assertEquals(languages + "en-US", listed.toSet())
     }
 }
