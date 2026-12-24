@@ -659,13 +659,16 @@ static size_t utf8_complete_len(const char *buf, size_t len) {
  *    for llama.cpp's chunked and symmetric windows), so the prefix is still
  *    usable while pos_min <= n_reuse - n_swa, one position stricter than
  *    the test llama-server makes before reusing a sliding-window cache.
- *    The cache keeps about its last n_swa + n_ubatch positions, so an Ask
+ *    The cache keeps about its last n_swa + n_ubatch positions. An Ask
  *    follow-up (the previous prompt again, then its answer and the new
- *    question) passes while that answer was shorter than about n_ubatch
- *    (512) tokens. Otherwise the tokens before the window are gone, a
- *    partial reuse would decode past a hole, and this returns false:
- *    generateBytes then clears the cache and reads the whole prompt again.
- *    Slower, never wrong.
+ *    question) normally shares them all, since the answer's tokens are in
+ *    llm->cached too, and passes however long that answer was. A prompt
+ *    that differs earlier (the answer worded or tokenised differently, the
+ *    transcript cut elsewhere) passes only while the difference is within
+ *    about n_ubatch (512) tokens of the end. Otherwise the tokens before
+ *    the window are gone, a partial reuse would decode past a hole, and
+ *    this returns false: generateBytes then clears the cache and reads the
+ *    whole prompt again. Slower, never wrong.
  */
 static bool prefix_still_cached(llama_pos pos_min, llama_pos pos_max,
                                 int32_t n_reuse, int32_t n_swa) {

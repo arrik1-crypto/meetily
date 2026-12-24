@@ -13,11 +13,13 @@ package com.meetily.mobile.llm
  * worked out from the count.
  *
  * What gives way is the bulk text (the transcript, or the notes condensed
- * from it), never the instructions, the user's notes or the question around
- * it. Where it is cut does not depend on the question or on how long the
- * earlier answers are, short of a large step ([reserveFor]): the engine reuses
- * the prompt it read last up to the first difference, so a cut that moved
- * with every question made it read everything after the cut again.
+ * from it), not the instructions, the user's notes or the question around
+ * it, as long as those fit by themselves; where they do not, [shape] cuts
+ * the longest message. The place of the cut does not depend on the question
+ * or on how long the earlier answers are, short of a large step
+ * ([reserveFor]): the engine reuses the prompt it read last up to the first
+ * difference, so a cut that moved with every question made it read
+ * everything after the cut again.
  *
  * Wherever [count] cannot tell, the estimate applies as it always did.
  * Pure; unit-tested with a stand-in tokenizer.
@@ -148,8 +150,9 @@ internal class PromptFit(
      * notes are kept for the next question. The third left over holds the
      * instructions, a summary of 600 tokens and an ordinary question. More
      * than [PromptShaping.MAP_REPLY_TOKENS] is never needed, and under
-     * [MIN_SECTION_REPLY] notes say nothing: beyond about 30 sections of a
-     * 4096-token window the middle is cut after all, and marked.
+     * [MIN_SECTION_REPLY] notes say nothing: beyond about 38 sections of a
+     * 4096-token window, over eight hours of English, the middle is cut
+     * after all, and marked.
      */
     fun sectionReply(sections: Int): Int {
         val room = limit(PromptShaping.REPLY_TOKENS) * 2 / 3

@@ -211,8 +211,9 @@ object LocalLlm {
      *
      * [payload] names the bulk text (in practice the transcript) as it
      * appears inside one of the messages. It is the only thing map-reduce
-     * may condense or cut: instructions, output formats, the question and
-     * the user's own notes around it stay verbatim. No payload, no
+     * may condense, and the first to be cut: instructions, output formats,
+     * the question and the user's own notes around it stay verbatim as long
+     * as they fit by themselves; see [PromptFit.shape]. No payload, no
      * map-reduce — the prompt is then only middle-trimmed to fit.
      *
      * [reader] is the key of the screen that shows the answer, where the
