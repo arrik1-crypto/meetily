@@ -84,12 +84,14 @@ typedef struct {
     struct llama_context *ctx;
     struct llama_sampler *smpl;
     /*
-     * The prompt tokens whose KV entries are still valid in ctx, from the
-     * previous generate(). An Ask follow-up repeats the same system message
-     * (summary plus transcript, thousands of tokens) with only the tail
-     * changed, so everything up to the first differing token is reused
-     * instead of decoded again. n_cached is 0 whenever the cache state is
-     * unknown: after an abort, a failure, or a fresh load.
+     * The tokens whose KV entries are still valid in ctx, from the previous
+     * generate(): its prompt, then its reply. cached[i] is the token that
+     * was decoded at position i. An Ask follow-up repeats the same system
+     * message (summary plus transcript, thousands of tokens), the earlier
+     * questions and their answers with only the tail changed, so everything
+     * up to the first differing token is reused instead of decoded again.
+     * n_cached is 0 whenever the cache state is unknown: after a prompt that
+     * was stopped or failed, or a fresh load.
      */
     llama_token *cached;
     int32_t n_cached;
@@ -163,7 +165,7 @@ static bool keep_weights_mapped(void) {
 JNIEXPORT jlong JNICALL
 Java_com_meetily_mobile_llm_LlamaBridge_initModel(
         JNIEnv *env, jobject thiz, jstring model_path, jint n_ctx, jint n_threads,
-        jboolean full_swa_cache) {
+        jboolean full_swa_cache, jboolean f16_cache) {
     (void) thiz;
     const char *path = (*env)->GetStringUTFChars(env, model_path, NULL);
     if (path == NULL) return 0;
@@ -208,18 +210,38 @@ Java_com_meetily_mobile_llm_LlamaBridge_initModel(
     cparams.abort_callback_data = NULL;
 
     /*
-     * Quantize the KV cache to q8_0: at 4096 ctx on a 7-9B model this frees
-     * roughly half a gigabyte versus fp16, which is the difference between
-     * surviving and being LMK-killed on 12 GB phones. Flash attention is
-     * required for a quantized V cache. If any model/device combination
-     * rejects this configuration, fall back to default fp16 KV below.
+     * The type of the KV cache. q8_0 for most models: at 4096 ctx on a 7-9B
+     * model this frees roughly half a gigabyte versus fp16, which is the
+     * difference between surviving and being LMK-killed on 12 GB phones.
+     *
+     * F16 where Kotlin asks for it: a small model on a phone with room
+     * (DeviceFit.llmPlan). ggml's fast matrix path for attention takes F16
+     * keys and values but not q8_0 ones (ggml-cpu/ops.cpp,
+     * ggml_compute_forward_flash_attn_ext_f16), and long prompts are read
+     * much faster on it. Not for sliding-window models (n_swa > 0): they
+     * gained nothing from it when measured, and would still pay the memory.
+     *
+     * Flash attention stays on for both: a quantized V cache requires it,
+     * and the fast F16 path is inside it. If a model/device combination
+     * rejects F16, q8_0 is next; if it rejects that too, default fp16 KV
+     * with flash attention left to llama.cpp.
      */
+    const bool try_f16 = f16_cache && n_swa <= 0;
+    const char *cache_type = try_f16 ? "F16" : "q8_0";
     cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
-    cparams.type_k = GGML_TYPE_Q8_0;
-    cparams.type_v = GGML_TYPE_Q8_0;
+    cparams.type_k = try_f16 ? GGML_TYPE_F16 : GGML_TYPE_Q8_0;
+    cparams.type_v = try_f16 ? GGML_TYPE_F16 : GGML_TYPE_Q8_0;
     struct llama_context *ctx = llama_init_from_model(model, cparams);
+    if (ctx == NULL && try_f16) {
+        LOGI("F16 KV + flash-attn rejected; retrying with q8_0");
+        cache_type = "q8_0";
+        cparams.type_k = GGML_TYPE_Q8_0;
+        cparams.type_v = GGML_TYPE_Q8_0;
+        ctx = llama_init_from_model(model, cparams);
+    }
     if (ctx == NULL) {
         LOGI("q8_0 KV + flash-attn rejected; retrying with default cache");
+        cache_type = "F16 (default attention)";
         cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
         cparams.type_k = GGML_TYPE_F16;
         cparams.type_v = GGML_TYPE_F16;
@@ -250,9 +272,9 @@ Java_com_meetily_mobile_llm_LlamaBridge_initModel(
     llm->cached = NULL;
     llm->n_cached = 0;
     llm->n_swa = n_swa;
-    LOGI("local model loaded (n_ctx=%u, requested %d, trained %d; n_swa=%d, %s SWA cache)",
+    LOGI("local model loaded (n_ctx=%u, requested %d, trained %d; n_swa=%d, %s SWA cache; %s KV)",
          llama_n_ctx(ctx), (int) n_ctx, (int) n_ctx_train, (int) n_swa,
-         n_swa <= 0 ? "no" : (cparams.swa_full ? "full" : "small"));
+         n_swa <= 0 ? "no" : (cparams.swa_full ? "full" : "small"), cache_type);
     return (jlong) (intptr_t) llm;
 }
 
@@ -637,13 +659,16 @@ static size_t utf8_complete_len(const char *buf, size_t len) {
  *    for llama.cpp's chunked and symmetric windows), so the prefix is still
  *    usable while pos_min <= n_reuse - n_swa, one position stricter than
  *    the test llama-server makes before reusing a sliding-window cache.
- *    The cache keeps about its last n_swa + n_ubatch positions, so an Ask
+ *    The cache keeps about its last n_swa + n_ubatch positions. An Ask
  *    follow-up (the previous prompt again, then its answer and the new
- *    question) passes while that answer was shorter than about n_ubatch
- *    (512) tokens. Otherwise the tokens before the window are gone, a
- *    partial reuse would decode past a hole, and this returns false:
- *    generateBytes then clears the cache and reads the whole prompt again.
- *    Slower, never wrong.
+ *    question) normally shares them all, since the answer's tokens are in
+ *    llm->cached too, and passes however long that answer was. A prompt
+ *    that differs earlier (the answer worded or tokenised differently, the
+ *    transcript cut elsewhere) passes only while the difference is within
+ *    about n_ubatch (512) tokens of the end. Otherwise the tokens before
+ *    the window are gone, a partial reuse would decode past a hole, and
+ *    this returns false: generateBytes then clears the cache and reads the
+ *    whole prompt again. Slower, never wrong.
  */
 static bool prefix_still_cached(llama_pos pos_min, llama_pos pos_max,
                                 int32_t n_reuse, int32_t n_swa) {
@@ -760,10 +785,16 @@ Java_com_meetily_mobile_llm_LlamaBridge_generateBytes(
     }
     /*
      * The prompt is now fully in the cache, so remember it for the next
-     * call. Tokens generated below are appended after it; the next call's
-     * seq_rm drops those along with anything else past the shared prefix.
+     * call, and with it each token of the reply once that has been decoded
+     * below. A next prompt that words the reply differently (it is trimmed,
+     * and tokenised again as history) stops matching there, and its seq_rm
+     * drops that along with anything else past the shared prefix.
      */
-    llm->cached = tokens;
+    llama_token *with_reply = max_tokens > 0
+            ? (llama_token *) realloc(tokens, sizeof(llama_token) *
+                                              ((size_t) n_prompt + (size_t) max_tokens))
+            : NULL;
+    llm->cached = with_reply != NULL ? with_reply : tokens;
     llm->n_cached = n_prompt;
 
     /* Sample until EOG or budget. */
@@ -837,6 +868,8 @@ Java_com_meetily_mobile_llm_LlamaBridge_generateBytes(
             forget_cache(llm);
             break;
         }
+        /* Room for max_tokens of them, and this loop decodes no more. */
+        if (with_reply != NULL) llm->cached[llm->n_cached++] = tok;
     }
 
     /*

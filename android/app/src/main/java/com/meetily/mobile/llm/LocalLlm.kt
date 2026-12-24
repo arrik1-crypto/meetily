@@ -11,14 +11,15 @@ import java.util.concurrent.ConcurrentHashMap
  * The embedded on-device chat engine. Keeps one model loaded (lazily, per
  * selected key) and serializes generations; [release] drops it on memory
  * pressure or model switch, and an idle timer drops it [IDLE_RELEASE_MS]
- * after the last generation. LlmClient routes here instead of HTTP when the
+ * after the last generation, or later while its answer is being read
+ * ([IdleHold]). LlmClient routes here instead of HTTP when the
  * AI engine setting is "local" — no socket is ever opened for local chat.
  */
 object LocalLlm {
 
     private const val TAG = "LocalLlm"
 
-    private const val MAX_REPLY_TOKENS = 700
+    private const val MAX_REPLY_TOKENS = PromptShaping.REPLY_TOKENS
 
     /**
      * Reply budget for the one retry after a model talks itself out of an
@@ -42,6 +43,9 @@ object LocalLlm {
      * Guarded by [lock].
      */
     private var loadedCtx = 0
+
+    /** [DeviceFit.LlmPlan.ramTight] of the plan the model was loaded with. Guarded by [lock]. */
+    private var loadedTight = true
 
     /**
      * The window each model was trained on (n_ctx_train), by key, for the
@@ -118,13 +122,27 @@ object LocalLlm {
      */
     const val IDLE_RELEASE_MS = 60_000L
 
+    /** [IDLE_RELEASE_MS], while the screen that asked is in front of the user; see [IdleHold]. */
+    const val READER_RELEASE_MS = 300_000L
+
     /**
-     * Frees the model [IDLE_RELEASE_MS] after the last [chat] finished.
-     * Cancelled when a chat takes the lock, re-armed when it lets go, so a
-     * busy model is never on the clock. Created lazily and pure JVM, so the
-     * unit tests that touch this object never start a thread.
+     * Frees the model [IDLE_RELEASE_MS] after the last [chat] finished,
+     * later while [IdleHold] says so. Cancelled when a chat takes the lock,
+     * re-armed when it lets go, so a busy model is never on the clock.
+     * Created lazily and pure JVM, so the unit tests that touch this object
+     * never start a thread.
      */
-    private val idleRelease by lazy { IdleReleaseTimer(IDLE_RELEASE_MS) { releaseIfIdle() } }
+    private val idleRelease by lazy {
+        IdleHold(
+            IdleReleaseTimer(IDLE_RELEASE_MS) { releaseIfIdle() }, IDLE_RELEASE_MS, READER_RELEASE_MS
+        )
+    }
+
+    /** A screen that asks is in front of the user, from its onStart; [key] as in [IdleHold]. */
+    fun readerShown(key: String) = idleRelease.shown(key)
+
+    /** That screen has gone, from its onStop. */
+    fun readerGone(key: String) = idleRelease.gone(key)
 
     /**
      * Who a stop is for, and the native flag that carries it out.
@@ -193,14 +211,19 @@ object LocalLlm {
      *
      * [payload] names the bulk text (in practice the transcript) as it
      * appears inside one of the messages. It is the only thing map-reduce
-     * may condense: instructions, output formats, the question and the
-     * user's own notes around it stay verbatim. No payload, no map-reduce —
-     * the prompt is then only middle-trimmed to fit.
+     * may condense, and the first to be cut: instructions, output formats,
+     * the question and the user's own notes around it stay verbatim as long
+     * as they fit by themselves; see [PromptFit.shape]. No payload, no
+     * map-reduce — the prompt is then only middle-trimmed to fit.
+     *
+     * [reader] is the key of the screen that shows the answer, where the
+     * user may ask again ([IdleHold]); null for every other use.
      */
     fun chat(
         messages: JSONArray,
         allowMapReduce: Boolean = true,
-        payload: String? = null
+        payload: String? = null,
+        reader: String? = null
     ): String {
         val context = appContext
             ?: throw IllegalStateException("On-device AI is not initialized")
@@ -215,7 +238,7 @@ object LocalLlm {
             )
         }
 
-        var pairs = toPairs(messages)
+        val pairs = toPairs(messages)
 
         lock.lock()
         try {
@@ -226,9 +249,11 @@ object LocalLlm {
             // In use again: stop the idle clock. Inside the lock, so a chat
             // that was queued behind another cannot have the finishing one's
             // timer left running over it.
-            idleRelease.cancel()
+            idleRelease.busy()
             releasePending = false
             ensureLoaded(context, model)
+
+            val fit = PromptFit(loadedCtx, ::countTokens)
 
             // Map-reduce: when the prompt far exceeds the context, condense
             // the transcript section-by-section with the same model, then
@@ -239,27 +264,15 @@ object LocalLlm {
             // often the system prompt, and condensing it threw away the
             // instructions, meeting labels and required structure along with
             // the transcript, or squeezed the user's own notes into bullets.
-            val at = if (payload.isNullOrEmpty()) -1
-            else pairs.indexOfFirst { it.second.contains(payload) }
-            if (allowMapReduce && payload != null && at >= 0 &&
-                needsMapReduce(pairs.sumOf { it.second.length }, loadedCtx)
-            ) {
-                condenseCached(model.key, payload)?.let { condensed ->
-                    pairs = pairs.toMutableList().also {
-                        val content = it[at].second
-                        val start = content.indexOf(payload)
-                        it[at] = it[at].first to (
-                            content.substring(0, start) + condensed +
-                                content.substring(start + payload.length)
-                            )
-                    }
-                    stageListener?.invoke(0, 0)
-                }
+            val condense: ((String) -> String?)? = if (!allowMapReduce) null else { transcript ->
+                condenseCached(model.key, transcript, fit)
+                    ?.also { stageListener?.invoke(0, 0) }
             }
+            val prompt = fit.prepare(pairs, payload, MAX_REPLY_TOKENS, condense)
 
             applyThreadBudget()
             val raw = LlamaBridge.generate(
-                ptr, pack(fitToContext(pairs, MAX_REPLY_TOKENS)), MAX_REPLY_TOKENS
+                ptr, pack(fit.shape(prompt.messages, prompt.bulk, MAX_REPLY_TOKENS)), MAX_REPLY_TOKENS
             )?.trim().orEmpty()
             val reply = stripThinking(raw)
             if (reply.isNotBlank()) return reply
@@ -283,8 +296,9 @@ object LocalLlm {
                 LlamaBridge.generate(
                     ptr,
                     pack(
-                        fitToContext(
-                            pairs + Pair("system", NO_DELIBERATION),
+                        fit.shape(
+                            prompt.messages + Pair("system", NO_DELIBERATION),
+                            prompt.bulk,
                             RETRY_REPLY_TOKENS
                         )
                     ),
@@ -301,11 +315,18 @@ object LocalLlm {
             // blocking its caller; honour it now, off the main thread.
             if (releasePending) freeLocked()
             val stillLoaded = ptr != 0L
+            val tight = loadedTight
             stops.exit()
             lock.unlock()
             // Every caller gets the idle release, not only the ones that
-            // remember to call release() themselves.
-            if (stillLoaded) idleRelease.schedule()
+            // remember to call release() themselves. No longer than it
+            // always was beside a recording, an import or another heavy
+            // job, which want the memory themselves.
+            if (stillLoaded) {
+                idleRelease.finished(
+                    reader, roomy = !tight && com.meetily.mobile.JobGate.canStartBatch()
+                )
+            }
         }
     }
 
@@ -332,60 +353,19 @@ object LocalLlm {
     }
 
     /**
-     * Shapes [pairs] to a prompt that provably fits the context window,
-     * leaving room for [replyTokens].
-     *
-     * [PromptShaping.charBudget] is a chars-per-token ESTIMATE, calibrated
-     * on prose. A meeting transcript is close to the worst case for it —
-     * timestamps, speaker labels and proper nouns all tokenize far worse
-     * than three characters each — so the estimate ran optimistic and the
-     * prompt overflowed the window. llama.cpp then clamped it, and the
-     * clamp is invisible to this side: the summary simply came back empty.
-     *
-     * So measure instead of guessing, and shrink until it fits. Each pass
-     * scales the character budget by how far over the last one was, with a
-     * 10% margin so a near-miss converges rather than oscillating.
-     *
-     * Falls back to the estimate alone if the count is unavailable — an
-     * older native library without the export, or a tokenizer failure. That
-     * is the behaviour this replaces, so the fallback is never worse.
+     * What [messages] cost the loaded model, chat template included, or -1
+     * when they cannot be counted: an older native library without the
+     * export, or a tokenizer failure. [PromptFit] then goes by the estimate.
      */
-    private fun fitToContext(
-        pairs: List<Pair<String, String>>,
-        replyTokens: Int
-    ): List<Pair<String, String>> {
-        // Matches the native clamp: n_ctx - max_tokens - 8, with a little
-        // more held back so we land under it rather than exactly on it.
-        // loadedCtx is the window llama.cpp really created, so this agrees
-        // with that clamp even when the model's trained window cut ours.
-        val limit = loadedCtx - replyTokens - 64
-        var chars = PromptShaping.charBudget(loadedCtx, replyTokens)
-        var shaped = budgetMessages(pairs, chars)
-        repeat(4) {
-            val counted = try {
-                LlamaBridge.countTokens(ptr, pack(shaped))
-            } catch (_: Throwable) {
-                -1
-            }
-            if (counted <= 0 || counted <= limit) return shaped
-            val next = PromptShaping.shrinkBudget(chars, counted, limit)
-            // budgetMessages has floors of its own, so a budget it cannot
-            // honour would loop without shrinking anything. Stop and let the
-            // native middle-clamp catch what is left.
-            if (next >= chars) return shaped
-            chars = next
-            shaped = budgetMessages(pairs, chars)
-        }
-        return shaped
+    private fun countTokens(messages: List<Pair<String, String>>): Int = try {
+        LlamaBridge.countTokens(ptr, pack(messages))
+    } catch (_: Throwable) {
+        -1
     }
 
-    /**
-     * True when [length] characters of prompt are too long for one pass in
-     * [contextTokens] of window: middle-trimming would lose too much, so
-     * the payload is condensed per section instead.
-     */
+    /** @see PromptShaping.needsMapReduce — kept here so callers and tests don't move. */
     fun needsMapReduce(length: Int, contextTokens: Int): Boolean =
-        length > PromptShaping.mapReduceThreshold(contextTokens)
+        PromptShaping.needsMapReduce(length, contextTokens)
 
     /**
      * Condensed notes by (model, payload hash), most recent last. Section
@@ -402,12 +382,13 @@ object LocalLlm {
 
     /**
      * [condense] through [condensedCache]; caller holds [lock]. Keyed by the
-     * window as well as the model, since the window sets the section size.
+     * window as well as the model: the two and the text set the sections and
+     * how long the notes of each may be, and nothing else does.
      */
-    private fun condenseCached(modelKey: String, payload: String): String? {
+    private fun condenseCached(modelKey: String, payload: String, fit: PromptFit): String? {
         val key = cacheKey("$modelKey@$loadedCtx", payload)
         condensedCache[key]?.let { return it }
-        val condensed = condense(payload) ?: return null
+        val condensed = condense(payload, fit) ?: return null
         // A pass with a failed section is not worth keeping: the next run
         // may well manage that section, and a cache would pin the gap.
         if (!stopRequested() && !condensed.contains(PromptShaping.SECTION_UNAVAILABLE)) {
@@ -429,24 +410,14 @@ object LocalLlm {
      * called with [lock] held and the model loaded; the thread budget is
      * re-applied per section because a recording can start mid-summary.
      */
-    private fun condense(content: String): String? = PromptShaping.condense(
-        content = content,
-        charBudget = PromptShaping.charBudget(loadedCtx),
-        chunkChars = PromptShaping.mapChunkChars(loadedCtx),
-        generate = { messages, replyTokens ->
-            applyThreadBudget()
-            // Measured, like the final pass. A section chunk is 8k characters
-            // per 4K of window against the same estimate, so it overflows
-            // for the same reason — and an overflowing section came back as
-            // "(section notes unavailable)", which reads like the model
-            // failing rather than the prompt never having fitted.
-            LlamaBridge.generate(
-                ptr, pack(fitToContext(messages, replyTokens)), replyTokens
-            )?.trim().orEmpty()
-        },
+    private fun condense(content: String, fit: PromptFit): String? = fit.condense(
+        content,
         onSection = { index, total -> stageListener?.invoke(index, total) },
         shouldStop = { stopRequested() }
-    )
+    ) { messages, replyTokens ->
+        applyThreadBudget()
+        LlamaBridge.generate(ptr, pack(messages), replyTokens)?.trim().orEmpty()
+    }
 
     /** @see PromptShaping.splitIntoChunks — kept here so callers and tests don't move. */
     fun splitIntoChunks(text: String, maxChars: Int, maxChunks: Int): List<String> =
@@ -526,6 +497,7 @@ object LocalLlm {
         // phone. A small model gets 8K only where it still fits comfortably
         // with the larger KV cache; where it is tight, a sliding-window
         // model's (Gemma's) local layers get the small cache: llama_jni.c.
+        // A small model that is not tight gets its cache uncompressed.
         val plan = plan(context, model)
         // Before native code sees the file: llama.cpp picks its loader from
         // the file's own architecture entry, so a file that does not name
@@ -552,7 +524,7 @@ object LocalLlm {
         val loaded = try {
             LlamaBridge.initModel(
                 file.absolutePath,
-                plan.contextTokens, threads, !plan.ramTight
+                plan.contextTokens, threads, !plan.ramTight, plan.f16Cache
             )
         } catch (t: Throwable) {
             endWorkLocked()
@@ -564,6 +536,7 @@ object LocalLlm {
         }
         ptr = loaded
         loadedKey = model.key
+        loadedTight = plan.ramTight
         // The window llama.cpp really created: the request after the clamp
         // to the model's trained window (and its own rounding to 256).
         val actual = try {

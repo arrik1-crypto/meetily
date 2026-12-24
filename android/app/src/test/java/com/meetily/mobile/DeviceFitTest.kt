@@ -210,6 +210,61 @@ class DeviceFitTest {
     }
 
     @Test
+    fun onlyASmallModelWithRoomGetsTheUncompressedCache() {
+        val small = setOf("qwen2.5-0.5b", "qwen2.5-1.5b", "gemma3-1b", "qwen35-2b")
+        for (model in LocalLlmModels.ALL) {
+            for (gb in listOf(1, 2, 3, 4, 6, 8, 12, 16, 24)) {
+                val p = DeviceFit.llmPlan(model.fitNeed, device(gb))
+                assertEquals("${model.key} $gb GB", model.key in small && !p.ramTight, p.f16Cache)
+            }
+        }
+        assertTrue(plan("qwen2.5-1.5b", 6).f16Cache)
+        assertFalse(plan("qwen2.5-1.5b", 4).f16Cache)
+        assertFalse(plan("llama3.2-3b", 16).f16Cache)
+        assertFalse("unknown RAM", DeviceFit.llmPlan(need("qwen2.5-1.5b")!!, null).f16Cache)
+        // The size limit is SMALL_LLM_MAX_MB itself, and a small model held
+        // to the base window by its catalogue entry gets the cache too.
+        fun sized(mb: Int) = DeviceFit.llmPlan(
+            DeviceFit.llmNeed("m", mb, null, slowOnBaseline = false), device(16)
+        )
+        assertTrue(sized(DeviceFit.SMALL_LLM_MAX_MB).f16Cache)
+        assertFalse(sized(DeviceFit.SMALL_LLM_MAX_MB + 1).f16Cache)
+    }
+
+    @Test
+    fun theOverheadCoversTheUncompressedCache() {
+        // (attention layers, KV heads x head size) of the small models
+        // without sliding-window attention, which is all llama_jni.c gives
+        // the F16 cache to, and the compute buffer llama.cpp reserves for a
+        // 512-token batch: 320 MiB as logged for Qwen 2.5 1.5B, nearly all
+        // of it logits, 4 bytes for each of 151,936 vocabulary entries, and
+        // so about 510 for Qwen 3.5's 248,320. All of it is counted,
+        // although little was touched when measured.
+        val models = listOf(
+            Triple("qwen2.5-0.5b", 24 to 128, 320),
+            Triple("qwen2.5-1.5b", 28 to 256, 320),
+            Triple("qwen35-2b", 6 to 512, 510)
+        )
+        fun cacheMb(layers: Int, width: Int, window: Int, bytesOf32: Int): Double =
+            layers.toLong() * width * 2 * window * bytesOf32 / 32 / (1024.0 * 1024.0)
+        // F16 is 64 bytes for 32 numbers, q8_0 is 34: 224 and 119 MiB for
+        // Qwen 2.5 1.5B at 8K, the figures llama.cpp logs.
+        assertEquals(224.0, cacheMb(28, 256, 8192, 64), 0.01)
+        assertEquals(119.0, cacheMb(28, 256, 8192, 34), 0.01)
+        for ((key, shape, buffersMb) in models) {
+            val model = LocalLlmModels.byKey(key)
+            assertEquals(key, model.key)
+            val plans = listOf(2, 3, 4, 6, 8, 12, 16).map { plan(key, it) }.filter { it.f16Cache }
+            assertTrue("$key gets it somewhere", plans.isNotEmpty())
+            for (p in plans) {
+                val used = cacheMb(shape.first, shape.second, p.contextTokens, 64) + buffersMb
+                val budget = DeviceFit.llmRuntimeMb(model.sizeMb, p.contextTokens)
+                assertTrue("$key at ${p.contextTokens}: $used of $budget MB", used <= budget)
+            }
+        }
+    }
+
+    @Test
     fun aLargeModelAskingForMoreIsHeldTo4kUnder8Gb() {
         // No catalogue entry does this today; the rule holds if one does.
         val big = DeviceFit.llmNeed("big", 2020, null, slowOnBaseline = true, contextTokens = 8192)
