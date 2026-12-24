@@ -195,6 +195,23 @@ class AudioTroubleTest {
     }
 
     @Test
+    fun aLiveModelThatFailsOnAPhoneShortOfSpaceSaysBoth() {
+        val failed = function("private fun liveModelFailed(")
+        // From nothing said, or a level already said at the start is not
+        // said again for the file opened now.
+        val opened = failed.substringAfter("openAudioWriter()?.let { writer ->", "")
+            .substringBefore("\n            }\n")
+        val level = opened.indexOf("spaceLevel = RecordingSpace.Level.ENOUGH")
+        assertTrue(opened, opened.indexOf("audioNotice = null") in 0 until level)
+        assertTrue(opened, level < opened.indexOf("freeSpaceRead(session, freeAudioSpace())"))
+        // The model's sentence first, then the one about space.
+        val said = failed.substringAfterLast("setStatus(", "")
+        val model = said.indexOf("getString(R.string.services_live_model_failed, modelName)")
+        assertTrue(said, "listOfNotNull(" in said && ".joinToString(\" \")" in said)
+        assertTrue(said, model in 0 until said.indexOf("audioNotice?.let { getString(it.status) }"))
+    }
+
+    @Test
     fun aRecordingThatCouldSaveNothingIsNotStarted() {
         val start = function("private fun finishStartWhisper(")
         val look = start.indexOf("RecordingSpace.mayStart(free, audioOnly = mustKeepAudio)")

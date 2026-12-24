@@ -1634,8 +1634,10 @@ class RecordingService : Service() {
                 scheduleSave()
                 // Never refused here, only warned about: the meeting is
                 // under way. A file that could not be opened at the start
-                // is no longer missed.
+                // is no longer missed, and whatever was said about space
+                // then is said again.
                 audioNotice = null
+                spaceLevel = RecordingSpace.Level.ENOUGH
                 freeSpaceRead(session, freeAudioSpace())
             }
         }
@@ -1659,7 +1661,16 @@ class RecordingService : Service() {
             return
         }
         if (!finishing && !paused) {
-            setStatus(Status.LISTENING, getString(R.string.services_live_model_failed, modelName))
+            // And what there is to say about space, which this line would
+            // otherwise take the place of for good: a session of audio
+            // alone has no chunks whose end writes it again.
+            setStatus(
+                Status.LISTENING,
+                listOfNotNull(
+                    getString(R.string.services_live_model_failed, modelName),
+                    audioNotice?.let { getString(it.status) }
+                ).joinToString(" ")
+            )
         }
     }
 
