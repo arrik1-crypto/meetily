@@ -2,6 +2,7 @@ package com.meetily.mobile.summarize
 
 import com.meetily.mobile.R
 import com.meetily.mobile.data.PlainLine
+import com.meetily.mobile.data.QaEntry
 import com.meetily.mobile.llm.LocalLlm
 import com.meetily.mobile.llm.PromptShaping
 import com.meetily.mobile.security.EndpointApproval
@@ -489,7 +490,8 @@ object LlmClient {
         notes: String,
         summary: String,
         attendees: List<String>,
-        history: List<Pair<String, String>>,
+        /** The questions asked before this one, failed ones included: only answers are sent. */
+        history: List<QaEntry>,
         question: String,
         /** OutputLanguage.clause for an answer; "" leaves the prompt as it was. */
         languageClause: String = "",
@@ -517,7 +519,7 @@ object LlmClient {
         notes: String,
         summary: String,
         attendees: List<String>,
-        history: List<Pair<String, String>>,
+        history: List<QaEntry>,
         question: String,
         languageClause: String
     ): JSONArray {
@@ -545,9 +547,9 @@ object LlmClient {
 
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
-        for ((q, a) in history.takeLast(3)) {
-            messages.put(JSONObject().put("role", "user").put("content", q))
-            messages.put(JSONObject().put("role", "assistant").put("content", a))
+        for (entry in history.filter { it.isAnswer }.takeLast(3)) {
+            messages.put(JSONObject().put("role", "user").put("content", entry.question))
+            messages.put(JSONObject().put("role", "assistant").put("content", entry.answer))
         }
         return messages.put(JSONObject().put("role", "user").put("content", question))
     }

@@ -1513,7 +1513,10 @@ class MeetingDetailActivity : AppCompatActivity() {
             )
         }
         for (entry in m.qa) {
-            if (entry.answer.isNotBlank()) subjects.add(answerSubject(entry.question, entry.answer))
+            // A failed question's text is the app's own, not AI output.
+            if (entry.isAnswer && entry.answer.isNotBlank()) {
+                subjects.add(answerSubject(entry.question, entry.answer))
+            }
         }
         if (m.chapters.isNotEmpty()) {
             subjects.add(
@@ -2601,7 +2604,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         // in later.
         val report = AiReport.addButton(answerView, R.string.aisafety_report_short) {
             val shown = answerView.text.toString()
-            if (shown == getString(R.string.ask_thinking)) {
+            if (shown == getString(R.string.ask_thinking) || !QaEntry(question, shown).isAnswer) {
                 Toast.makeText(this, R.string.aisafety_nothing_to_report, Toast.LENGTH_SHORT).show()
             } else {
                 AiReport.show(this, answerSubject(question, shown))
@@ -2630,21 +2633,22 @@ class MeetingDetailActivity : AppCompatActivity() {
         val notes = m.notes
         val summary = m.summary
         val attendees = m.attendees.toList()
-        val history = m.qa.map { it.question to it.answer }
+        val history = m.qa.toList()
         val languageClause = com.meetily.mobile.summarize.OutputLanguage.clauseFor(
             com.meetily.mobile.summarize.OutputLanguage.Kind.ANSWER,
             settings.summaryLanguage, m.language, m.translated
         )
 
         Thread {
-            val answer = try {
-                LlmClient.ask(
+            val entry = try {
+                val answer = LlmClient.ask(
                     baseUrl, apiKey, model, localOnly, transcript, notes, summary,
                     attendees, history, question, languageClause,
                     reader = IdleHold.meeting(m.id)
                 )
+                QaEntry(question, answer)
             } catch (e: Exception) {
-                // Saved as the answer, so it is the endpoint's fixed sentence,
+                // Saved in the answer's place, so it is the endpoint's fixed sentence,
                 // never the error's own text: that can quote the API key, the
                 // address in full or the server's words.
                 val why = LocalNetworkUi.savedFailureText(this, e)
@@ -2653,14 +2657,17 @@ class MeetingDetailActivity : AppCompatActivity() {
                     } else {
                         LocalNetworkUi.endpointFailedText(this, baseUrl)
                     }
-                getString(R.string.ask_failed, why ?: getString(R.string.platform_error_unknown))
+                QaEntry(
+                    question,
+                    getString(R.string.ask_failed, why ?: getString(R.string.platform_error_unknown)),
+                    failed = true
+                )
             }
             // SAVE FIRST, on this thread, against the stored copy. A local
             // model can take minutes on a long transcript; rotating the phone
             // or backing out during it used to throw away both the answer and
             // the question, because the append only ran inside the UI hop
             // below — which returns early once the screen is gone.
-            val entry = QaEntry(question, answer)
             val saved = try {
                 store.mutate(m.id) { it.qa.add(entry) }
             } catch (_: Exception) {
@@ -2668,7 +2675,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                answerView.text = answer
+                answerView.text = entry.answer
                 askSend.isEnabled = true
                 if (saved) {
                     // Taken in from disk like any other background write;

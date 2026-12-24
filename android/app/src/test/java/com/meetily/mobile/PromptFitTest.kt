@@ -1,5 +1,6 @@
 package com.meetily.mobile
 
+import com.meetily.mobile.data.QaEntry
 import com.meetily.mobile.llm.PromptFit
 import com.meetily.mobile.llm.PromptPacking
 import com.meetily.mobile.llm.PromptShaping
@@ -62,7 +63,8 @@ class PromptFitTest {
     ): List<Pair<String, String>> {
         val array = LlmClient.askMessages(
             onDevice = true, body = transcript, notes = notes, summary = summary,
-            attendees = listOf("Priya", "Tom"), history = history, question = question,
+            attendees = listOf("Priya", "Tom"),
+            history = history.map { (q, a) -> QaEntry(q, a) }, question = question,
             languageClause = ""
         )
         return (0 until array.length()).map {
@@ -135,20 +137,20 @@ class PromptFitTest {
         val messages = ask(transcript, "What did we decide about the pilot?")
         assertTrue(messages.sumOf { it.second.length } > PromptShaping.charBudget(8192))
         val run = run(8192, messages, transcript)
-        assertEquals(messages, run.final)
-        assertEquals(emptyList<String>(), run.sections)
+        assertTrue("whole", messages == run.final)
+        assertTrue(run.sections.isEmpty())
         assertTrue(run.final[0].second.contains(transcript))
         // The same holds for a shorter one in the smaller window.
         val short = english(9_500)
         val at4k = ask(short, "What did we decide about the pilot?")
         assertTrue(at4k.sumOf { it.second.length } > PromptShaping.charBudget(4096))
-        assertEquals(at4k, run(4096, at4k, short).final)
+        assertTrue("whole at 4K", at4k == run(4096, at4k, short).final)
     }
 
     @Test
     fun aPromptWithoutANamedTextIsSentWholeWhenItFitsAndCutWhenNot() {
         val fits = listOf("system" to english(28_000), "user" to "Write my digest.")
-        assertEquals(fits, fit(8192).shape(fits, null, reply))
+        assertTrue("whole", fits == fit(8192).shape(fits, null, reply))
         for (records in listOf(english(60_000), chinese(18_000))) {
             val over = listOf("system" to records, "user" to "Write my digest.")
             val shaped = fit(8192).shape(over, null, reply)
@@ -172,7 +174,7 @@ class PromptFitTest {
                 val run = run(window, messages, transcript)
                 val name = "$chars characters at $window"
                 // Every character was read by exactly one section pass...
-                assertEquals(name, transcript, run.sections.joinToString(""))
+                assertTrue("$name: read whole", transcript == run.sections.joinToString(""))
                 assertTrue(name, run.sections.size > 1)
                 // ...and every section's notes by the last one.
                 assertTrue(name, tokens(run.final) <= limit(window))
@@ -192,8 +194,8 @@ class PromptFitTest {
             val expected = PromptShaping.splitIntoChunks(
                 transcript, PromptShaping.mapChunkChars(window), PromptShaping.MAP_MAX_CHUNKS
             )
-            assertEquals(expected, fit(window).sections(transcript))
-            assertEquals(expected, run(window, ask(transcript, "Who?"), transcript).sections)
+            assertTrue("$window", expected == fit(window).sections(transcript))
+            assertTrue("$window", expected == run(window, ask(transcript, "Who?"), transcript).sections)
         }
     }
 
@@ -202,12 +204,12 @@ class PromptFitTest {
         // Half English, half Chinese: sections sized for the average are too
         // long for the Chinese half.
         val mixed = english(60_000) + "\n" + "议".repeat(30_000)
-        assertEquals(mixed, run(8192, ask(mixed, "?"), mixed).sections.joinToString(""))
+        assertTrue("mixed", mixed == run(8192, ask(mixed, "?"), mixed).sections.joinToString(""))
         // More than twelve sections can hold: split further, not cut.
         val day = chinese(200_000)
         val run = run(8192, ask(day, "?"), day)
         assertTrue("${run.sections.size}", run.sections.size > PromptShaping.MAP_MAX_CHUNKS)
-        assertEquals(day, run.sections.joinToString(""))
+        assertTrue("a day", day == run.sections.joinToString(""))
     }
 
     @Test
@@ -243,7 +245,7 @@ class PromptFitTest {
                     }
                     else -> {
                         condensed++
-                        assertEquals(name, transcript, run.sections.joinToString(""))
+                        assertTrue("$name: read whole", transcript == run.sections.joinToString(""))
                     }
                 }
                 previous = now
@@ -355,7 +357,7 @@ class PromptFitTest {
                     assertTrue(name, messages[0].second.length - kept <= transcript.length * 12 / 100)
                 } else {
                     condensed = true
-                    assertEquals(name, transcript, run.sections.joinToString(""))
+                    assertTrue("$name: read whole", transcript == run.sections.joinToString(""))
                 }
             }
             assertTrue("$window", condensed)
