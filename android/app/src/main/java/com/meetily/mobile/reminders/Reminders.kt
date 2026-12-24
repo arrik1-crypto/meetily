@@ -810,24 +810,26 @@ object Reminders {
     /**
      * [rescheduleAll], but only when something has cleared this app's alarms.
      *
-     * Called on every process start, and the process is cold-started all day
-     * by background triggers — calendar syncs, the hourly sweep, charger
-     * events, the widget. Alarms survive process death and app updates; a
-     * reboot (BootReceiver re-arms) or a force-stop clears them, and both
-     * also discard every PendingIntent the app holds. So a far-future
-     * sentinel alarm that is still registered proves those did not happen.
+     * Called on every process start. With meeting nudges on, calendar syncs
+     * and the hourly sweep start the process all day; with them off (the
+     * default) neither does, and days can pass between two starts. Alarms
+     * survive process death and app updates; a reboot (BootReceiver re-arms)
+     * or a force-stop clears them, and both also discard every PendingIntent
+     * the app holds. So a far-future sentinel alarm that is still registered
+     * proves those did not happen.
      *
      * Revoking "Alarms & reminders" clears only the app's exact alarms, and
      * kills the process: the reminders went, and the sentinel, armed
      * inexact, stayed, so they were never re-armed. Whether the last full
      * re-arm had exact alarms is therefore kept too, and any change of it
      * re-arms everything (which also turns inexact reminders exact once the
-     * user allows exact alarms). So does a start that finds no record of
-     * what is armed: the first one after an update from a build that armed
-     * one alarm per reminder, whose alarms beyond the nearest [MAX_ARMED]
-     * are cancelled by that pass. Otherwise the action-item re-arm — a
-     * pass over every meeting file — is skipped unless a reminder waits
-     * for a free place ([topUp]).
+     * user allows exact alarms) at the next start, which with nudges off is
+     * usually the next time the app is opened. So does a start that finds no
+     * record of what is armed: the first one after an update from a build
+     * that armed one alarm per reminder, whose alarms beyond the nearest
+     * [MAX_ARMED] are cancelled by that pass. Otherwise the action-item
+     * re-arm — a pass over every meeting file — is skipped unless a reminder
+     * waits for a free place ([topUp]).
      */
     fun rescheduleAllIfCleared(context: Context) {
         pruneDeliveries(context)

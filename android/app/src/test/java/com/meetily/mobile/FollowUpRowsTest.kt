@@ -166,5 +166,14 @@ class FollowUpRowsTest {
         assertTrue(bind, cleared >= 0 && cleared < bind.indexOf("check.isChecked = ticked"))
         assertTrue(bind, "showTicked(ticked)" in bind)
         assertTrue(bind, "A11y.labelLongClick(itemView, getString(R.string.a11y_open_meeting))" in bind)
+        // Nor keep that item's line through its text, or its greyed-out box.
+        val look = screen.substringAfter("private fun showTicked(ticked: Boolean)", "").substringBefore("\n        }\n")
+        assertTrue(look, "text.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()" in look)
+        assertTrue(look, "check.isEnabled = !ticked" in look)
+        // A tick reaches the rows before its write is queued, so the row
+        // stays ticked when scrolled back and leaves Share and Export at once.
+        val complete = screen.substringAfter("private fun completeItem(", "").substringBefore("\n    }\n")
+        val ticks = complete.indexOf("rows.tick(item)")
+        assertTrue(complete, ticks >= 0 && ticks < complete.indexOf("loader.execute"))
     }
 }

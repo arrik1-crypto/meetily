@@ -43,7 +43,7 @@ class RecapApp : Application() {
         SystemSoundsGuard.install(this)
         // Re-arm reminder alarms when a force-stop has cleared them (a reboot
         // is BootReceiver's). Not unconditionally: this runs on every cold
-        // start, most of them from background broadcasts, and the full re-arm
+        // start, those from background broadcasts too, and the full re-arm
         // reads every meeting file to find a handful of reminders. Caught
         // here as well as inside: thrown on this thread it would end the
         // process at every start.

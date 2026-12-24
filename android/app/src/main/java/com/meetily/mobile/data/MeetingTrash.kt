@@ -10,20 +10,20 @@ import java.io.File
  * (RetentionRunner.runAutomatic) or the check at app start (RecapApp),
  * whichever comes first. It can be restored until then, or erased sooner.
  *
- * The meeting's own file is moved, unchanged, out of filesDir/meetings into
- * filesDir/[DIR] (MeetingStore.moveOut, one rename under the store's write
- * lock); the date travels in its name (Trash). Its audio, clear-voice copy,
- * photos, attachments and staged drafts stay where they are until it is
- * restored or erased. A move rather than a flag on the meeting, so that no
- * reader has to remember to leave deleted meetings out: MeetingStore's
- * listings and scans (list, listCards, listPartial, forEachPartial,
- * lightScan), load, loadLight, loadListed, loadStaged and exists only ever
- * look in filesDir/meetings, and every screen, search, job, reminder, digest,
- * export and backup reads meetings through them (BackupManager zips that
- * directory's own files, and leaves out the files deleted meetings name:
- * [held]). A job still holding the meeting cannot write it back
- * (MeetingStore's tombstones, as for a delete), and work queued for it is
- * dropped as it moves here.
+ * The meeting's own file is moved, unchanged, out of filesDir/meetings
+ * into filesDir/[DIR] (MeetingStore.moveOut, one rename under the store's
+ * write lock); the date travels in its name (Trash). Its audio,
+ * clear-voice copy, photos, attachments and staged drafts stay where they
+ * are until it is restored or erased. A move rather than a flag on the
+ * meeting, so that no reader has to remember to leave deleted meetings
+ * out: MeetingStore's listings and scans (list, listCards, forEachCard,
+ * listPartial, forEachPartial, lightScan), load, loadLight, loadListed,
+ * loadStaged and exists only ever look in filesDir/meetings, and every
+ * screen, search, job, reminder, digest, export and backup reads meetings
+ * through them (BackupManager zips that directory's own files, and leaves
+ * out the files deleted meetings name: [held]). A job still holding the
+ * meeting cannot write it back (MeetingStore's tombstones, as for a
+ * delete), and work queued for it is dropped as it moves here.
  *
  * Erasing goes through one function ([erase]) for the daily purge, "Delete
  * permanently" and "Empty", and that removes the same files as deleting a
