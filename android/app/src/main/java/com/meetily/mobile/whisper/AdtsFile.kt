@@ -1,0 +1,126 @@
+package com.meetily.mobile.whisper
+
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+
+/**
+ * [MeetingAudioWriter]'s file: AAC frames, each behind its own ADTS header,
+ * collected in memory and written about every 8 seconds.
+ *
+ * A write that fails keeps what it was writing, and cuts the file back to
+ * the last block written whole, so it can be tried again ([flush]) and the
+ * file always ends on a complete frame. The lock is there for [close] from
+ * the finishing thread when the writer's own thread hangs in the encoder.
+ */
+internal class AdtsFile(
+    private val target: File,
+    private val openFile: (File) -> FileOutputStream
+) {
+    /** The file could not be opened or written: the storage's trouble, not the encoder's. */
+    class Unwritable(cause: IOException) : Exception(cause)
+
+    private val lock = ReentrantLock()
+    private val waiting = ByteArrayOutputStream(BLOCK_BYTES + 2_048)
+    private var stream: FileOutputStream? = null
+    private var closed = false
+
+    /** Bytes in the file, in blocks written whole. */
+    private var written = 0L
+
+    /** Opens the file, replacing what is there; does nothing once it is open. */
+    fun open() {
+        lock.withLock {
+            if (closed || stream != null) return
+            stream = try {
+                openFile(target)
+            } catch (e: IOException) {
+                throw Unwritable(e)
+            }
+        }
+    }
+
+    fun add(frame: ByteArray) {
+        lock.withLock {
+            if (closed) return
+            waiting.write(adtsHeader(frame.size))
+            waiting.write(frame)
+            if (waiting.size() >= BLOCK_BYTES) flush()
+        }
+    }
+
+    fun flush() {
+        lock.withLock {
+            val out = stream ?: return
+            if (closed || waiting.size() == 0) return
+            try {
+                waiting.writeTo(out)
+            } catch (e: IOException) {
+                cutBack(out)
+                throw Unwritable(e)
+            }
+            written += waiting.size()
+            waiting.reset()
+        }
+    }
+
+    /** Takes a half-written block off the end again, and the write position with it. */
+    private fun cutBack(out: FileOutputStream) {
+        try {
+            out.channel.truncate(written)
+        } catch (_: IOException) {
+        }
+    }
+
+    /**
+     * Writes what is left and closes the file. False when that failed, or
+     * when another thread was still writing after [waitMs].
+     */
+    fun close(waitMs: Long): Boolean {
+        if (!lock.tryLock(waitMs, TimeUnit.MILLISECONDS)) return false
+        try {
+            if (closed) return true
+            val ok = try {
+                flush()
+                true
+            } catch (_: Unwritable) {
+                false
+            }
+            closed = true
+            return try {
+                stream?.close()
+                ok
+            } catch (_: IOException) {
+                false
+            }
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    /** 7-byte ADTS header for one AAC-LC frame (16 kHz mono). */
+    private fun adtsHeader(payloadLength: Int): ByteArray {
+        val frameLength = payloadLength + 7
+        val profile = 2 // AAC-LC
+        val freqIndex = 8 // 16 kHz
+        val channels = 1
+        return byteArrayOf(
+            0xFF.toByte(),
+            0xF1.toByte(), // MPEG-4, no CRC
+            (((profile - 1) shl 6) or (freqIndex shl 2) or (channels shr 2)).toByte(),
+            (((channels and 3) shl 6) or ((frameLength shr 11) and 0x3)).toByte(),
+            ((frameLength shr 3) and 0xFF).toByte(),
+            (((frameLength and 0x7) shl 5) or 0x1F).toByte(),
+            0xFC.toByte()
+        )
+    }
+
+    private companion object {
+        /** About 8 s of audio. */
+        const val BLOCK_BYTES = 1 shl 16
+    }
+}

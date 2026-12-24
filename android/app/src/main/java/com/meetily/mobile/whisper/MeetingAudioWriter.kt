@@ -1,14 +1,11 @@
 package com.meetily.mobile.whisper
 
-import android.media.AudioFormat
-import android.media.MediaCodec
-import android.media.MediaCodecInfo
-import android.media.MediaFormat
-import java.io.BufferedOutputStream
+import com.meetily.mobile.data.RecordingSpace
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Encodes the live 16 kHz mono float capture into an ADTS AAC file on its
@@ -18,12 +15,70 @@ import java.util.concurrent.TimeUnit
  *
  * Feed [write] from the audio thread (it never blocks; overflow drops the
  * frame rather than stalling capture) and call [finish] once at the end.
+ *
+ * In the default mode this file is the only copy of the meeting, so trouble
+ * is never kept quiet. An encoder that cannot be opened, dies or stops
+ * working is replaced by a new one that carries on in the same file (the
+ * frames stand alone), up to [Timing.retryWaitsMs].size times a recording;
+ * the queue holds what is captured meanwhile, and what the old encoder had
+ * not given back is fed again ([EncoderFeed]). When that does not help, the
+ * phone is full, or the writer's thread hangs, [onFailed] says so once and
+ * nothing more is taken. The file then holds everything encoded up to there.
  */
-class MeetingAudioWriter(private val outFile: File) {
+class MeetingAudioWriter internal constructor(
+    private val outFile: File,
+    /** The writer gave up. Called once at most, on its thread or the audio thread. */
+    private val onFailed: (Failure) -> Unit,
+    /** The free space, about once a minute while recording. Writer thread. */
+    private val onFreeSpace: (Long) -> Unit,
+    private val newEncoder: () -> AacEncoder,
+    private val freeBytes: () -> Long,
+    openFile: (File) -> FileOutputStream,
+    private val timing: Timing
+) {
+    constructor(
+        outFile: File,
+        onFailed: (Failure) -> Unit,
+        onFreeSpace: (Long) -> Unit
+    ) : this(
+        outFile, onFailed, onFreeSpace,
+        newEncoder = { PhoneAacEncoder() },
+        freeBytes = { outFile.parentFile?.usableSpace ?: 0L },
+        openFile = { FileOutputStream(it) },
+        timing = Timing()
+    )
+
+    /** Why no more audio is being saved. */
+    enum class Failure {
+        /** The file could not be written, and hardly any space is free. */
+        STORAGE_FULL,
+
+        /** Anything else: the encoder, the file, or a thread that hangs. */
+        NOT_SAVED
+    }
+
+    /** The waits, in one place so that the tests need not sit through them. */
+    internal class Timing(
+        /** The queue full and dropping for this long means the thread hangs. */
+        val stuckMs: Long = 10_000L,
+        /** An encoder that neither takes nor gives anything for this long is replaced. */
+        val stallMs: Long = 5_000L,
+        /** The same once Finish was tapped, when somebody is waiting for the file. */
+        val finishStallMs: Long = 2_000L,
+        /**
+         * Before each retry. A crashed media service needs a second or two to
+         * come back. Together with [stallMs] well inside the queue's 30 s.
+         */
+        val retryWaitsMs: List<Long> = listOf(500L, 2_000L, 5_000L),
+        val lookAtSpaceMs: Long = RecordingSpace.LOOK_EVERY_MS
+    )
 
     private val queue = LinkedBlockingQueue<FloatArray>(QUEUE_CAP)
     @Volatile private var running = true
-    private var failed = false
+    private val failure = AtomicReference<Failure?>(null)
+
+    /** When [queue] was first found full without a gap since; 0 when it was not. */
+    @Volatile private var fullSinceNanos = 0L
 
     /**
      * Loudness of exactly the frames that went into the file, for the Audio
@@ -33,11 +88,17 @@ class MeetingAudioWriter(private val outFile: File) {
      */
     private val loudness = com.meetily.mobile.data.Waveform.collector()
 
+    // The encoder thread's own, except AdtsFile.close (see [finish]).
+    private val file = AdtsFile(outFile, openFile)
+    private val feed = EncoderFeed(LEAD_IN_SAMPLES)
+    private var lookedAtSpaceNanos = System.nanoTime()
+
+    // Last: the thread uses everything above.
     private val thread = Thread {
         try {
-            encodeLoop()
+            encodeAll()
         } catch (_: Throwable) {
-            failed = true
+            giveUp(Failure.NOT_SAVED)
         }
     }.apply {
         name = "meeting-audio-writer"
@@ -46,8 +107,28 @@ class MeetingAudioWriter(private val outFile: File) {
 
     /** Non-blocking; drops the frame if the encoder can't keep up. */
     fun write(frame: FloatArray) {
-        if (!running) return
-        queue.offer(frame)
+        if (!running || failure.get() != null) return
+        if (queue.offer(frame)) {
+            fullSinceNanos = 0L
+            // Given up between the check and the offer: nothing reads it any more.
+            if (failure.get() != null) queue.clear()
+            return
+        }
+        // The thread itself may hang in the encoder or the file, and then
+        // only the queue shows it.
+        val now = System.nanoTime()
+        val since = fullSinceNanos
+        if (since == 0L) {
+            fullSinceNanos = now
+        } else if (now - since >= nanos(timing.stuckMs)) {
+            giveUp(Failure.NOT_SAVED)
+        }
+    }
+
+    private fun giveUp(reason: Failure) {
+        if (!failure.compareAndSet(null, reason)) return
+        queue.clear()
+        onFailed(reason)
     }
 
     /**
@@ -56,11 +137,15 @@ class MeetingAudioWriter(private val outFile: File) {
      */
     fun finish(): Boolean {
         running = false
+        val gaveUp = failure.get() != null
         try {
-            thread.join(20_000)
+            thread.join(if (gaveUp) HUNG_JOIN_MS else 20_000L)
         } catch (_: InterruptedException) {
         }
-        return !failed && outFile.length() > 0
+        // It hangs, and was given up on. What it had encoded by then is
+        // still in memory, and is written from here.
+        if (gaveUp && thread.isAlive) file.close(HUNG_JOIN_MS)
+        return failure.get() == null && outFile.length() > 0
     }
 
     /**
@@ -73,98 +158,111 @@ class MeetingAudioWriter(private val outFile: File) {
         return com.meetily.mobile.data.Waveform.saveFrom(context, outFile.name, loudness)
     }
 
-    private fun encodeLoop() {
-        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
-        val format = MediaFormat.createAudioFormat(
-            MediaFormat.MIMETYPE_AUDIO_AAC, SAMPLE_RATE, 1
-        ).apply {
-            setInteger(
-                MediaFormat.KEY_AAC_PROFILE,
-                MediaCodecInfo.CodecProfileLevel.AACObjectLC
-            )
-            setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE)
-            setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+    /** One encoder after another until everything is in the file, or [giveUp]. */
+    private fun encodeAll() {
+        var retries = 0
+        while (true) {
+            val trouble = try {
+                encode()
+                null
+            } catch (t: Throwable) {
+                t
+            }
+            if (trouble == null || failure.get() != null) {
+                if (!file.close(HUNG_JOIN_MS)) giveUp(Failure.NOT_SAVED)
+                return
+            }
+            val full = trouble is AdtsFile.Unwritable && RecordingSpace.isFull(freeBytes())
+            if (full || retries == timing.retryWaitsMs.size) {
+                // Closed before anybody hears of it, so that what was
+                // recorded is in the file by then.
+                file.close(HUNG_JOIN_MS)
+                giveUp(if (full) Failure.STORAGE_FULL else Failure.NOT_SAVED)
+                return
+            }
+            waitBeforeRetry(timing.retryWaitsMs[retries])
+            retries++
+            feed.rewind()
         }
-        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        codec.start()
+    }
 
-        val info = MediaCodec.BufferInfo()
-        var presentationUs = 0L
-        var pendingPcm: ShortArray = ShortArray(0)
-        var pendingOffset = 0
-        var inputDone = false
+    /** Ends early once Finish is tapped: the file is waited for then. */
+    private fun waitBeforeRetry(waitMs: Long) {
+        val until = System.nanoTime() + nanos(waitMs)
+        while (running && failure.get() == null && System.nanoTime() < until) Thread.sleep(20)
+    }
 
-        BufferedOutputStream(FileOutputStream(outFile), 1 shl 16).use { out ->
-            while (true) {
+    /**
+     * Encodes with one encoder until the recording is finished and all of it
+     * written, or the writer has given up. Throws on any trouble; [feed] and
+     * [file] then hold what the next encoder needs.
+     */
+    private fun encode() {
+        val encoder = newEncoder()
+        try {
+            file.open()
+            var inputDone = false
+            var movedNanos = System.nanoTime()
+            while (failure.get() == null) {
+                lookAtSpace()
+                var moved = false
                 if (!inputDone) {
-                    if (pendingOffset >= pendingPcm.size) {
+                    if (feed.isEmpty) {
                         val next = queue.poll(50, TimeUnit.MILLISECONDS)
                         if (next != null) {
                             loudness.add(next)
-                            pendingPcm = toPcm16(next)
-                            pendingOffset = 0
+                            feed.add(toPcm16(next))
                         } else if (!running && queue.isEmpty()) {
-                            val inIndex = codec.dequeueInputBuffer(10_000)
-                            if (inIndex >= 0) {
-                                codec.queueInputBuffer(
-                                    inIndex, 0, 0, presentationUs,
-                                    MediaCodec.BUFFER_FLAG_END_OF_STREAM
-                                )
-                                inputDone = true
-                            }
+                            inputDone = encoder.endInput()
+                            moved = inputDone
+                        } else {
+                            // Nothing to encode yet, as in a pause: no stall.
+                            moved = true
                         }
                     }
-                    if (pendingOffset < pendingPcm.size) {
-                        val inIndex = codec.dequeueInputBuffer(10_000)
-                        if (inIndex >= 0) {
-                            val buffer = codec.getInputBuffer(inIndex)
-                            if (buffer != null) {
-                                buffer.order(java.nio.ByteOrder.nativeOrder())
-                                val maxShorts = buffer.remaining() / 2
-                                val count =
-                                    minOf(maxShorts, pendingPcm.size - pendingOffset)
-                                for (i in 0 until count) {
-                                    buffer.putShort(pendingPcm[pendingOffset + i])
-                                }
-                                codec.queueInputBuffer(
-                                    inIndex, 0, count * 2, presentationUs, 0
-                                )
-                                pendingOffset += count
-                                presentationUs +=
-                                    count * 1_000_000L / SAMPLE_RATE
-                            }
+                    if (!feed.isEmpty) {
+                        val taken = encoder.feed(feed.chunk, feed.offset)
+                        if (taken > 0) {
+                            feed.fed(taken)
+                            moved = true
                         }
                     }
                 }
-
-                val outIndex = codec.dequeueOutputBuffer(info, 10_000)
-                if (outIndex >= 0) {
-                    val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
-                    val isConfig =
-                        info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
-                    if (info.size > 0 && !isConfig) {
-                        val encoded = codec.getOutputBuffer(outIndex)
-                        if (encoded != null) {
-                            encoded.position(info.offset)
-                            encoded.limit(info.offset + info.size)
-                            val payload = ByteArray(info.size)
-                            encoded.get(payload)
-                            out.write(adtsHeader(payload.size))
-                            out.write(payload)
-                        }
-                    }
-                    codec.releaseOutputBuffer(outIndex, false)
-                    if (eos) break
+                val frame = encoder.next()
+                if (frame != null) {
+                    feed.cameOut(FRAME_SAMPLES)
+                    file.add(frame)
+                    moved = true
+                }
+                if (encoder.drained) break
+                val now = System.nanoTime()
+                if (moved) {
+                    movedNanos = now
+                } else if (now - movedNanos >= nanos(if (running) timing.stallMs else timing.finishStallMs)) {
+                    // Everything is in, and the encoder never says it is
+                    // done: at most its last frames are missing.
+                    if (!running && feed.isEmpty && queue.isEmpty()) break
+                    throw IllegalStateException("the encoder stopped working")
                 }
             }
-            out.flush()
+            feed.clear()
+            file.flush()
+        } finally {
+            try {
+                encoder.release()
+            } catch (_: Throwable) {
+            }
         }
-        try {
-            codec.stop()
-        } catch (_: Throwable) {
-        }
-        codec.release()
     }
+
+    private fun lookAtSpace() {
+        val now = System.nanoTime()
+        if (!running || now - lookedAtSpaceNanos < nanos(timing.lookAtSpaceMs)) return
+        lookedAtSpaceNanos = now
+        onFreeSpace(freeBytes())
+    }
+
+    private fun nanos(ms: Long): Long = TimeUnit.MILLISECONDS.toNanos(ms)
 
     private fun toPcm16(samples: FloatArray): ShortArray {
         val out = ShortArray(samples.size)
@@ -175,41 +273,19 @@ class MeetingAudioWriter(private val outFile: File) {
         return out
     }
 
-    /** 7-byte ADTS header for one AAC-LC frame (16 kHz mono). */
-    private fun adtsHeader(payloadLength: Int): ByteArray {
-        val frameLength = payloadLength + 7
-        val profile = 2 // AAC-LC
-        val freqIndex = 8 // 16 kHz
-        val channels = 1
-        return byteArrayOf(
-            0xFF.toByte(),
-            0xF1.toByte(), // MPEG-4, no CRC
-            (((profile - 1) shl 6) or (freqIndex shl 2) or (channels shr 2)).toByte(),
-            (((channels and 3) shl 6) or ((frameLength shr 11) and 0x3)).toByte(),
-            ((frameLength shr 3) and 0xFF).toByte(),
-            (((frameLength and 0x7) shl 5) or 0x1F).toByte(),
-            0xFC.toByte()
-        )
-    }
+    internal companion object {
+        const val SAMPLE_RATE = 16_000
 
-    companion object {
-        private const val SAMPLE_RATE = 16_000
-
-        /**
-         * 64 kbps for a mono 8 kHz band — 4:1 against the 256 kbps PCM16 this
-         * encodes from. The file is not what live transcription reads (Whisper
-         * gets the float frames directly; this writer is a parallel tap), so
-         * the bitrate only bounds a later accuracy check re-reading the saved
-         * audio. 48 kbps was already comfortable there; the extra 16 buys the
-         * fricative band above ~5 kHz — where lossy coding hurts ASR most —
-         * for 7 MB an hour.
-         *
-         * Safe to change at any time: bitrate appears nowhere in the ADTS
-         * header, so old recordings keep decoding and a single file may even
-         * mix rates.
-         */
-        private const val BIT_RATE = 64_000
         // ~100 ms frames; 300 entries ≈ 30 s of headroom before drops.
-        private const val QUEUE_CAP = 300
+        const val QUEUE_CAP = 300
+
+        /** Samples in one AAC-LC frame. */
+        const val FRAME_SAMPLES = 1_024
+
+        /** The most an AAC encoder puts ahead of the audio; see [EncoderFeed]. */
+        const val LEAD_IN_SAMPLES = 2_112
+
+        /** How long a thread or a lock that may hang is waited for at the end. */
+        private const val HUNG_JOIN_MS = 1_000L
     }
 }

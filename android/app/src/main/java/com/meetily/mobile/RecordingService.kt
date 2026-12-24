@@ -1265,7 +1265,8 @@ class RecordingService : Service() {
      */
     private fun openAudioWriter(): MeetingAudioWriter? = try {
         val file = AudioStore.newRecordingFile(this, meetingId)
-        MeetingAudioWriter(file).also { writer ->
+        // Nobody is told yet what happens to the audio.
+        MeetingAudioWriter(file, onFailed = {}, onFreeSpace = {}).also { writer ->
             audioWriter = writer
             audioFileName = file.name
             if (!settings.saveAudio) UnkeptAudio.mark(this, meetingId)
