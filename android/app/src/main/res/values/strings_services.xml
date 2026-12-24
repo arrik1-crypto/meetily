@@ -24,6 +24,8 @@
     <string name="services_storage_full_status">Recording stopped: this phone\'s storage is full. What was recorded so far is kept. Free up some space, then tap Finish to save it.</string>
     <string name="services_notif_storage_full">Recording stopped: storage full — tap Finish to save</string>
     <string name="services_storage_full_detail">This phone\'s storage is full, so nothing more is being recorded. What was recorded up to then is kept. Free up some space first, so that the meeting can be saved and transcribed, then tap Finish.</string>
+    <string name="services_storage_full_nothing_status">Recording stopped: this phone\'s storage is full, and nothing was recorded. Free up some space, then tap Finish to keep your notes.</string>
+    <string name="services_storage_full_nothing_detail">This phone\'s storage is full, so nothing of this meeting was recorded. Free up some space first, so that your notes can be saved, then tap Finish. After that, try a new recording.</string>
     <string name="services_not_saved_status">Recording stopped: the audio could not be saved. What was recorded so far is kept. Tap Finish to save it, then start a new recording to carry on.</string>
     <string name="services_notif_not_saved">Recording stopped: the audio could not be saved — tap Finish</string>
     <string name="services_not_saved_detail">The audio could not be saved, so nothing more is being recorded. What was recorded up to then is kept: tap Finish to save it, then start a new recording to carry on.</string>

@@ -32,6 +32,15 @@ internal class AdtsFile(
     /** Bytes in the file, in blocks written whole. */
     private var written = 0L
 
+    /**
+     * There are frames in memory that are not in the file, and that [flush]
+     * or [close] still writes if it can. Read without the lock: a thread
+     * that hangs in a write holds that.
+     */
+    @Volatile
+    var holdsFrames = false
+        private set
+
     /** Opens the file, replacing what is there; does nothing once it is open. */
     fun open() {
         lock.withLock {
@@ -49,6 +58,7 @@ internal class AdtsFile(
             if (closed) return
             waiting.write(adtsHeader(frame.size))
             waiting.write(frame)
+            holdsFrames = true
             if (waiting.size() >= BLOCK_BYTES) flush()
         }
     }
@@ -65,6 +75,7 @@ internal class AdtsFile(
             }
             written += waiting.size()
             waiting.reset()
+            holdsFrames = false
         }
     }
 
@@ -91,6 +102,7 @@ internal class AdtsFile(
                 false
             }
             closed = true
+            holdsFrames = false
             return try {
                 stream?.close()
                 ok

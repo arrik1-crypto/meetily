@@ -55,9 +55,26 @@ class AudioTroubleTest {
         assertEquals(CaptureEnd.NOT_SAVED, CaptureEnd.of(Failure.NOT_SAVED, anyKept = true))
         // An encoder that never opened leaves nothing: nothing is "kept".
         assertEquals(CaptureEnd.NOTHING_SAVED, CaptureEnd.of(Failure.NOT_SAVED, anyKept = false))
-        assertEquals(CaptureEnd.NOTHING_SAVED, CaptureEnd.of(Failure.STORAGE_FULL, anyKept = false))
+        assertEquals(
+            CaptureEnd.STORAGE_FULL_NOTHING_SAVED,
+            CaptureEnd.of(Failure.STORAGE_FULL, anyKept = false)
+        )
         assertEquals(AudioNotice.AUDIO_LOST_FULL, AudioNotice.of(Failure.STORAGE_FULL))
         assertEquals(AudioNotice.AUDIO_LOST, AudioNotice.of(Failure.NOT_SAVED))
+    }
+
+    @Test
+    fun whatIsStillInMemoryCountsAsKept() {
+        // The first 8 s reach the file only with Finish, and on a full
+        // phone so does the block that did not fit.
+        val kept = service.substringAfter("private fun anyAudioKept(): Boolean =", "")
+            .substringBefore("\n\n")
+        assertTrue(kept, "AudioStore.exists(this, audioFileName)" in kept)
+        assertTrue(kept, "|| audioWriter?.holdsAudio == true" in kept)
+        assertEquals(
+            2, Regex.fromLiteral("CaptureEnd.of(failure, anyAudioKept())").findAll(service).count()
+        )
+        assertEquals(2, Regex.fromLiteral("CaptureEnd.of(").findAll(service).count())
     }
 
     @Test
@@ -69,17 +86,21 @@ class AudioTroubleTest {
             for (words in listOf(text(end.status), text(end.detail))) {
                 assertTrue("$end", words.contains("tap Finish", ignoreCase = true))
             }
-            val saysKept = "is kept" in text(end.detail)
-            assertEquals("$end", end != CaptureEnd.NOTHING_SAVED, saysKept)
+            val nothing = end == CaptureEnd.NOTHING_SAVED ||
+                end == CaptureEnd.STORAGE_FULL_NOTHING_SAVED
+            assertEquals("$end", !nothing, "is kept" in text(end.detail))
+            assertEquals("$end", nothing, "nothing was recorded" in text(end.status))
         }
-        assertTrue("storage is full" in text(CaptureEnd.STORAGE_FULL.status))
-        // The meeting itself needs room to be saved: space comes first.
-        for (words in listOf(CaptureEnd.STORAGE_FULL.status, CaptureEnd.STORAGE_FULL.detail)) {
-            val asked = text(words).indexOf("Free up some space")
-            assertTrue(text(words), asked in 0 until text(words).indexOf("tap Finish"))
+        for (end in listOf(CaptureEnd.STORAGE_FULL, CaptureEnd.STORAGE_FULL_NOTHING_SAVED)) {
+            // The meeting itself needs room to be saved: space comes first.
+            for (words in listOf(text(end.status), text(end.detail))) {
+                assertTrue(words, "storage is full" in words)
+                val asked = words.indexOf("Free up some space")
+                assertTrue(words, asked in 0 until words.indexOf("tap Finish"))
+            }
+            assertTrue("storage full" in text(end.line))
         }
         assertTrue("could not be saved" in text(CaptureEnd.NOT_SAVED.status))
-        assertTrue("nothing was recorded" in text(CaptureEnd.NOTHING_SAVED.status))
     }
 
     @Test
@@ -113,7 +134,7 @@ class AudioTroubleTest {
     @Test
     fun aRecordingOfAudioAloneStopsWhenItsWriterGivesUp() {
         val failed = function("private fun audioWriteFailed(")
-        assertTrue(failed, "captureStopped(session, CaptureEnd.of(failure, AudioStore.exists(" in failed)
+        assertTrue(failed, "captureStopped(session, CaptureEnd.of(failure, anyAudioKept()))" in failed)
         val stopped = function("private fun captureStopped(")
         // The state a dead source leaves: no clock, no Resume, only Finish.
         assertTrue(stopped, "captureEnd = end" in stopped)

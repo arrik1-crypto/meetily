@@ -9,7 +9,7 @@ import android.media.MediaFormat
  * The encoder [MeetingAudioWriter] feeds: 16 kHz mono PCM16 in, AAC-LC
  * frames out. An interface so that the writer runs on the JVM with one that
  * fails or hangs on demand; [PhoneAacEncoder] is the real one. Any call may
- * throw, and none is made again after one has. Writer thread only.
+ * throw, and after one has only [release] is called. Writer thread only.
  */
 internal interface AacEncoder {
 

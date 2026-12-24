@@ -1378,8 +1378,12 @@ class RecordingService : Service() {
             if (!captureEnded && !deviceAudioEnded) tellAboutAudio(AudioNotice.of(failure))
             return
         }
-        captureStopped(session, CaptureEnd.of(failure, AudioStore.exists(this, audioFileName)))
+        captureStopped(session, CaptureEnd.of(failure, anyAudioKept()))
     }
+
+    /** There is audio of this session in its file, or in memory for Finish to add. */
+    private fun anyAudioKept(): Boolean =
+        AudioStore.exists(this, audioFileName) || audioWriter?.holdsAudio == true
 
     /** The writer's look at the free space, about once a minute. */
     private fun freeSpaceRead(session: String, bytes: Long) {
@@ -1648,9 +1652,7 @@ class RecordingService : Service() {
             } else {
                 MeetingAudioWriter.Failure.NOT_SAVED
             }
-            captureStopped(
-                session, CaptureEnd.of(failure, AudioStore.exists(this, audioFileName))
-            )
+            captureStopped(session, CaptureEnd.of(failure, anyAudioKept()))
             return
         }
         if (!finishing && !paused) {

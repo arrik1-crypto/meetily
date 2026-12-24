@@ -23,7 +23,10 @@ import java.util.concurrent.atomic.AtomicReference
  * the queue holds what is captured meanwhile, and what the old encoder had
  * not given back is fed again ([EncoderFeed]). When that does not help, the
  * phone is full, or the writer's thread hangs, [onFailed] says so once and
- * nothing more is taken. The file then holds everything encoded up to there.
+ * nothing more is taken. The file then holds what was encoded up to there,
+ * apart from a last block of up to about 8 s on a full phone, or behind a
+ * thread that hangs: that one stays in memory, and [finish] writes it if the
+ * phone has room for it by then.
  */
 class MeetingAudioWriter internal constructor(
     private val outFile: File,
@@ -146,11 +149,18 @@ class MeetingAudioWriter internal constructor(
             thread.join(if (gaveUp) HUNG_JOIN_MS else 20_000L)
         } catch (_: InterruptedException) {
         }
-        // It hangs, and was given up on. What it had encoded by then is
-        // still in memory, and is written from here.
-        if (gaveUp && thread.isAlive) file.close(HUNG_JOIN_MS)
+        // Given up on, for a full phone or a thread that hangs: the last
+        // block it had encoded is still in memory, and is written from here.
+        if (failure.get() != null) file.close(HUNG_JOIN_MS)
         return failure.get() == null && outFile.length() > 0
     }
+
+    /**
+     * Something of the recording is encoded and not in the file yet, so
+     * there is something to keep even while the file is empty: [finish]
+     * writes it, unless the phone is still full.
+     */
+    val holdsAudio: Boolean get() = file.holdsFrames
 
     /**
      * Caches the waveform of the finished file. Call after [finish] returned
@@ -179,8 +189,10 @@ class MeetingAudioWriter internal constructor(
             val full = trouble is AdtsFile.Unwritable && RecordingSpace.isFull(freeBytes())
             if (full || retries == timing.retryWaitsMs.size) {
                 // Closed before anybody hears of it, so that what was
-                // recorded is in the file by then.
-                file.close(HUNG_JOIN_MS)
+                // recorded is in the file by then. Not on a full phone,
+                // whose owner is asked to free up space before Finish: the
+                // block that did not fit is kept until then.
+                if (!full) file.close(HUNG_JOIN_MS)
                 giveUp(if (full) Failure.STORAGE_FULL else Failure.NOT_SAVED)
                 return
             }

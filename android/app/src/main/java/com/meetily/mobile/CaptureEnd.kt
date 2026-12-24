@@ -44,18 +44,27 @@ enum class CaptureEnd(
         R.string.services_nothing_saved_status,
         R.string.services_notif_not_saved,
         R.string.services_nothing_saved_detail
+    ),
+
+    /** The phone is full, and not even the beginning was saved. */
+    STORAGE_FULL_NOTHING_SAVED(
+        R.string.services_storage_full_nothing_status,
+        R.string.services_notif_storage_full,
+        R.string.services_storage_full_nothing_detail
     );
 
     companion object {
         /**
          * The end of a session that recorded audio alone when its writer
-         * gave up. [anyKept]: there is something in the file.
+         * gave up. [anyKept]: there is something in the file, or in memory
+         * for Finish to put there.
          */
-        fun of(failure: MeetingAudioWriter.Failure, anyKept: Boolean): CaptureEnd = when {
-            !anyKept -> NOTHING_SAVED
-            failure == MeetingAudioWriter.Failure.STORAGE_FULL -> STORAGE_FULL
-            else -> NOT_SAVED
-        }
+        fun of(failure: MeetingAudioWriter.Failure, anyKept: Boolean): CaptureEnd =
+            if (failure == MeetingAudioWriter.Failure.STORAGE_FULL) {
+                if (anyKept) STORAGE_FULL else STORAGE_FULL_NOTHING_SAVED
+            } else {
+                if (anyKept) NOT_SAVED else NOTHING_SAVED
+            }
     }
 }
 

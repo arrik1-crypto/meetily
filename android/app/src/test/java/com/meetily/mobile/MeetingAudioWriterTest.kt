@@ -417,12 +417,63 @@ class MeetingAudioWriterTest {
         assertEquals(1, failures.size)
     }
 
+    /** A phone with room for [capacity] bytes of the recording: what fits is written, then it fails. */
+    private class Phone(@Volatile var capacity: Long) {
+        fun open(file: File): FileOutputStream = object : FileOutputStream(file) {
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                val fits = (capacity - channel.position()).coerceIn(0L, len.toLong()).toInt()
+                super.write(b, off, fits)
+                if (fits < len) throw IOException("No space left on device")
+            }
+        }
+    }
+
+    @Test
+    fun whatWasEncodedOnAFullPhoneIsSavedOnceThereIsRoom() {
+        // Full after one block and a half, and within the first one.
+        for (capacity in listOf(100_000L, 1_000L)) {
+            failures.clear()
+            val encoded = AtomicInteger(0)
+            val phone = Phone(capacity)
+            val w = writer(freeBytes = { 0L }, openFile = phone::open) {
+                object : Copier() {
+                    override fun next(): ByteArray? = super.next()?.also { encoded.incrementAndGet() }
+                }
+            }
+            w.record(100)
+            within(5_000, "the report") { failures.isNotEmpty() }
+            assertEquals(listOf(Failure.STORAGE_FULL), failures.toList())
+            assertTrue("nothing to be kept", w.holdsAudio)
+            assertTrue(samplesIn(out).size < encoded.get() * FRAME)
+            assertEquals(capacity > 65_536, samplesIn(out).isNotEmpty())
+            phone.capacity = Long.MAX_VALUE
+            assertFalse(w.finish())
+            assertEquals(encoded.get() * FRAME, samplesIn(out).size)
+            assertFalse(w.holdsAudio)
+        }
+    }
+
+    @Test
+    fun aPhoneStillFullAtFinishKeepsWholeFramesAndDoesNotWait() {
+        val w = writer(freeBytes = { 0L }, openFile = Phone(100_000)::open) { Copier() }
+        w.record(100)
+        within(5_000, "the report") { failures.isNotEmpty() }
+        val kept = samplesIn(out).size
+        assertTrue("$kept", kept > 0)
+        val asked = System.nanoTime()
+        assertFalse(w.finish())
+        assertTrue((System.nanoTime() - asked) / 1_000_000 < 2_900)
+        assertEquals(kept, samplesIn(out).size)
+        assertEquals(1, failures.size)
+    }
+
     @Test
     fun aFileThatCannotBeOpenedOnAFullPhoneIsReportedAtOnce() {
         val w = writer(freeBytes = { 0L }, target = File(dir, "gone/meeting.aac")) { Copier() }
         within(5_000, "the report") { failures.isNotEmpty() }
         assertEquals(listOf(Failure.STORAGE_FULL), failures.toList())
         assertEquals(1, encoders.get())
+        assertFalse(w.holdsAudio)
         assertFalse(w.finish())
     }
 
