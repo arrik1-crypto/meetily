@@ -14,7 +14,7 @@ import org.junit.Test
 /** How long the on-device model waits for the next question; see [IdleHold]. */
 class IdleHoldTest {
 
-    private val shortMs = 200L
+    private val shortMs = 300L
 
     /** Far longer than any test waits: "still held" and "freed" cannot be confused. */
     private val longMs = 60_000L
@@ -24,10 +24,18 @@ class IdleHoldTest {
     private val hold = IdleHold(timer, shortMs, longMs)
     private val meeting = IdleHold.meeting("m1")
 
-    /** True when the model was freed after the short wait; false when it is still held well after it. */
-    private fun freedAfterTheShortWait(): Boolean {
+    /** The model goes after the short wait; a busy machine may take a while longer. */
+    private fun assertFreedAfterTheShortWait() {
+        val deadline = System.nanoTime() + 10_000_000_000L
+        while (freed.get() == 0 && System.nanoTime() < deadline) Thread.sleep(10)
+        assertEquals(1, freed.get())
+    }
+
+    /** The model is still there well after the short wait, on the long clock. */
+    private fun assertStillHeld() {
         Thread.sleep(shortMs * 3)
-        return freed.get() > 0
+        assertEquals(0, freed.get())
+        assertTrue(timer.isScheduled)
     }
 
     @Test
@@ -41,19 +49,17 @@ class IdleHoldTest {
         // A title, the digest, the brief: nobody is reading.
         hold.shown(meeting)
         hold.finished(null, roomy = true)
-        assertTrue(freedAfterTheShortWait())
+        assertFreedAfterTheShortWait()
     }
 
     @Test
     fun itWaitsLongerWhileTheScreenThatAskedIsShown() {
         hold.shown(meeting)
         hold.finished(meeting, roomy = true)
-        assertFalse(freedAfterTheShortWait())
-        assertTrue(timer.isScheduled)
+        assertStillHeld()
         // ...and the short wait starts when that screen goes.
         hold.gone(meeting)
-        assertEquals(0, freed.get())
-        assertTrue(freedAfterTheShortWait())
+        assertFreedAfterTheShortWait()
     }
 
     @Test
@@ -61,7 +67,7 @@ class IdleHoldTest {
         hold.shown(meeting)
         hold.gone(meeting)
         hold.finished(meeting, roomy = true)
-        assertTrue(freedAfterTheShortWait())
+        assertFreedAfterTheShortWait()
     }
 
     @Test
@@ -71,7 +77,7 @@ class IdleHoldTest {
         hold.finished(meeting, roomy = true)
         hold.gone(IdleHold.LIBRARY)
         hold.shown(IdleHold.LIBRARY)
-        assertTrue(freedAfterTheShortWait())
+        assertFreedAfterTheShortWait()
     }
 
     @Test
@@ -80,7 +86,7 @@ class IdleHoldTest {
         hold.finished(meeting, roomy = false)
         hold.gone(meeting)
         hold.shown(meeting)
-        assertTrue(freedAfterTheShortWait())
+        assertFreedAfterTheShortWait()
     }
 
     @Test
@@ -90,13 +96,13 @@ class IdleHoldTest {
         hold.finished(meeting, roomy = true)
         hold.gone(meeting)
         hold.shown(meeting)
-        assertFalse(freedAfterTheShortWait())
+        assertStillHeld()
         // And two at once count as two: the first to go changes nothing.
         hold.shown(meeting)
         hold.gone(meeting)
-        assertFalse(freedAfterTheShortWait())
+        assertStillHeld()
         hold.gone(meeting)
-        assertTrue(freedAfterTheShortWait())
+        assertFreedAfterTheShortWait()
     }
 
     @Test
@@ -111,7 +117,7 @@ class IdleHoldTest {
         assertFalse(timer.isScheduled)
         // The summary that ran meanwhile was for nobody's screen.
         hold.finished(null, roomy = true)
-        assertTrue(freedAfterTheShortWait())
+        assertFreedAfterTheShortWait()
         // Once freed, a screen coming back schedules nothing.
         hold.gone(meeting)
         hold.shown(meeting)
@@ -152,6 +158,14 @@ class IdleHoldTest {
             source("MeetingDetailActivity.kt").contains("reader = IdleHold.meeting(m.id)")
         )
         assertTrue(source("AskLibraryActivity.kt").contains("reader = IdleHold.LIBRARY"))
+        // The key travels with the question down to the engine.
+        val client = source("summarize/LlmClient.kt")
+        assertTrue(body(client, "fun ask(").contains("reader = reader)"))
+        assertTrue(body(client, "fun askLibrary(").contains("reader = reader)"))
+        assertTrue(
+            body(client, "private fun chat(")
+                .contains("LocalLlm.chat(messages, allowMapReduce, payload, reader)")
+        )
         val chat = body(source("llm/LocalLlm.kt"), "fun chat(").substringAfter("} finally {")
         assertTrue(chat.contains("reader, roomy = !tight && com.meetily.mobile.JobGate.canStartBatch()"))
         // Recording, an import and memory pressure free the model at once.
