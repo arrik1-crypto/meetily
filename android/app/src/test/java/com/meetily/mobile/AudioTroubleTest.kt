@@ -279,6 +279,22 @@ class AudioTroubleTest {
         }
     }
 
+    /** The full phone's message asks for free space before Finish. */
+    @Test
+    fun unusedModelsCanBeDeletedOnceTheRecordingHasStopped() {
+        val over = RecordingService::class.java.getDeclaredField("captureOver")
+            .apply { isAccessible = true }
+        try {
+            assertFalse(StorageScan.modelsBusy())
+            RecordingService.isRunning = true
+            assertTrue(StorageScan.modelsBusy())
+            over.setBoolean(null, true)
+            assertFalse(StorageScan.modelsBusy())
+        } finally {
+            RecordingService.isRunning = false
+        }
+    }
+
     @Test
     fun theWarningTakesThePlaceOfRecordingUntilItIsTakenBack() {
         // A chunk's status change and the microphone's recovery both write

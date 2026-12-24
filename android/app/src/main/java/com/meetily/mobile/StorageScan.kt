@@ -226,10 +226,14 @@ object StorageScan {
     /**
      * True while deleting a model could pull it out from under something:
      * a download writing into the model directories, or an engine that may
-     * have one open (recording, import or accuracy check, summary).
+     * have one open (recording, import or accuracy check, summary). Not a
+     * recording that has stopped and only waits for Finish: a full phone
+     * stops one, and asks for free space before Finish. What Finish will
+     * need is in [modelsInUse].
      */
     fun modelsBusy(): Boolean =
-        ModelDownloadService.isRunning || RecordingService.isRunning ||
+        ModelDownloadService.isRunning ||
+            (RecordingService.isRunning && !RecordingService.captureOver) ||
             ImportService.isRunning || SummaryService.isRunning
 
     /** How many models a delete removed, and the bytes they held. */
