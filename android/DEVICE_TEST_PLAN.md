@@ -80,7 +80,7 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
 | 4. P2 platform specifics | 8 min | 25 min |
 | 5. Security fixes of 3.23.0-beta1 | 55 min (45 without the AI server) | about 8 hours more, plus model downloads, an hour's wait (5.C3), a 20-minute one (5.F14) and a two-day one (5.F15) |
 | 6. Changes of 3.24.0-beta1 (release gates) | 97 min (6.E 45, 6.L 30, 6.M 22), plus model downloads and the test library's restore | about 6 hours more, plus the other phones 6.E and 6.M name, a 2-hour pause (6.M5) and every catalogue model |
-| 7. Changes of 3.25.0-beta1 (release gates) | 98 min (7.R 25, 7.S 10, 7.A 38, 7.L 25), plus a model download | about an hour and a half more, plus the other phones 7.A and 7.L name |
+| 7. Changes of 3.25.0-beta1 (release gates) | 101 min (7.R 28, 7.S 10, 7.A 38, 7.L 25), plus a model download | about an hour and a half more, plus the wait for a four-hour meeting's summary (7.A9) and the other phones 7.A and 7.L name |
 | W. Wrap-up: clean-install restore | 5 min | 15 min |
 | R. Final-build re-smoke (on the build you upload) | 5 min | 5 min |
 
@@ -607,9 +607,9 @@ S1.3 and S1.4, in 1.1, are P0 steps too.
   **Expect:** "Before you record" with **I understand** (first recording
   only), then Android's microphone prompt (allow; notifications were
   allowed in S2.3, otherwise Android asks for them next). The recording
-  screen's timer runs from 00:00 under a note that begins "Recording
-  audio" and says that recording goes on with the screen off
-  (3.25.0-beta1) and that the full transcript is made when you stop.
+  screen's timer runs from 00:00 over a note that begins "Recording
+  audio, also while the screen is off." (3.25.0-beta1) and says that the
+  full transcript is made when you stop.
   Covers: MARK 1 (partial: start).
 - [ ] **P0-2b** Speak, or play `SRC` from a laptop speaker, for 3 to 4
   minutes. The screen may turn off by itself now (3.25.0-beta1); the
@@ -1144,8 +1144,7 @@ of 3.23.0-beta1; P1-14 runs on a second phone whenever suits, and S1.6, in
   **Expect:** playback stops the moment the recording starts. **Play**
   during the recording shows "Playback is off while a recording is
   running." and nothing plays. (Back on the recording screen sends the
-  whole app to the background, so the home list cannot be reached during
-  a recording.)
+  whole app to the background, not to the home list.)
   Covers: PLAY 8 (full).
 - [ ] **P1-5c** Play, then leave Recap entirely (Home, or Back to the
   launcher), wait more than 30 s and tap the media notification. Then
@@ -1729,13 +1728,16 @@ While each job below runs, run
   consent. Continue, consent, and play a video.
   Covers: DEVAUD 1 (full).
 - [ ] Lock the phone for 10 s and unlock.
-  **Expect:** the notification reads "Device audio stopped — tap Finish to
-  save" with no Pause, no Mark moment and a frozen time; the recording
-  screen reads "Device audio stopped — the screen locked or sharing ended.
-  Tap Finish to keep what was recorded."; Finish saves the audio up to the
-  lock. A second device-audio recording ended with the status bar's
-  stop-sharing button reads the same, and Finish saves it too.
-  Covers: DEVAUD 2 (full), MARK 3 (full, with P0-2d).
+  **Expect:** the notification reads "Device audio stopped — tap Finish
+  to save" with no Pause, no Mark moment and a frozen time; the recording
+  screen reads "Device audio stopped — the screen locked or sharing
+  ended. Tap Finish to keep what was recorded.", with a longer account in
+  place of the note under the clock; the home screen's orb, reached as in
+  7.R3, reads "Recording stopped — tap to return" (3.25.0-beta1); Finish
+  saves the audio up to the lock. A second device-audio recording ended
+  with the status bar's stop-sharing button reads the same, and Finish
+  saves it too.
+  Covers: DEVAUD 2 (full), MARK 3 (full, with P0-2d), SCREEN 6 (full).
 
 ### P2-8 Per-app language (1 min)
 
@@ -2725,14 +2727,14 @@ one.
   Covers: SEC 14 (partial: Report a bug).
 - [ ] **5.I3 (+)** (5 min) Discard with files. Note Storage's "Photos and
   attachments". Start a recording and try to reach the home list while it
-  records: Back only sends Recap to the background (P1-5b), but a
-  notification that opens a meeting, then Back, may get there. If it
-  does, open the meeting being recorded, add a photo (Photos →
-  **Gallery**) and a file (Files → **Attach file**), go back to the
-  recording (the orb reads "Recording — tap to return"), and in its
-  toolbar tap **Discard**. If no way works, note it. Either way, record
-  again, take a photo with the recording screen's **Camera**, and
-  Discard.
+  records: Back only sends Recap to the background (P1-5b), but **Import
+  audio** on Recap's icon (7.R3), or a notification that opens a meeting,
+  then Back, may get there. If it does, open the meeting being recorded,
+  add a photo (Photos → **Gallery**) and a file (Files → **Attach
+  file**), go back to the recording (the orb reads "Recording — tap to
+  return"), and in its toolbar tap **Discard**. If no way works, note it.
+  Either way, record again, take a photo with the recording screen's
+  **Camera**, and Discard.
   **Expect:** "Discard this recording?" with "The recording, transcript
   and notes from this session will be lost, with any photos and files you
   attached to it. It is not kept in Recently deleted." (3.23.0-beta1).
@@ -2842,7 +2844,7 @@ digests are recorded and confirmed (RELEASE_BLOCKERS.md D).
   that fails to load shows the same error as in 3.23.0-beta1, never a
   crash. Delete the models you do not need afterwards.
   Covers: ENGUP 2 (partial: one model per architecture), ENGUP 3
-  (partial: the `jinja=1` lines), ENG 1 (partial).
+  (partial: the `jinja=1` lines), ENG 1 (partial), LLMFIT 14 (full).
 - [ ] **6.E2b (+)** (1 hour or more, and the downloads) The rest of the
   15 catalogue models where RAM allows: Gemma 3 4B and MedGemma 4B,
   Gemma 4 E2B QAT, Qwen 3.5 4B; on P2 also Mistral 7B v0.3, Llama 3.1
@@ -3289,7 +3291,7 @@ Android 11 one, and an Android 8 or 9 one (extra A's phone).
   follow-up.
   Covers: MICOFF 18 (full).
 
-## 7. Changes of 3.25.0-beta1 (98 min core; release gates)
+## 7. Changes of 3.25.0-beta1 (101 min core; release gates)
 
 The four parts of this release: a recording that says when its audio
 cannot be saved, a recording screen that may turn off, on-device AI that
@@ -3299,7 +3301,7 @@ any Play upload, whatever else passes. Use the main phone, on Wi-Fi, with
 app lock off; 7.S2 needs Android 15 or later, and 7.A1 to 7.A4 a phone
 with 6 GB of RAM or more.
 
-### 7.R Recording that says when it cannot save (25 min core)
+### 7.R Recording that says when it cannot save (28 min core)
 
 Until 3.24.0-beta1 a recording whose audio could not be written went on
 showing "Recording" and could end as an empty meeting. Now a failed
@@ -3345,16 +3347,19 @@ to 7.R4.
   Covers: RECSAFE 2 (full), RECSAFE 5 (full).
 - [ ] **7.R3 Gate: the phone fills up while recording** (5 min) Go on
   from 7.R2 and fill the rest (`fill2.bin`). When the recording has
-  stopped, change the meeting's title, type a note, press Home and look
-  at the orb's caption. Free the space, return to the recording screen
-  and tap **Finish**.
+  stopped, change the meeting's title and type a note. To see Recap's
+  home screen, press Home, long-press Recap's icon → **Import audio** and
+  close the file picker. Tap the orb to return, free the space and tap
+  **Finish**.
   **Expect:** within about 10 seconds "Recording stopped: this phone's
   storage is full. What was recorded so far is kept. Free up some space,
   then tap Finish to save it."; the clock has stopped, the microphone
   indicator is off (Android 12 and later), only Finish is left, and the
-  notification says the same; the home screen does not say "Recording".
-  After Finish the meeting opens with the new title and the note, its
-  audio plays up to the stop, and it is transcribed.
+  notification reads "Recording stopped: storage full — tap Finish to
+  save"; the orb's caption is "Recording stopped — tap to return", and
+  tapping it shows the stopped recording, not a new one. After Finish
+  the meeting opens with the new title and the note, its audio plays to
+  within about a second of the stop, and it is transcribed.
   Covers: RECSAFE 3 (full).
 - [ ] **7.R4 Gate: a start refused** (2 min) Fill the storage until less
   than 10 MB are free and tap the orb. Tap **OK**, look at the list and
@@ -3364,10 +3369,13 @@ to 7.R4.
   again." OK goes back; there is no new meeting, no recording
   notification and no microphone indicator. The second recording works.
   Covers: RECSAFE 4 (full).
-- [ ] **7.R5** (1 min) Note Meeting audio in Settings → Data → **Storage
-  and clean-up**. Record for 5 seconds and **Discard**; then tap the orb
-  and Discard as soon as the screen allows. Open Storage again.
-  **Expect:** no meeting from either, and the same Meeting audio figure.
+- [ ] **7.R5** (4 min) Note Meeting audio in Settings → Data → **Storage
+  and clean-up**. Tap the orb and **Discard** as fast as you can, five
+  times, and open Storage again. Then record for a minute, Discard,
+  start another recording at once, speak for 20 seconds and Finish.
+  **Expect:** no meeting from the discarded ones, and the same Meeting
+  audio figure after the first five; the last recording plays and is
+  transcribed.
   Covers: RECSAFE 7 (partial: no look into the recordings folder, which
   needs a debuggable build).
 - [ ] **7.R6 (+)** (6 min) Live words on a full phone: with "Transcribe
@@ -3394,9 +3402,9 @@ screen timeout at 30 seconds, and put it back afterwards. Gates: 7.S1
 (with 7.R1) and 7.S2.
 
 - [ ] **7.S1 Gate: a default recording** (no extra time: run with 7.R1)
-  **Expect:** the note under the clock says that recording goes on with
-  the screen off; the screen turns off by itself after about 30 seconds
-  and stays off; and the recording has the whole 10 minutes.
+  **Expect:** the note under the clock begins "Recording audio, also
+  while the screen is off."; the screen turns off by itself after about
+  30 seconds and stays off; and the recording has the whole 10 minutes.
   Covers: SCREEN 1 (full).
 - [ ] **7.S2 Gate: device audio, Android 15 or later** (8 min) Long-press
   the orb → **Device audio — webinars & videos**, consent, and stay on
@@ -3406,7 +3414,8 @@ screen timeout at 30 seconds, and put it back afterwards. Gates: 7.S1
   Finish.
   **Expect:** the screen stays on all the time the recording screen is in
   front, paused too, and "Device audio stopped" never shows. The note
-  under the clock does not say that the screen may go off.
+  under the clock begins "Recording device audio." and says nothing about
+  the screen, also after coming back from the notification.
   Covers: SCREEN 2 (full).
 - [ ] **7.S3** (2 min) During a default recording let the screen turn off,
   then wake the phone without unlocking it. On the lock screen tap **Mark
@@ -3426,6 +3435,11 @@ screen timeout at 30 seconds, and put it back afterwards. Gates: 7.S1
   **Expect:** Recap's lock screen first, then the recording screen with
   the right clock, notes and title.
   Covers: SCREEN 5 (full).
+- [ ] **7.S6 (+)** (2 min) Set Android's font size to its largest, on a
+  small phone if you have one, and start a default recording.
+  **Expect:** the whole note under the clock can be read, and the notes
+  field is still on the screen. Put the font size back.
+  Covers: SCREEN 7 (full, on a small phone).
 
 ### 7.A On-device AI (38 min core)
 
@@ -3497,13 +3511,19 @@ meetily_llama meetily_ggml` running. Gates: 7.A1 to 7.A4, with Qwen 2.5
   GB or more.
   **Expect:** `n_swa=512, full SWA cache; q8_0 KV`, and a normal summary.
   Covers: LLMFIT 7 (full).
-- [ ] **7.A9 (+)** (20 min or more) With a 3B or larger model, summarise a
-  12-minute meeting and, if you have one, one of three hours or more.
-  **Expect:** both complete. Note the first one's time: its prompt is
-  fuller than in 3.24.0-beta1. The long one's progress may count more
-  than 12 sections, and its summary covers the beginning, the middle and
-  the end.
-  Covers: LLMFIT 8 (full).
+- [ ] **7.A9 (+)** (20 min, plus the wait for the long meeting) With
+  Llama 3.2 3B, or another 3B or larger model, summarise a 12-minute
+  meeting and, if you have one, a meeting of three and a half to four
+  hours (a caption file imported as a transcript will do). Then, without
+  closing Recap or changing the model, ask the long one about something
+  said only in its middle.
+  **Expect:** `n_ctx=4096` in the load line, and both complete. Note the
+  first one's time: its prompt is fuller than in 3.24.0-beta1. The long
+  one's progress counts about 14 to 17 sections (3.24.0-beta1 stopped at
+  12 and left text out of each); its summary covers the beginning, the
+  middle and the end; the answer knows the middle part, and the sections
+  do not start again for it.
+  Covers: LLMFIT 8 (full), LLMFIT 13 (full).
 - [ ] **7.A10 (+)** (15 min) Summarise a Chinese, Japanese or Thai meeting
   of 40 minutes or more (a caption file imported as a transcript will
   do).
@@ -4195,10 +4215,12 @@ On purpose, and why; the §11 items stay open for another pass.
 11. From 3.25.0-beta1, kept to (+) steps or left out: an encoder that
    fails or hangs during a recording, which needs a rooted phone
    (RECSAFE 9; the retries and the hang are covered by unit tests with a
-   stand-in encoder), live words on a full phone (7.R6), the battery the
-   screen saves (calculated, not measured), a 4 GB phone, Gemma, 3B and
-   larger models and scripts such as Chinese (7.A7 to 7.A10), and the
-   small-heap and TalkBack checks of the lists (7.L7, 7.L10).
+   stand-in encoder), a live model that does not load on a phone short
+   of space (RECSAFE 10, which needs a debuggable build), live words on
+   a full phone (7.R6), the battery the screen saves (calculated, not
+   measured), a 4 GB phone, Gemma, 3B and larger models and scripts such
+   as Chinese (7.A7 to 7.A10), and the small-heap and TalkBack checks of
+   the lists (7.L7, 7.L10).
 
 Also known and minor, from reading the code: the first transcript after a
 recording is posted by ImportService as a check, so its notification reads
