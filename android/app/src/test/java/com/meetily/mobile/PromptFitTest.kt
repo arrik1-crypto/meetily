@@ -5,12 +5,14 @@ import com.meetily.mobile.llm.PromptFit
 import com.meetily.mobile.llm.PromptPacking
 import com.meetily.mobile.llm.PromptShaping
 import com.meetily.mobile.summarize.LlmClient
+import java.io.File
 import kotlin.math.ceil
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -109,6 +111,10 @@ class PromptFitTest {
                 assertTrue(
                     "a section fits its own pass",
                     tokens(section) <= limit(window, replyTokens)
+                )
+                assertEquals(
+                    "asked for what it may take",
+                    PromptShaping.sectionPrompt(section.last().second, replyTokens), section
                 )
                 sections.add(section.last().second)
                 allowed.add(replyTokens)
@@ -229,6 +235,16 @@ class PromptFitTest {
         val run = run(8192, ask(day, "?"), day)
         assertTrue("${run.sections.size}", run.sections.size > PromptShaping.MAP_MAX_CHUNKS)
         assertTrue("a day", day == run.sections.joinToString(""))
+    }
+
+    @Test
+    fun aCountedSectionIsNotTrimmedByTheEstimate() {
+        // Above about 110,000 English characters at 4096 a section is longer
+        // than the estimate allows, and still fits its pass as counted.
+        val transcript = english(150_000)
+        val run = run(4096, ask(transcript, "Who?"), transcript)
+        assertTrue(run.sections.all { it.length > PromptShaping.charBudget(4096) - 600 })
+        assertTrue("read whole", transcript == run.sections.joinToString(""))
     }
 
     /** [transcript] was read whole, and all that was written about it reached the final prompt. */
@@ -561,5 +577,54 @@ class PromptFitTest {
         // Two sections come back as up to 440 tokens of notes.
         assertEquals(1, fit(4096).sections(english(3_000))!!.size)
         assertEquals(2, fit(4096).sections(english(4_000))!!.size)
+    }
+
+    // --- Wiring ---------------------------------------------------------------------
+
+    private val localLlm: String by lazy {
+        val path = "src/main/java/com/meetily/mobile/llm/LocalLlm.kt"
+        listOf(path, "app/$path").map(::File).firstOrNull { it.exists() }?.readText()
+            ?: run {
+                fail("$path not found from ${File(".").absolutePath}")
+                throw IllegalStateException()
+            }
+    }
+
+    /** The first function of LocalLlm whose declaration holds [name], on one line without comments. */
+    private fun body(name: String): String {
+        val start = localLlm.indexOf(name)
+        assertTrue("$name exists", start >= 0)
+        return localLlm.substring(start, localLlm.indexOf("\n    }\n", start))
+            .replace(Regex("//[^\n]*"), "").replace(Regex("\\s+"), " ")
+    }
+
+    /** The engine runs only on a phone, so that it is asked as [run] asks its stand-in is read here. */
+    @Test
+    fun theEngineIsHandedWhatIsFittedHere() {
+        val chat = body("fun chat(")
+        assertTrue(chat.contains("val fit = PromptFit(loadedCtx, ::countTokens)"))
+        assertTrue(body("private fun countTokens(").contains("LlamaBridge.countTokens(ptr, pack(messages))"))
+        // The transcript is what gives way, in the answer and in the retry.
+        assertTrue(chat.contains("val prompt = fit.prepare(pairs, payload, MAX_REPLY_TOKENS, condense)"))
+        assertTrue(
+            chat.contains("pack(fit.shape(prompt.messages, prompt.bulk, MAX_REPLY_TOKENS)), MAX_REPLY_TOKENS )")
+        )
+        assertTrue(
+            chat.contains(
+                "pack( fit.shape( prompt.messages + Pair(\"system\", NO_DELIBERATION), prompt.bulk, " +
+                    "RETRY_REPLY_TOKENS ) ), RETRY_REPLY_TOKENS )"
+            )
+        )
+        assertEquals("no third way to the engine", 2, chat.split("LlamaBridge.generate(").size - 1)
+        // Its sections are the counted ones, each with the reply it may take.
+        assertTrue(chat.contains("condenseCached(model.key, transcript, fit)"))
+        val cached = body("private fun condenseCached(")
+        assertTrue(cached.contains("cacheKey(\"\$modelKey@\$loadedCtx\", payload)"))
+        assertTrue(cached.contains("condense(payload, fit)"))
+        val condense = body("private fun condense(")
+        assertTrue(condense.contains("= fit.condense( content,"))
+        assertTrue(condense.contains("{ messages, replyTokens ->"))
+        assertTrue(condense.contains("LlamaBridge.generate(ptr, pack(messages), replyTokens)"))
+        assertFalse(localLlm.contains("PromptShaping.condense("))
     }
 }

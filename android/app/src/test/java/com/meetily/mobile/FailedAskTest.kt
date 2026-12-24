@@ -176,4 +176,16 @@ class FailedAskTest {
         // Nowhere else is an entry's answer paired up for a prompt.
         assertFalse(text.contains("it.question to it.answer"))
     }
+
+    @Test
+    fun aFailureIsNotOfferedForReportingAsAiOutput() {
+        // In the list of everything that can be reported, and at the answer
+        // itself, where the row may still be waiting or have failed just now.
+        val text = main("java/com/meetily/mobile/MeetingDetailActivity.kt")
+        val listed = text.substringAfter("for (entry in m.qa) {\n            // A failed").substringBefore("answerSubject(")
+        assertTrue(listed.contains("if (entry.isAnswer && entry.answer.isNotBlank()) {"))
+        val row = text.substringAfter("private fun addQaView(").substringBefore("AiReport.show(")
+        assertTrue(row.contains("!QaEntry(question, shown).isAnswer"))
+        assertTrue(row.contains("R.string.aisafety_nothing_to_report"))
+    }
 }

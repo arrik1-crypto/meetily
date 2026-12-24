@@ -168,6 +168,15 @@ class IdleHoldTest {
         )
         val chat = body(source("llm/LocalLlm.kt"), "fun chat(").substringAfter("} finally {")
         assertTrue(chat.contains("reader, roomy = !tight && com.meetily.mobile.JobGate.canStartBatch()"))
+        // Tight until a model is loaded, then as the plan it was loaded with.
+        assertTrue(chat.contains("val tight = loadedTight"))
+        val engine = source("llm/LocalLlm.kt")
+        assertEquals(
+            listOf("true", "plan.ramTight"),
+            Regex("""loadedTight = (.+)""").findAll(engine).map { it.groupValues[1] }.toList()
+        )
+        val load = body(engine, "private fun ensureLoaded(")
+        assertTrue(load.indexOf("loadedTight = plan.ramTight") > load.indexOf("LlamaBridge.initModel("))
         // Recording, an import and memory pressure free the model at once.
         assertTrue(source("RecordingService.kt").contains("LocalLlm.release()"))
         assertTrue(source("ImportService.kt").contains("LocalLlm.release()"))
