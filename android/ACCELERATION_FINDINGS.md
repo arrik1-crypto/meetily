@@ -24,8 +24,41 @@ Baseline, verified in this repo:
   1.28.2 (v1.13.4 with 1.27.0 before).
 - The only acceleration in the app today is CPU-side: arm64 NEON, 2–6
   threads, quantized weights, the q8_0 KV cache + flash attention added
-  in v2.9.0-beta3, and, since Batch 3, Arm KleidiAI's runtime-dispatched
+  in v2.9.0-beta3 (since 3.25.0-beta1 an F16 cache for some small models,
+  next bullet), and, since Batch 3, Arm KleidiAI's runtime-dispatched
   kernels for some weight types (below).
+- **An F16 KV cache for small models (3.25.0-beta1; every speed here is
+  from a desktop x86 CPU, nothing was measured on a phone):** ggml's
+  tiled matrix path for attention sits inside the flash-attention op
+  (`ggml-cpu/ops.cpp`, `ggml_compute_forward_flash_attn_ext_f16`) and
+  takes only F16 or F32 keys and values of one type. With the q8_0 cache
+  each prompt token was compared with each earlier one a pair at a time,
+  so the cost of reading a prompt grew with the square of its length.
+  `DeviceFit.llmPlan` now asks for F16 (`LlmPlan.f16Cache`) when the model
+  file is at most `SMALL_LLM_MAX_MB` (1,536 MB) and the plan is not
+  `ramTight`, and `llama_jni.c` (`initModel`) grants it only to a model
+  without a sliding window (`n_swa` 0): in practice Qwen 2.5 0.5B and
+  1.5B and Qwen 3.5 2B, on the phones that also give them the 8K window.
+  q8_0 stays for Gemma 3 1B, which gained nothing from F16 when measured,
+  for every larger model, whose cache is several times the size, and
+  wherever the model is tight. Flash attention is on in both cases. If a
+  context cannot be created, the order is F16, then q8_0, then F16 with
+  flash attention left to llama.cpp; the load line names the one in use.
+  - *Desktop measurements:* Qwen 2.5 1.5B read 2,560 tokens 1.4 to 1.6
+    times as fast and 5,120 tokens 1.8 times; Qwen 2.5 0.5B, through the
+    app's own JNI code on one thread, 2,435 tokens in 45.9 s against
+    67.6 s and 6,301 tokens in 151.9 s against 305.5 s. Use them as
+    ratios only. Writing may be slightly slower a token on a phone (an
+    estimate from instruction timings).
+  - *Memory at 8,192 tokens* (llama.cpp's own log lines): 224 MiB against
+    119 for Qwen 2.5 1.5B, 96 against 51 for the 0.5B. `llmRuntimeMb`
+    already allowed for it: with the 320 MiB of compute buffer reserved,
+    544 MB at most against the 640 budgeted for the 1.5B, so no badge,
+    window or suggestion moved (`DeviceFitTest` holds the arithmetic).
+  - *To settle on a phone:* the same meeting summarised by 3.24.0-beta1
+    and 3.25.0-beta1 with Qwen 2.5 1.5B, comparing seconds per prompt
+    token (the prompt itself can be longer now) and peak PSS
+    (PLAY_RELEASE.md, Device checks).
 - **Less work rather than faster kernels (2026-11, Batch 3; neither
   measured on a phone):** the Silero speech gate (`SpeechGate.kt`,
   `SileroVad.kt`) drops chunks that pass the loudness check but hold no
@@ -537,10 +570,12 @@ a multi-minute job on a phone.
    the small models that get an 8K window), and our system prompt is
    identical on every map call, so prompt-prefix KV caching is nearly free.
    (`llama_jni.c` reuses the longest prefix a prompt shares with the
-   previous one, except on hybrid models such as Qwen 3.5, whose cache
-   refuses a partial drop, and on a Gemma model given the small
-   sliding-window cache once the reused part has slid out of it; both then
-   re-read the whole prompt.) That is likely to beat a GPU speedup we
+   previous one and, since 3.25.0-beta1, with its reply, except on hybrid
+   models such as Qwen 3.5, whose cache refuses a partial drop, and on a
+   Gemma model given the small sliding-window cache once the reused part
+   has slid out of it; both then re-read the whole prompt. Since the reply
+   counts, an Ask follow-up meets that Gemma case only when its prompt
+   words the earlier part differently.) That is likely to beat a GPU speedup we
    cannot ship.
 2. **One free experiment on the sherpa side:** try `provider = "xnnpack"`
    instead of `"cpu"`. sherpa-onnx falls back to CPU with a log line if the
