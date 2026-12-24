@@ -5,6 +5,15 @@ import org.json.JSONObject
 import java.io.File
 
 /**
+ * A pass over the library: MeetingStore.forEachCard, or in a test one over
+ * a directory. Its arguments are the fields to read of a file, which cards
+ * are not enough, and what is given each meeting and its file's place in
+ * the listing (MeetingFiles.listingOrder).
+ */
+internal typealias LibraryScan =
+    (fields: Set<String>, needsFile: (Meeting) -> Boolean, visit: (Meeting, Int) -> Unit) -> Unit
+
+/**
  * Simple file-backed store: one JSON file per meeting under filesDir/meetings.
  * Everything stays on-device, matching Meetily's privacy-first design.
  */
@@ -56,6 +65,20 @@ class MeetingStore(context: Context) {
      */
     fun listCards(onRead: (card: Meeting, read: Meeting) -> Unit = { _, _ -> }): List<Meeting> =
         LibraryCards.shared.list(dir, cardsCache, maxListedBytes(), onRead)
+
+    /**
+     * [forEachPartial] from the home list's cards ([listCards]), for work
+     * that needs little more of a meeting than its card says: [visit] gets
+     * the card, or the meeting read from its file with [fields] (plus "id")
+     * where [needsFile] says the card is not enough and where the file has
+     * no card (longer than [maxListedBytes], or not readable whole). See
+     * LibraryCards.forEach. Display-only copies. Worker threads only.
+     */
+    internal fun forEachCard(
+        fields: Set<String>,
+        needsFile: (Meeting) -> Boolean,
+        visit: (Meeting, Int) -> Unit
+    ) = LibraryCards.shared.forEach(dir, cardsCache, maxListedBytes(), fields + "id", needsFile, visit)
 
     /**
      * The meeting a home-list card ([listCards]) was read from, read again

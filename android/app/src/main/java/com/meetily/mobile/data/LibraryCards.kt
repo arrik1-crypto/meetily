@@ -151,6 +151,63 @@ internal class LibraryCards(
         maxFileBytes: Long,
         onRead: (card: Meeting, read: Meeting) -> Unit = { _, _ -> }
     ): List<Meeting> {
+        val listing = listing(dir, cache, maxFileBytes, onRead)
+        lastRead = listing.read
+        lastTooLarge = listing.tooLarge
+        val listed = ArrayList<Pair<Meeting, Int>>(listing.files.size)
+        for (index in listing.files.indices) listing.card(index)?.let { listed.add(it to index) }
+        listed.sortWith(MeetingFiles.listingOrder({ it.first.createdAtMs }, { it.second }))
+        return listed.map { it.first }
+    }
+
+    /**
+     * Calls [visit] once with every meeting in [dir] that can be read, and
+     * its file's place in the listing (MeetingFiles.listingOrder), in no
+     * particular order: as its card, the copy [list] gives, or read from
+     * its file now with only [fields] (MeetingFiles.read), when [needsFile]
+     * says its card is not enough, or when the file has no card: longer
+     * than [maxFileBytes], or not readable whole. So a reader that asks for
+     * [fields] meets the meetings a pass over every file would give it, at
+     * the price of the few files it needs. Worker threads only.
+     */
+    fun forEach(
+        dir: File,
+        cache: CacheFile?,
+        maxFileBytes: Long,
+        fields: Set<String>,
+        needsFile: (Meeting) -> Boolean,
+        visit: (Meeting, Int) -> Unit
+    ) {
+        val listing = listing(dir, cache, maxFileBytes) { _, _ -> }
+        for (index in listing.files.indices) {
+            val card = listing.card(index)
+            val meeting = if (card != null && !needsFile(card)) {
+                card
+            } else {
+                // One unreadable file costs that file only (MeetingFiles.forEach).
+                LightJson.orNull { MeetingFiles.read(listing.files[index], fields) } ?: continue
+            }
+            visit(meeting, index)
+        }
+    }
+
+    /** One look at a directory: its [files] and what is known of each, by the same index; null: not read this time. */
+    private class Listing(val files: Array<File>, val entries: Array<Entry?>, val read: Int, val tooLarge: Int) {
+
+        /** The home-list copy of the meeting at [index]; null when its file has no card. */
+        fun card(index: Int): Meeting? {
+            val entry = entries[index] ?: return null
+            return entry.card?.toMeeting(entry.readNumber, files[index].name)
+        }
+    }
+
+    /** What [list] and [forEach] are made of: every file in [dir] with its card, reading those that changed. */
+    private fun listing(
+        dir: File,
+        cache: CacheFile?,
+        maxFileBytes: Long,
+        onRead: (card: Meeting, read: Meeting) -> Unit
+    ): Listing {
         val restoringNow = restoring()
         val restores = restoresStarted()
         synchronized(lock) {
@@ -168,18 +225,14 @@ internal class LibraryCards(
             }
         }
         val files = MeetingFiles.listOrNull(dir)
-        val listed = ArrayList<Pair<Entry, Int>>(files?.size ?: 0)
+        val entriesNow = arrayOfNulls<Entry>(files?.size ?: 0)
         var read = 0
         var tooLarge = 0
         for ((index, file) in (files ?: emptyArray()).withIndex()) {
-            val entry = entryFor(file, keep = !restoringNow, maxFileBytes, { read++ }, onRead) ?: continue
-            when {
-                entry.card != null -> listed.add(entry to index)
-                entry.stamp.length > maxFileBytes -> tooLarge++
-            }
+            val entry = entryFor(file, keep = !restoringNow, maxFileBytes, { read++ }, onRead)
+            entriesNow[index] = entry
+            if (entry != null && entry.card == null && entry.stamp.length > maxFileBytes) tooLarge++
         }
-        lastRead = read
-        lastTooLarge = tooLarge
         // A directory that could not be listed is not an empty library:
         // what is kept stays as it is, here and in the cache file.
         if (files != null) {
@@ -190,8 +243,7 @@ internal class LibraryCards(
             }
             if (cache != null) save(cache, restores)
         }
-        listed.sortWith(MeetingFiles.listingOrder({ it.first.card!!.createdAtMs }, { it.second }))
-        return listed.map { (entry, index) -> entry.card!!.toMeeting(entry.readNumber, files!![index].name) }
+        return Listing(files ?: emptyArray(), entriesNow, read, tooLarge)
     }
 
     /**

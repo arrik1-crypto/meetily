@@ -6,6 +6,8 @@ import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.AudioStore
 import com.meetily.mobile.data.ClearVoice
 import com.meetily.mobile.data.JobQueue
+import com.meetily.mobile.data.LibraryScan
+import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.MeetingTrash
 import com.meetily.mobile.data.StorageUsage
@@ -70,33 +72,53 @@ object StorageScan {
         }
     }
 
+    private fun meetingAudio(context: Context): List<StorageUsage.MeetingAudio> =
+        audioRows(MeetingStore(context)::forEachCard) { AudioStore.fileFor(context, it).length() }
+
     /**
-     * Every meeting's kept audio, with only the fields that takes read. The
-     * transcript lines (without their word timings) only tell whether there
-     * are any: removing the audio of a meeting with none empties it.
+     * Every meeting's kept audio, [sizeOf] giving the size of an audio
+     * file. The home list's cards say all of it; the file of a meeting that
+     * has none is read for the same fields. The transcript lines only tell
+     * whether there are any: removing the audio of a meeting with none
+     * empties it. Pure apart from [scan]; unit-tested.
      */
-    private fun meetingAudio(context: Context): List<StorageUsage.MeetingAudio> {
-        // One meeting at a time, keeping its row only: the lines are read
-        // to tell whether there are any, never held.
+    internal fun audioRows(scan: LibraryScan, sizeOf: (String) -> Long): List<StorageUsage.MeetingAudio> {
+        // One meeting at a time, keeping its row only: lines that had to be
+        // read are never held.
         val found = ArrayList<Triple<StorageUsage.MeetingAudio, Long, Int>>()
-        MeetingStore(context).forEachPartial(
-            MeetingStore.HEADER_FIELDS + setOf("audioFile", "segments", "transcriptResumeMs")
-        ) { meeting, index ->
-            val name = meeting.audioFile ?: return@forEachPartial
+        scan(
+            MeetingStore.HEADER_FIELDS + setOf("audioFile", "segments", "transcriptResumeMs"), { false }
+        ) visit@{ meeting, index ->
+            val name = meeting.audioFile ?: return@visit
             val row = StorageUsage.MeetingAudio(
                 meeting.id,
                 meeting.title,
-                AudioStore.fileFor(context, name).length(),
-                hasTranscript = meeting.segments.isNotEmpty(),
+                sizeOf(name),
+                hasTranscript = meeting.lineCount() > 0,
                 unfinishedAtMs = meeting.transcriptResumeMs,
                 // Named after the recording; removed with it (AudioStore.delete).
-                clearVoiceBytes = AudioStore.fileFor(context, ClearVoice.copyNameFor(name)).length()
+                clearVoiceBytes = sizeOf(ClearVoice.copyNameFor(name))
             )
             found.add(Triple(row, meeting.createdAtMs, index))
         }
         // In the listing's order, as largestByAudio has always been given them.
         found.sortWith(com.meetily.mobile.data.MeetingFiles.listingOrder({ it.second }, { it.third }))
         return found.map { it.first }
+    }
+
+    /**
+     * The meetings whose transcript is unfinished, with the model that made
+     * it and their audio, read from their files: a card says which they are,
+     * not the model. Pure apart from [scan]; unit-tested.
+     */
+    internal fun unfinished(scan: LibraryScan): List<Meeting> {
+        val found = ArrayList<Meeting>()
+        scan(
+            setOf("transcriptModel", "transcriptResumeMs", "audioFile"), { it.transcriptResumeMs != null }
+        ) { meeting, _ ->
+            if (meeting.transcriptResumeMs != null) found.add(meeting)
+        }
+        return found
     }
 
     /**
@@ -174,7 +196,7 @@ object StorageScan {
                 if (job.payload.isNotBlank()) transcription += job.payload
             }
         }
-        val unfinished = MeetingStore(context).listPartial(setOf("transcriptModel", "transcriptResumeMs", "audioFile"))
+        val unfinished = unfinished(MeetingStore(context)::forEachCard)
         for (key in StorageUsage.modelsToContinue(unfinished) { AudioStore.exists(context, it.audioFile) }) {
             transcription += resolveTranscription(key)
         }
