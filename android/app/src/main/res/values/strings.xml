@@ -496,6 +496,10 @@
          configuration does not keep is worse than a modest true one. -->
     <string name="tap_to_record_mixed">Tap to record — some processing may leave this phone (see Settings)</string>
     <string name="orb_recording_caption">Recording — tap to return</string>
+    <!-- The same once the recording has stopped by itself (the microphone or
+         the device audio ended, or the audio could not be saved) and the
+         meeting only waits for Finish. -->
+    <string name="orb_stopped_caption">Recording stopped — tap to return</string>
     <string name="theme_toggle">Switch theme</string>
     <string name="import_pill">Import a recording</string>
     <string name="tab_summary">Summary</string>

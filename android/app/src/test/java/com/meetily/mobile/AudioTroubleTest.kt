@@ -37,11 +37,12 @@ class AudioTroubleTest {
             .also { assertTrue("no $signature", it.isNotEmpty()) }
 
     private val texts: Map<String, String> by lazy {
-        val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder()
-            .parse(moduleFile("src/main/res/values/strings_services.xml"))
-            .getElementsByTagName("string")
-        (0 until nodes.length).map { nodes.item(it) as Element }
-            .associate { it.getAttribute("name") to it.textContent }
+        listOf("strings_services.xml", "strings.xml").flatMap { file ->
+            val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .parse(moduleFile("src/main/res/values/$file"))
+                .getElementsByTagName("string")
+            (0 until nodes.length).map { nodes.item(it) as Element }
+        }.associate { it.getAttribute("name") to it.textContent }
     }
 
     private fun text(id: Int): String {
@@ -231,6 +232,40 @@ class AudioTroubleTest {
         val screen = function("override fun onStartRefused(", source("RecordingActivity.kt"))
         assertTrue(screen, "setMessage(message)" in screen)
         assertTrue(screen, "setOnDismissListener { finish() }" in screen)
+    }
+
+    @Test
+    fun theHomeScreenDoesNotSayRecordingOverACaptureThatEnded() {
+        for (signature in listOf("private fun captureStopped(", "private fun onDeviceAudioEnded() {")) {
+            assertTrue(signature, "\n        captureOver = true\n" in function(signature))
+        }
+        val home = source("MainActivity.kt").substringAfter("orbCaption.setText(\n", "")
+            .substringBefore("\n        )\n")
+        val stopped = home.indexOf("RecordingService.captureOver -> R.string.orb_stopped_caption")
+        val running = home.indexOf("RecordingService.isRunning -> R.string.orb_recording_caption")
+        assertTrue(home, stopped in 0 until running)
+        assertEquals("Recording stopped — tap to return", text(R.string.orb_stopped_caption))
+        assertEquals("Recording — tap to return", text(R.string.orb_recording_caption))
+    }
+
+    @Test
+    fun aSessionThatStartsOrEndsHasNotStoppedRecording() {
+        val over = RecordingService::class.java.getDeclaredField("captureOver")
+            .apply { isAccessible = true }
+        try {
+            RecordingService.isRunning = true
+            over.setBoolean(null, true)
+            // Asked to start again, as from the tile, over a running session.
+            RecordingService.isRunning = true
+            assertTrue(RecordingService.captureOver)
+            RecordingService.isRunning = false
+            assertFalse(RecordingService.captureOver)
+            over.setBoolean(null, true)
+            RecordingService.isRunning = true
+            assertFalse(RecordingService.captureOver)
+        } finally {
+            RecordingService.isRunning = false
+        }
     }
 
     @Test

@@ -1695,6 +1695,7 @@ class RecordingService : Service() {
             return
         }
         captureEnd = end
+        captureOver = true
         if (!paused) {
             accumulatedMs += SystemClock.elapsedRealtime() - lastResumeAt
             paused = true
@@ -2115,6 +2116,7 @@ class RecordingService : Service() {
     private fun onDeviceAudioEnded() {
         if (!active || finishing || deviceAudioEnded || captureEnded) return
         deviceAudioEnded = true
+        captureOver = true
         if (!paused) {
             accumulatedMs += SystemClock.elapsedRealtime() - lastResumeAt
             paused = true
@@ -2792,6 +2794,8 @@ class RecordingService : Service() {
         @Volatile
         var isRunning = false
             set(value) {
+                // As a session starts and as it ends.
+                if (value != field) captureOver = false
                 field = value
                 // Timestamp the transition so the calendar nudge can tell
                 // "recording THIS meeting" from "still recording the previous
@@ -2802,6 +2806,15 @@ class RecordingService : Service() {
         /** When the current recording started, or null when idle. */
         @Volatile
         var runningSinceMs: Long? = null
+            private set
+
+        /**
+         * True while the running session records nothing more and only waits
+         * for Finish ([captureEnded], [deviceAudioEnded]). [isRunning] stays
+         * true until then; this is for what says "Recording" by it.
+         */
+        @Volatile
+        var captureOver = false
             private set
 
         fun start(context: Context, deviceAudio: Boolean = false, initialTitle: String = "") {
