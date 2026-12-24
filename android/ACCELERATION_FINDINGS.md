@@ -575,7 +575,8 @@ a multi-minute job on a phone.
    Gemma model given the small sliding-window cache once the reused part
    has slid out of it; both then re-read the whole prompt. Since the reply
    counts, an Ask follow-up meets that Gemma case only when its prompt
-   words the earlier part differently.) That is likely to beat a GPU speedup we
+   differs earlier than the last answer, for example when the cut in a long
+   transcript moves.) That is likely to beat a GPU speedup we
    cannot ship.
 2. **One free experiment on the sherpa side:** try `provider = "xnnpack"`
    instead of `"cpu"`. sherpa-onnx falls back to CPU with a log line if the

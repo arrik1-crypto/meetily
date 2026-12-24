@@ -237,9 +237,9 @@ import the backup. After that, updates install in place.
 
 Push a tag named `android-v<versionName>` on the commit to release, from
 any branch. For 3.25.0-beta1 tag a commit that has its version bump
-(`5ef4759`) and everything merged after it, once its branch build is
-green; both engine digests are recorded there, unchanged since `6f31aef`
-(Engine sources, below):
+(`5ef4759`) and everything merged after it (`97e357a` or later), once its
+branch build is green; both engine digests are recorded there, unchanged
+since `6f31aef` (Engine sources, below):
 
 ```bash
 git tag android-v3.25.0-beta1 <release commit>
@@ -1287,11 +1287,11 @@ closed track and production checks).
    anything beyond internal testing).
 
 Draft release notes for 3.25.0-beta1 (Play allows 500 characters per
-language; this is about 440):
+language; this is 444):
 
 ```
-• Recap tells you if a recording can't be saved, for example when storage is full, and warns when space runs low
-• The screen can turn off while you record, which saves battery
+• Recap tells you if a recording can't be saved, such as on a full phone, and warns when space runs low
+• The screen can turn off during an ordinary recording, which saves battery
 • On-device AI reads more of a meeting at once, and follow-up questions start sooner
 • Long meetings in Chinese and similar scripts are no longer cut when summarised on the phone
 • Storage, the weekly digest and the pre-meeting brief open faster in large libraries
@@ -1301,8 +1301,8 @@ Each line has its phone checks in section 11 (Device checks, the groups
 of 3.25.0-beta1): ship none of them until those have passed. If
 3.24.0-beta1 never reached a track, add two of its lines (below), "Pause
 now turns the microphone off until you tap Resume" and the engine update
-with its security fix, and leave out the last line here: about 490
-characters together.
+with its security fix, and leave out the last line here: 490 characters
+together.
 
 Draft release notes for 3.24.0-beta1 (Play allows 500 characters per
 language; this is about 270):
@@ -1617,24 +1617,25 @@ Work through it before the first targetSdk 36 upload to any track.
   one push, as for every release: a push without the bump would replace
   the v3.24.0-beta1 release's APK with this release's code.
 - [ ] Run CI on the 3.25.0-beta1 release commit. Not built yet: the run
-  number, the count of unit tests, the APK's size, SHA-256 and signer
-  and its manifest are filled in here after the first build. What to
-  read in it: `testReleaseUnitTest`; "Check engine source archives" says
-  "matches the recorded SHA-256" for both engines (the same two commits
-  as 3.24.0-beta1) and the pair step prints the same three lines;
+  number, the count of unit tests, the APK's size, SHA-256 and signer and
+  its manifest are filled in here after the first build. What to read in
+  it: `testReleaseUnitTest` (2,317 JVM tests passed locally on the merged
+  code, up from 2,172 at 3.24.0-beta1); "Check engine source archives"
+  says "matches the recorded SHA-256" for both engines (the same two
+  commits as 3.24.0-beta1) and the pair step prints the same three lines;
   `llama_jni.c` compiles with the NDK for all three native builds (it
   changed: the cache type and the reply kept for the next prompt; so far
   only an x86 desktop build of it has run), and the export check passes
-  with the same 18 `Java_` names per library, since `initModel` gained
-  an argument, not a name; `lintVital` and aapt on the Follow-ups
-  layout, now a recycled list, and on the new strings. On the APK: only
-  English texts (`aapt2 dump configurations` lists no other language),
-  which should save about 1.1 MB (expected from 3.24.0-beta1's resource
-  table, not confirmed yet), the
-  CalendarChangedReceiver `android:enabled="false"` in the manifest, and
-  otherwise the permissions and services of 3.24.0-beta1. In the publish
-  job, which no longer checks anything out: the release `v3.25.0-beta1`
-  and its asset are created, and the branch gets no commit.
+  with the same 18 `Java_` names per library, since `initModel` gained an
+  argument, not a name; `lintVital` and aapt on the Follow-ups layout,
+  now a recycled list, and on the new strings. On the APK: only English
+  texts (`aapt2 dump configurations` lists no other language), which
+  should save about 1.1 MB (expected from 3.24.0-beta1's resource table,
+  not confirmed yet), the CalendarChangedReceiver
+  `android:enabled="false"` in the manifest, and otherwise the
+  permissions and services of 3.24.0-beta1. In the publish job, which no
+  longer checks anything out: the release `v3.25.0-beta1` and its asset
+  are created, and the branch gets no commit.
 - [ ] Run the release gates of 3.25.0-beta1 on phones (Device checks
   below, its four groups; DEVICE_TEST_PLAN.md section 7) before any Play
   upload. A recording's audio: an ordinary 10-minute recording plays from
@@ -3033,13 +3034,17 @@ Work through it before the first targetSdk 36 upload to any track.
 - [ ] *Decision* (on-device AI beside transcription, judged deliberate in
   the pre-release review): interactive on-device AI may load the chat
   model while live or batch transcription runs: Catch me up during a
-  recording, Ask this meeting, Ask your library, the pre-meeting brief and
-  auto-title. They run one at a time, the model is freed 60 s after the
-  last answer and released on memory pressure. The weekly digest and
-  speaker suggestions, by contrast, refuse to start while a heavy job
-  runs. Confirm after the 6 GB device check under Device checks
-  (pre-release review fixes); if that fails, gate those calls on
-  `JobGate.canStartBatch()` as DigestActivity does.
+  recording, Ask this meeting, Ask your library, the pre-meeting brief
+  and auto-title. They run one at a time. The model is freed 60 s after
+  the last answer, or from 3.25.0-beta1 five minutes after it while the
+  Ask screen that asked is in front, the model is not tight on the phone
+  and no recording, import or other heavy job runs; at once when a
+  recording or an import starts, the model is changed or a summary run
+  ends; and on memory pressure only once Recap is in the background. The
+  weekly digest and speaker suggestions, by contrast, refuse to start
+  while a heavy job runs. Confirm after the 6 GB device check under
+  Device checks (pre-release review fixes); if that fails, gate those
+  calls on `JobGate.canStartBatch()` as DigestActivity does.
 - [ ] *Decision* (app lock and the Recents preview): with app lock on and
   "Hide content from screenshots" off, the Recents card and the snapshot
   Android shows while reopening Recap show the last screen, meeting text
@@ -3430,14 +3435,24 @@ says what it costs.
   keeps its audio is warned about below about 60 MB (two hours) at the
   start and about 30 MB (an hour) while it runs; live words are never
   refused, only warned about. Confirm the three figures and that
-  stopping is right. Known limits, accepted for the beta: an encoder
-  that hangs is noticed only after some tens of seconds, and what it was
-  given since is lost; an encoder or storage slower than the sound can
-  still drop some of it without a word, because stopping would lose
-  more; on a phone still full at Finish, a meeting that cannot be saved
-  is not reported; and Check transcript accuracy or Re-transcribe, run by
-  hand on a meeting whose audio was given up part-way, works on the
-  shorter file and could replace complete live words.
+  stopping is right. Known limits, accepted for the beta (the README's
+  Notes and limitations has them in full):
+  - An encoder that hangs is noticed only after some tens of seconds, and
+    what was captured from then on (up to about 40 s) is lost; when
+    Finish is tapped before that, nothing says so. The audio before the
+    hang is saved, and transcribed by itself unless the hang began more
+    than about half a second after Finish.
+  - When the encoder is so slow to start that the file is not closed
+    within 3 s of Finish, the audio is saved but its transcript has to be
+    started by hand.
+  - An encoder or storage slower than the sound, or a media service that
+    is away around Finish, can still drop some audio without a word;
+    stopping the recording would lose more.
+  - On a phone still full at Finish, a meeting that cannot be saved is
+    not reported, and the last block of audio (up to about 8 s) is lost.
+  - Check transcript accuracy or Re-transcribe, run by hand on a meeting
+    whose audio was given up part-way, works on the shorter file and
+    could replace complete live words.
 - [ ] *Decision* (3.25.0-beta1, the screen during a recording): the
   recording screen holds the display on only while words are arriving or
   for a device-audio session; otherwise the phone's screen timeout
@@ -3455,17 +3470,22 @@ says what it costs.
   MB more for Qwen 2.5 1.5B, within the fit estimates), prompts are
   counted and sent as full as the window allows, and the model waits up
   to 5 minutes while the screen that asked is in front. Known limits: a
-  first pass can take longer to read than in 3.24.0-beta1, most of all
-  on 3B and larger models, which keep the q8_0 cache; the three Qwen 3.5
-  models read the whole prompt again for every follow-up question, and
-  it can be longer now; while Recap is in front, memory pressure does
-  not free the waiting model (a recording, an import or a model change
-  does); and prompts put together before a model is loaded (Ask your
-  library, the digest, the pre-meeting brief, speaker, topic and Catch
-  me up windows) still go by an estimate that is too generous for
-  scripts such as Chinese, so part of such a prompt can still be cut.
-  Revisit after the phone checks, which decide whether the faster cache
-  pays on a phone.
+  first pass can take longer to read than in 3.24.0-beta1, most of all on
+  3B and larger models, which keep the q8_0 cache; the three Qwen 3.5
+  models read the whole prompt again for every follow-up question, and it
+  can be longer now; while Recap is in front, memory pressure does not
+  free the waiting model (a recording, an import, a model change or the
+  end of a summary run does; clear voice, removing a passage and
+  re-timing words do not, as before); with a 4,096-token window (every
+  model of 3B and more, and Qwen 2.5 1.5B on a 4 GB phone) each section's
+  notes are shorter from about ten sections on, and beyond about eight
+  hours of English, or in Ask beside very long notes or earlier answers,
+  the middle of them is still left out, which Recap does not say; and
+  prompts put together before a model is loaded (Ask your library, the
+  digest, the pre-meeting brief, speaker, topic and Catch me up windows)
+  still go by an estimate that is too generous for scripts such as
+  Chinese, so part of such a prompt can still be cut. Revisit after the
+  phone checks, which decide whether the faster cache pays on a phone.
 - [ ] Review the wording of 3.25.0-beta1's new and changed strings on a
   device: the texts about storage and audio that cannot be saved, the
   "Not recording" dialog and the free-space warnings
@@ -3473,8 +3493,11 @@ says what it costs.
   `services_nothing_saved_*`, `services_space_*`,
   `services_audio_lost_*` and `services_start_refused_*` in
   `strings_services.xml`), the home screen's caption once a recording
-  has stopped, and the note under the clock, for the microphone and for
-  device audio.
+  has stopped, "Recording stopped — tap to return"
+  (`orb_stopped_caption`), and the note under the clock, for the
+  microphone (`audio_only_note`: "Recording audio, also while the screen
+  is off. …") and for device audio (`device_audio_only_note`: "Recording
+  device audio. …").
 
 ### Device checks
 
@@ -3788,9 +3811,10 @@ Longer window for small models and the leaner Gemma cache (3.17.0-beta1):
   Gemma 3 4B). Ask three follow-up questions on a long meeting: each
   answer must be correct. `meetily_llama` should log `reusing N cached
   prompt tokens of M`, with N close to M, after a short answer and after
-  a long one (before 3.25.0-beta1 a long answer made it read the whole
-  prompt again; that can still happen where the next prompt words the
-  answer differently).
+  a long one, so let one of the three ask for a long answer (before
+  3.25.0-beta1 that made it read the whole prompt again; from then on a
+  full re-read is expected only when the prompt changed earlier than the
+  last answer, for example because the cut in a long transcript moved).
 - [ ] Sample memory (`dumpsys meminfo`) while generating with Qwen 2.5
   1.5B at 8K on a 6 GB phone and Gemma 3 1B at 8K on a 4 GB phone. Peak
   PSS should stay within `DeviceFit.llmWorkingSetMb` at 8K: about 1,872 MB
@@ -5196,17 +5220,17 @@ and fifth items below. DEVICE_TEST_PLAN.md section 6.E has the steps.
 - [ ] Gate (one model per architecture): every catalogue LLM loads and
   answers, all 15 where RAM allows: `qwen2` (Qwen 2.5 1.5B, 0.5B),
   `llama` (Llama 3.2 3B; Mistral 7B v0.3 and Llama 3.1 8B on P2),
-  `gemma3` (Gemma 3 1B, 4B, MedGemma 4B), `gemma4` (E2B and E2B QAT;
-  E4B and E4B QAT on P2), `qwen35` (Qwen 3.5 2B, 4B; 9B on a 16 GB
-  phone). Summarise the same meeting with each: `local model loaded
-  (n_ctx=…, requested …, trained …; n_swa=…, … SWA cache; … KV)` (the
-  last part from 3.25.0-beta1) and `prompt: … jinja=1`
-  (tag `meetily_llama`), and a sane summary: no runaway repetition, no
-  visible think block, no `<|im_end|>`, `<turn|>`, `<|channel>` or
-  `[INST]` text. Ask a question, then a follow-up: an answer, and
-  `reusing N cached prompt tokens` on the follow-up, except with the
-  Qwen 3.5 models, which read the whole prompt again. A model that fails
-  to load takes the same error path as in 3.23.0-beta1, never a crash.
+  `gemma3` (Gemma 3 1B, 4B, MedGemma 4B), `gemma4` (E2B and E2B QAT; E4B
+  and E4B QAT on P2), `qwen35` (Qwen 3.5 2B, 4B; 9B on a 16 GB phone).
+  Summarise the same meeting with each: `local model loaded (n_ctx=…,
+  requested …, trained …; n_swa=…, … SWA cache; … KV)` (the last part
+  from 3.25.0-beta1) and `prompt: … jinja=1` (tag `meetily_llama`), and a
+  sane summary: no runaway repetition, no visible think block, no
+  `<|im_end|>`, `<turn|>`, `<|channel>` or `[INST]` text. Ask a question,
+  then a follow-up: an answer, and `reusing N cached prompt tokens` on
+  the follow-up, except with the Qwen 3.5 models, which read the whole
+  prompt again (no such line). A model that fails to load takes the same
+  error path as in 3.23.0-beta1, never a crash.
 - [ ] Chat templates: each architecture's `prompt:` line says `jinja=1`,
   never `jinja render unavailable … falling back to the matcher`. Gemma 4
   (unsloth and QAT) shows no thought-channel text, Qwen 3.5 no `<think>`
@@ -5520,10 +5544,12 @@ items.
   completely while recording: within about 10 seconds "Recording stopped:
   this phone's storage is full…", the clock stopped, the microphone
   indicator off (Android 12 and later), only Finish left, the
-  notification saying the same, and the home screen no longer saying
-  "Recording". Change the title and type a note now. Free some space and
-  tap Finish: the meeting opens with that title and note, its audio plays
-  up to the stop, and it is transcribed.
+  notification saying the same, and on Recap's home screen (long-press
+  Recap's icon → Import audio, then close the picker, gets there)
+  "Recording stopped — tap to return". Change the title and type a note
+  now. Free some space and tap Finish: the meeting opens with that title
+  and note, its audio plays to within about a second of the stop, and it
+  is transcribed.
 - [ ] Gate: a start refused. With less than 10 MB free, tap Record: a
   "Not recording" dialog says there is not enough free space; OK goes
   back, with no new meeting in the list, no notification left and the
@@ -5537,14 +5563,22 @@ items.
   plays up to the point where it stopped, and no automatic transcript
   replaces the lines.
 - [ ] Discard leaves nothing: note Meeting audio on the Storage screen,
-  record a few seconds, and Discard; and once more right after tapping
-  Record. The figure is the same afterwards, and on a debuggable build no
-  new file is in the recordings folder.
+  then tap Record and Discard as fast as you can, five times. No meeting
+  is left and the figure is the same afterwards (on a debuggable build,
+  no new file is in the recordings folder). Then record a minute,
+  Discard, and start another recording at once: that one records, plays
+  and is transcribed as usual.
 - [ ] TalkBack, during the second and third items: the warnings and the
   stop are each read out once.
 - [ ] Optional, on a rooted test phone: kill the phone's media codec
   process during a default recording: it goes on without a message, and
-  the finished audio has at most a very short repeat there.
+  the finished audio has at most a very short repeat there. Again, with
+  Finish within a second of it: Finish ends within about 3 s, and the
+  transcript starts by itself.
+- [ ] Optional, with a live model that cannot load (a damaged model file,
+  on a debuggable build): Transcribe live on, Keep meeting audio off and
+  about 25 MB free: the status line says both that the model did not load
+  and that the phone is almost full, and both stay.
 
 The recording screen may turn off (3.25.0-beta1). Not run on a phone.
 Set the phone's screen timeout to 30 seconds for all of it. Gates: the
@@ -5552,14 +5586,14 @@ first item, and the second on Android 15 or later. DEVICE_TEST_PLAN.md
 section 7.S has the steps.
 
 - [ ] Gate: a default recording. Tap Record and put the phone down
-  without touching it: the note under the clock says that recording goes
-  on with the screen off, the screen turns off by itself, and after 10
-  minutes the recording has the whole 10 minutes.
+  without touching it: the note under the clock begins "Recording audio,
+  also while the screen is off.", the screen turns off by itself, and
+  after 10 minutes the recording has the whole 10 minutes.
 - [ ] Gate: device audio, Android 15 or later, with the recording screen
   in front. Wait 3 minutes, pause and wait 2 more: the screen stays on
   both times and the capture does not end. Again after opening the
-  recording screen from the notification. Its note does not say that the
-  screen may go off.
+  recording screen from the notification. Both times its note begins
+  "Recording device audio." and says nothing about the screen.
 - [ ] Live words: with Transcribe live on and the recording screen in
   front, the screen stays on while recording, turns off by itself after
   Pause, and stays on again after Resume.
@@ -5570,6 +5604,12 @@ section 7.S has the steps.
 - [ ] App lock on: let the screen turn off during a recording for more
   than a minute and unlock the phone: Recap's lock screen first, then the
   recording screen with the right clock, notes and title.
+- [ ] Device audio after a lock, Android 15 or later: lock the phone
+  during the capture and unlock it: the note under the clock says why the
+  capture ended, and Recap's home screen reads "Recording stopped — tap
+  to return".
+- [ ] The longer note on a small phone at the largest font size: the note
+  under the clock is readable, and the notes field stays on the screen.
 
 On-device AI (3.25.0-beta1): fitted prompts, faster reading, the model
 kept while its answer is read. The speed figures so far are from a
@@ -5605,9 +5645,7 @@ section 7.A has the steps.
   cache; q8_0 KV`, and a normal answer.
 - [ ] A 3B or larger model (a 4,096-token window): a 12-minute meeting
   gives a complete answer (note the time: the prompt is fuller than in
-  3.24.0-beta1). A meeting of three hours or more, if you have one: the
-  progress may count more than 12 sections, and the summary covers its
-  beginning, middle and end.
+  3.24.0-beta1).
 - [ ] A Chinese, Japanese or Thai meeting of 40 minutes or more: the
   progress counts sections, there is no "(section notes unavailable)",
   and the summary covers beginning, middle and end.
@@ -5620,6 +5658,17 @@ section 7.A has the steps.
 - [ ] A meeting with a failed question saved by 3.24.0-beta1: the same.
 - [ ] Back up and restore on another phone, or after erasing: answered
   and failed questions come back unchanged.
+- [ ] A meeting or an import of three and a half to four hours, with a
+  4,096-token window (Llama 3.2 3B, or Qwen 2.5 1.5B on a 4 GB phone; the
+  load line has `n_ctx=4096`): the progress counts about 14 to 17
+  sections (3.24.0-beta1 stopped at 12 and left text out of each), and
+  the summary covers something said only in the middle. Then ask about
+  that part, without closing Recap or changing the model: the answer
+  knows it, and the sections do not start again.
+- [ ] Qwen 3.5 2B: a question and a follow-up on one meeting: two correct
+  answers and no `reusing N cached prompt tokens` line; the follow-up
+  takes about as long to start as the first question, apart from loading
+  the model.
 
 Lists and background starts (3.25.0-beta1). Measured on a desktop JVM
 only; nothing ran on a phone. Gates: the first four items.

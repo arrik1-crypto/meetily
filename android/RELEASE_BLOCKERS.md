@@ -3,13 +3,14 @@
 Dated 2026-12-24. This file sorts the owner checklist in
 [PLAY_RELEASE.md](PLAY_RELEASE.md) section 11 by what blocks the first
 Google Play submission. It reflects **3.25.0-beta1** (versionCode 120):
-four bug fixes and the improvements the owner approved from an
-efficiency review, made in three lanes (recording, on-device AI, and
-lists and background starts), each reviewed and fixed, plus two build
-changes (library texts in English only, and the APK published only as a
-release asset). The version bump is its own commit (`5ef4759`). It fixes
-the silent loss of a recording in code: a recording whose audio could
-not be saved used to go on showing "Recording" and could end as an empty
+four bug fixes and the improvements the owner approved from an efficiency
+review, made in three lanes (recording, on-device AI, and lists and
+background starts), each reviewed and fixed, plus two build changes
+(library texts in English only, and the APK published only as a release
+asset). The version bump is its own commit (`5ef4759`), and the lanes are
+merged on this branch (`97e357a`; the commits are in D). It fixes the
+silent loss of a recording in code: a recording whose audio could not be
+saved used to go on showing "Recording" and could end as an empty
 meeting; now it says so and stops, or goes on with its live words. Its
 phone gates are open (A18). **3.25.0-beta1 has not been built yet**: the
 rows about its CI run and its APK (B3) are filled in after the first
@@ -26,11 +27,12 @@ marked *prose*. Items are named by their PLAY_RELEASE.md section and first
 words, not by line number: line numbers move with every edit.
 
 **How each item was checked.** Against:
-- the app code of 3.25.0-beta1's lanes and their JVM tests, compiled and
-  run locally as described for 3.24.0-beta1 below; the test count of the
-  merged code is filled in with the first CI build (B3). No resource,
-  lint, R8 or NDK step has run on it: the new `llama_jni.c` lines were
-  built and run on an x86 desktop only;
+- the merged app code of 3.25.0-beta1 (`97e357a`: the three lanes, the
+  build changes and the bump) and its JVM tests, compiled and run locally
+  as described for 3.24.0-beta1 below: 2,317 tests passed, up from 2,172.
+  CI has not built it yet (B3), so no resource, lint, R8 or NDK step has
+  run on it: the new `llama_jni.c` lines were built and run on an x86
+  desktop only;
 - for 3.24.0-beta1, the app code at `cf4c981` (3.23.0-beta1 plus the three
   merges and the bump), and its JVM tests, compiled and run locally against
   Android's implementation jar and hand-written AndroidX stubs (2,172 tests
@@ -121,7 +123,7 @@ model-files decision stays open in C2, with its llama.cpp half marked
 superseded.
 
 Not triaged here:
-- The 413 open **Device checks** under section 11, 37 of them new for
+- The 418 open **Device checks** under section 11, 42 of them new for
   3.25.0-beta1 (four groups: a recording that says when it cannot save,
   the recording screen, on-device AI, and lists and background starts;
   their gates are A18), 43 for 3.24.0-beta1 (three groups: the engine
@@ -555,13 +557,13 @@ Not triaged here:
    "Run CI on the 3.25.0-beta1 release commit"; before A18 and B1)
    - Do: push the three lanes, the build changes and the bump together,
      and read the `Build Android APK` run as that item lists: the unit
-     tests, both engine archives matching their recorded digests, the
-     NDK build of the changed `llama_jni.c`, the export check, lint and
-     aapt, and the publish job, which now checks nothing out and must
-     create the release `v3.25.0-beta1` with its asset and commit nothing
-     to the branch. Then fill in PLAY_RELEASE.md (that item, and the APK's
-     size under Notes and gotchas), DEVICE_TEST_PLAN.md (the APK's
-     SHA-256 and commit) and this file.
+     tests (2,317 locally), both engine archives matching their recorded
+     digests, the NDK build of the changed `llama_jni.c`, the export
+     check, lint and aapt, and the publish job, which now checks nothing
+     out and must create the release `v3.25.0-beta1` with its asset and
+     commit nothing to the branch. Then fill in PLAY_RELEASE.md (that
+     item, and the APK's size under Notes and gotchas),
+     DEVICE_TEST_PLAN.md (the APK's SHA-256 and commit) and this file.
    - Result: not run yet. Run number, test count, APK size, SHA-256,
      signer and manifest: after the first build.
    - Why: nothing of 3.25.0-beta1 has been through Gradle, lint, aapt, R8
@@ -600,9 +602,9 @@ Not triaged here:
 | *Decision*: branch builds keep being signed with the upload key (3.23.0-beta1) | Product decisions | Lets each beta install over the previous one; who can push to the Android branch decides what gets signed, so keep that list short. |
 | *Decision*: the microphone during a pause: off on the on-device engine, device audio excepted, three restart tries then paused with a message (3.24.0-beta1) | Product decisions | The behaviour ships behind its gates (A18: M-1, M-3, M-7); confirm its costs before paying users rely on it: a small clock drift per pause that can move a mark by a line, a failed Resume explained only on the recording screen, and the changes on Android 8 and 9 (a Resume while another app records fails) and 10 and later (a resumed Recap takes the sound from a background recorder). |
 | *Decision*: the limits of large-library loading (3.24.0-beta1) | Product decisions | Each is documented in the README (Large libraries); the owner should know them before paying users with large libraries or small phones rely on the build: caption imports left out of the home list on 80 MB heaps, Ask quoting three instead of four on small heaps, seconds-long searches on libraries over the budget, a background re-read on most returns on Android 14 and later, the full re-read after every update, and a discard reading the card cache on the main thread. |
-| *Decision*: a recording whose audio cannot be saved stops and says why, or goes on with live words only; no start below about 15 MB free, warnings below about 60 and 30 MB (3.25.0-beta1) | Product decisions | The safer behaviour ships behind its gates (A18). Confirm the three figures and the known limits before paying users rely on it: a hung encoder is noticed only after some tens of seconds, sound can still be dropped without a word when the encoder or the storage is slower than it, a meeting that cannot be saved on a phone still full at Finish is not reported, and a transcript run by hand on the shorter audio could replace complete live words. |
+| *Decision*: a recording whose audio cannot be saved stops and says why, or goes on with live words only; no start below about 15 MB free, warnings below about 60 and 30 MB (3.25.0-beta1) | Product decisions | The safer behaviour ships behind its gates (A18). Confirm the three figures and the known limits before paying users rely on it: a hung encoder is noticed only after some tens of seconds, and a Finish before that does not say that the audio from the hang on is missing; an encoder slow to start can leave the transcript to be started by hand; sound can still be dropped without a word when the encoder or the storage is slower than it; a meeting that cannot be saved on a phone still full at Finish is not reported; and a transcript run by hand on the shorter audio could replace complete live words. |
 | *Decision*: the recording screen may turn off by itself, except for live words and device audio (3.25.0-beta1) | Product decisions | Saves battery (calculated, not measured) at the cost of more unlocks: the star, notes, photos and Finish need the phone unlocked once the screen is off. Confirm, or ask for a switch that keeps it on. |
-| Review the 3.25.0-beta1 strings on a phone | Product decisions | Wording only: storage and audio messages, the "Not recording" dialog, the home caption after a stop, and the note under the clock. |
+| Review the 3.25.0-beta1 strings on a phone | Product decisions | Wording only: storage and audio messages, the "Not recording" dialog, the home caption after a stop ("Recording stopped — tap to return"), and the two notes under the clock, for the microphone and for device audio. |
 | Review the 3.24.0-beta1 strings on a phone | Product decisions | Wording only: "Searching…" and the failed-Resume status. |
 | Review the 3.23.0-beta1 strings on a phone | Product decisions | Wording only; many are new questions at Save and on sharing. |
 | Review the Batch 7 strings on a phone | Product decisions | Wording only. |
@@ -669,7 +671,7 @@ Not triaged here:
 | *Decision*: review notes left as they are (3.23.0-beta1) | Product decisions | Each is documented in the README and §11; changing any would change what an ordinary user sees, or be a larger change than the risk warrants. |
 | Follow-up: on Android 12 and 12L, Android reads some launches from another app before Recap's check runs (older than these fixes) | Product decisions | Found in the review; Android 13 and later block such launches. Needs a finding and a fix of its own. |
 | *Decision*: the privacy-sensitive microphone, deferred (3.24.0-beta1) | Product decisions | Not shipped: a marked capture takes the microphone from other apps, and Android's own code shows that on Android 12 to 16 it would silence a VoIP call that Android's telecom service manages (the other person stops hearing you) whenever Recap is on screen or was resumed during the call, and voice-control accessibility services that are not on screen, for the whole recording. A future version needs a call-aware design (switch to an unmarked capture when the audio mode leaves normal, `AudioManager.addOnModeChangedListener`, API 31, as a new step in `CapturePause`), an opt-out for voice-control users, and its own phone gate with a telecom-managed VoIP app (mode owner uid 1000 in `adb shell dumpsys audio`) on Android 12 to 14 and on Android 16. The same design would fix the older far-field known issue (far-field is Recap's default tuning; its informational phone check is in §11). |
-| *Decision*: on-device AI: the uncompressed cache for the small Qwen models, prompts counted and sent as full as they fit, and the model kept up to 5 minutes while its answer is read (3.25.0-beta1) | Product decisions | Ships behind its gates (A18), which decide whether the cache pays on a phone. The rest is tuning: fuller prompts take longer to read on 3B and larger models, Qwen 3.5 reads the whole prompt again for every question, and prompts made before a model is loaded still use an estimate that is too generous for scripts such as Chinese. |
+| *Decision*: on-device AI: the uncompressed cache for the small Qwen models, prompts counted and sent as full as they fit, and the model kept up to 5 minutes while its answer is read (3.25.0-beta1) | Product decisions | Ships behind its gates (A18), which decide whether the cache pays on a phone. The rest is tuning: fuller prompts take longer to read on 3B and larger models; Qwen 3.5 reads the whole prompt again for every question; with a 4,096-token window each section's notes get shorter from about ten sections on, and beyond about eight hours of meeting (sooner in Ask, beside very long notes or earlier answers) their middle is still left out without a word; and prompts made before a model is loaded still use an estimate that is too generous for scripts such as Chinese. |
 | *Decision*: engines: weights stay in the file mapping on phones without dot product; the deprecated calls stay (3.24.0-beta1) | Product decisions | Keeps 3.23.0-beta1's memory layout on the phones with the least memory; revisit only if such a phone shows the new kernels' speed is worth the memory. Moving off the deprecated calls is separate work with its own device check. |
 
 **Known leftovers from the pre-release review** (not in the checklist,
@@ -743,26 +745,39 @@ gates in A18 decide whether each works on a phone.
 
 | Item | Evidence |
 |---|---|
-| A recording could be lost without a word when its audio could not be written (storage full, or the encoder or the file failing): the clock and "Recording" went on, and the meeting could end empty or cut off | `99a2649`, `3dc8746`, `4271b11` and the fixes of their review: a failed encoder is replaced up to three times, then the recording says why and stops, or goes on with its live words; no start without room, and warnings when space runs low. Tested on the JVM with a stand-in encoder that fails, stalls and hangs; the real encoder's part was only moved. Gates: 7.R1 to 7.R4. |
-| On-device AI cut the middle out of meetings that would have fitted, and long meetings in scripts such as Chinese lost about half their text | `c2b3236` and the fixes of its review: prompts are counted with the model's tokeniser, sent whole when they fit, and condensed in sections that fit when they do not. Checked on a desktop with the real Qwen 2.5 tokeniser. Gates: 7.A1 and 7.A3. |
+| A recording could be lost without a word when its audio could not be written (storage full, or the encoder or the file failing): the clock and "Recording" went on, and the meeting could end empty or cut off | `99a2649`, `3dc8746`, `4271b11` and the fixes of their review (`88c52f1` to `52eae3f`): a failed encoder is replaced up to three times, then the recording says why and stops, or goes on with its live words; no start without room, and warnings when space runs low. The review fixes also keep the last block of audio, and a title or notes typed, on a full phone until there is room again, and notice a hung encoder at Finish, so that what was encoded is still transcribed. Tested on the JVM with a stand-in encoder that fails, stalls and hangs; the real encoder's part was only moved. What is still lost without a word is in the README's known limits (C1). Gates: 7.R1 to 7.R4. |
+| On-device AI cut the middle out of meetings that would have fitted, and long meetings in scripts such as Chinese could lose about half their text | `c2b3236` and the fixes of its review (`9c09c55`): prompts are counted with the model's tokeniser, sent whole when they fit, and condensed in sections that fit when they do not, each with an even share of the last pass. Checked on a desktop with the real Qwen 2.5 tokeniser: of a three-hour English meeting in a 4,096-token window 3.24.0-beta1 read 59 % and then lost the notes of some sections; now all of it is read and every section's notes are kept. Gates: 7.A1 and 7.A3; 7.A9 for the long meeting. |
 | A question that got no answer was sent to the model as if it had been one | `8e18b25`: marked in the meeting's file and left out of what is sent, on the phone and to an endpoint. Check: 7.A6. |
 
-The 3.25.0-beta1 commits, for reference; the merges of the recording and
-on-device AI lanes and the commits of their fix round are added with the
-first build.
+The 3.25.0-beta1 commits, for reference. On the Android branch they come in
+this order: the two build changes, the library lane's merge, the bump, the
+on-device AI lane's merge and the recording lane's merge; the merge of this
+documentation is last.
 
 | Commit | Area |
 |---|---|
-| ab2fc6d, bcbba6c, 857e0b2, a412a20, ebdff0e | Lists and background starts: Storage, digest and brief from the cards; Follow-ups recycled; the calendar receiver off unless nudges are on; the voice offer without copying the transcript; tests (merged at `5a5dcb7`) |
-| 99a2649, 3dc8746, 4271b11 | Recording: audio that cannot be saved, and free space |
-| c0d1a22 | Recording: the screen may turn off |
+| a3d05bc | Build: library texts in English only |
+| d83d73f | CI: the APK published only as a release asset |
+| ab2fc6d, bcbba6c, 857e0b2, a412a20, ebdff0e | Lists and background starts: Storage, digest and brief from the cards; Follow-ups recycled; the calendar receiver off unless nudges are on; the voice offer without copying the transcript; tests |
+| 5a5dcb7 | Merge of the library lane (lists and background starts) |
+| 5ef4759 | Version 3.25.0-beta1 (versionCode 120) |
 | 7fe08b8, 4511c8c | On-device AI: the uncompressed cache for small models; the last answer reused |
 | c2b3236 | On-device AI: prompts fitted by counted tokens |
 | 31a970a, fc249c4 | On-device AI: the model kept while its answer is read |
 | 8e18b25 | On-device AI: a failed question is not an answer |
-| a3d05bc | Build: library texts in English only |
-| d83d73f | CI: the APK published only as a release asset |
-| 5ef4759 | Version 3.25.0-beta1 (versionCode 120) |
+| 9c09c55 | On-device AI, review fix: as many sections as the count needs, and an even share of the last pass for each one's notes |
+| fb1eb8f, 2b18317, 2eb94a0, 58ffa5d, 016d350 | On-device AI, review fixes: tests, and comments only |
+| 6862f7e | Merge of the on-device AI lane |
+| 99a2649, 3dc8746, 4271b11 | Recording: audio that cannot be saved, and free space |
+| c0d1a22 | Recording: the screen may turn off |
+| 88c52f1 | Recording, review fix: a title, notes or attendees typed on a full phone stay owed until they are saved |
+| 7955f1c | Recording, review fix: an encoder that takes audio and gives none back is replaced |
+| bc4fc7a | Recording, review fix: a full phone's last block of audio is saved at Finish |
+| d818886, b072bf8, 52eae3f | Recording, review fixes: a hung encoder noticed at Finish, one that is slow to start waited for |
+| 35a27e4 | Recording, review fix: Discard leaves no audio, whatever the encoder is doing |
+| 1c8392f, ccd7134, 4b036b4 | Recording, review fixes: the messages about space beside a live model that did not load, on the home screen, and under the clock |
+| dfd108f, e22387c | Recording, review fixes: tests |
+| 97e357a | Merge of the recording lane |
 
 ### Resolved for 3.24.0-beta1 (ticked in section 11)
 
