@@ -61,7 +61,11 @@ class MeetingAudioWriter internal constructor(
     internal class Timing(
         /** The queue full and dropping for this long means the thread hangs. */
         val stuckMs: Long = 10_000L,
-        /** An encoder that neither takes nor gives anything for this long is replaced. */
+        /**
+         * An encoder that neither takes nor gives anything for this long is
+         * replaced; one that owes much already ([OWED_AT_MOST]), when it
+         * gives nothing.
+         */
         val stallMs: Long = 5_000L,
         /** The same once Finish was tapped, when somebody is waiting for the file. */
         val finishStallMs: Long = 2_000L,
@@ -206,6 +210,8 @@ class MeetingAudioWriter internal constructor(
             while (failure.get() == null) {
                 lookAtSpace()
                 var moved = false
+                // It took audio, or there was none to take, as in a pause.
+                var inputFlows = false
                 if (!inputDone) {
                     if (feed.isEmpty) {
                         val next = queue.poll(50, TimeUnit.MILLISECONDS)
@@ -216,18 +222,20 @@ class MeetingAudioWriter internal constructor(
                             inputDone = encoder.endInput()
                             moved = inputDone
                         } else {
-                            // Nothing to encode yet, as in a pause: no stall.
-                            moved = true
+                            inputFlows = true
                         }
                     }
                     if (!feed.isEmpty) {
                         val taken = encoder.feed(feed.chunk, feed.offset)
                         if (taken > 0) {
                             feed.fed(taken)
-                            moved = true
+                            inputFlows = true
                         }
                     }
                 }
+                // No stall, unless it only ever takes: everything it has
+                // not given back is held (EncoderFeed), without a bound.
+                if (inputFlows && feed.owed <= OWED_AT_MOST) moved = true
                 val frame = encoder.next()
                 if (frame != null) {
                     feed.cameOut(FRAME_SAMPLES)
@@ -241,7 +249,7 @@ class MeetingAudioWriter internal constructor(
                 } else if (now - movedNanos >= nanos(if (running) timing.stallMs else timing.finishStallMs)) {
                     // Everything is in, and the encoder never says it is
                     // done: at most its last frames are missing.
-                    if (!running && feed.isEmpty && queue.isEmpty()) break
+                    if (!running && feed.isEmpty && queue.isEmpty() && feed.owed <= LAST_FRAMES) break
                     throw IllegalStateException("the encoder stopped working")
                 }
             }
@@ -284,6 +292,16 @@ class MeetingAudioWriter internal constructor(
 
         /** The most an AAC encoder puts ahead of the audio; see [EncoderFeed]. */
         const val LEAD_IN_SAMPLES = 2_112
+
+        /**
+         * How much audio an encoder may keep to itself, 3 s: one that works
+         * holds two or three frames, and has given some back long before.
+         * Past this only a frame counts as a sign that it works.
+         */
+        const val OWED_AT_MOST = 3L * SAMPLE_RATE
+
+        /** The same at the end of the recording, half a second. */
+        const val LAST_FRAMES = SAMPLE_RATE / 2L
 
         /** How long a thread or a lock that may hang is waited for at the end. */
         private const val HUNG_JOIN_MS = 1_000L

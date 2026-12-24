@@ -7,8 +7,10 @@ package com.meetily.mobile.whisper
  *
  * How far the output has got is counted in frames, and an encoder's first
  * frames are its own lead-in, up to [leadInSamples] of it. That much is
- * always taken as not out yet: a new encoder repeats at most that, a
- * fraction of a second, and leaves nothing out. Pure, so it is unit-tested.
+ * always taken as not out yet, so nothing is left out and a little is heard
+ * twice: 0.13 s, and as much again for every new encoder that gives nothing
+ * back before the next one is tried. With three tries a recording that stays
+ * under half a second. Pure, so it is unit-tested.
  */
 internal class EncoderFeed(private val leadInSamples: Int) {
 
@@ -21,8 +23,14 @@ internal class EncoderFeed(private val leadInSamples: Int) {
     /** Where the first chunk starts, in samples fed to this encoder. */
     private var start = 0L
 
+    /** Samples fed to this encoder. */
+    private var taken = 0L
+
     /** Samples' worth of frames this encoder has given back. */
     private var out = 0L
+
+    /** Samples this encoder has taken and not given back yet. */
+    val owed: Long get() = taken - out
 
     /** Nothing left to feed. */
     val isEmpty: Boolean get() = at == chunks.size
@@ -37,6 +45,7 @@ internal class EncoderFeed(private val leadInSamples: Int) {
 
     /** The encoder took [count] samples of [chunk]. */
     fun fed(count: Int) {
+        taken += count
         offsetInChunk += count
         if (offsetInChunk >= chunks[at].size) {
             at++
@@ -65,15 +74,17 @@ internal class EncoderFeed(private val leadInSamples: Int) {
         at = 0
         offsetInChunk = done
         start = -done.toLong()
+        taken = 0L
         out = 0L
     }
 
-    /** The encoder said that everything fed has come out. */
+    /** Nothing more is expected from the encoder. */
     fun clear() {
         chunks.clear()
         at = 0
         offsetInChunk = 0
         start = 0L
+        taken = 0L
         out = 0L
     }
 }

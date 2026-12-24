@@ -49,7 +49,11 @@ class MeetingAudioWriterTest {
         dir.deleteRecursively()
     }
 
-    private open class Copier(private val leadIn: Int = 0) : AacEncoder {
+    private open class Copier(
+        private val leadIn: Int = 0,
+        /** How many samples stay inside: two frames and the one being filled, as in an encoder. */
+        private val holds: Int = 3 * FRAME
+    ) : AacEncoder {
         private val samples = ArrayDeque<Short>().apply { repeat(leadIn) { add(LEAD_IN) } }
         private var ending = false
         override var drained = false
@@ -69,8 +73,7 @@ class MeetingAudioWriterTest {
         }
 
         override fun next(): ByteArray? {
-            // Holds two frames back, as an encoder does.
-            if (!ending && samples.size < 3 * FRAME) return null
+            if (!ending && samples.size < holds) return null
             if (samples.isEmpty()) {
                 drained = ending
                 return null
@@ -226,6 +229,80 @@ class MeetingAudioWriterTest {
         within(5_000, "a second encoder") { encoders.get() == 2 }
         assertTrue(w.finish())
         assertEquals(next, recordedIn(out, mayRepeat = 2_112 + FRAME))
+        assertTrue(failures.isEmpty())
+    }
+
+    /** 3.24 waited on such an encoder for ever, and held all it had taken. */
+    @Test
+    fun anEncoderThatOnlyTakesAudioIsReported() {
+        val w = writer {
+            object : Copier() {
+                override fun next(): ByteArray? = null
+            }
+        }
+        var mostHeld = 0
+        var sent = 0
+        while (failures.isEmpty() && sent < 6_000) {
+            w.record(1)
+            sent++
+            mostHeld = maxOf(mostHeld, heldBy(w))
+            Thread.sleep(1)
+        }
+        assertEquals(listOf(Failure.NOT_SAVED), failures.toList())
+        assertEquals(4, encoders.get())
+        // Four times 150 ms at a frame a millisecond, not the whole meeting.
+        assertTrue("$mostHeld of $sent held", mostHeld < 2_500)
+        assertFalse(w.finish())
+    }
+
+    @Test
+    fun anEncoderThatStopsGivingAudioBackIsReplaced() {
+        val w = writer { n ->
+            object : Copier() {
+                var given = 0
+                override fun next(): ByteArray? =
+                    if (n == 1 && given == 60) null else super.next()?.also { given++ }
+            }
+        }
+        val until = System.nanoTime() + 5_000_000_000L
+        while (encoders.get() < 2 && System.nanoTime() < until) {
+            w.record(1)
+            Thread.sleep(1)
+        }
+        assertEquals(2, encoders.get())
+        assertTrue(w.finish())
+        assertEquals(next, recordedIn(out, mayRepeat = 2_112 + FRAME))
+        assertTrue(failures.isEmpty())
+    }
+
+    @Test
+    fun anEncoderThatStoppedGivingBackIsNotTakenForDoneAtFinish() {
+        val w = writer { n ->
+            object : Copier() {
+                var given = 0
+                override fun next(): ByteArray? =
+                    if (n == 1 && given == 5) null else super.next()?.also { given++ }
+            }
+        }
+        // 2 s of audio, of which it gives back a third of a second.
+        w.record(20)
+        assertTrue(w.finish())
+        assertEquals(2, encoders.get())
+        assertEquals(next, recordedIn(out, mayRepeat = 2_112 + FRAME))
+    }
+
+    @Test
+    fun aLongDelayIsNoStall() {
+        // Nearly 3 s inside the encoder, so that nothing comes out for twice
+        // the time a stalled one is given.
+        val w = writer { Copier(holds = 46_400) }
+        repeat(60) {
+            w.record(1)
+            Thread.sleep(10)
+        }
+        assertTrue(w.finish())
+        assertEquals(1, encoders.get())
+        assertEquals(next, recordedIn(out))
         assertTrue(failures.isEmpty())
     }
 
@@ -428,9 +505,14 @@ class MeetingAudioWriterTest {
         assertTrue(t.finishStallMs < 3_000L)
     }
 
-    private fun queueOf(w: MeetingAudioWriter): BlockingQueue<*> =
-        MeetingAudioWriter::class.java.getDeclaredField("queue")
-            .apply { isAccessible = true }.get(w) as BlockingQueue<*>
+    private fun Any.field(name: String): Any? =
+        javaClass.getDeclaredField(name).apply { isAccessible = true }.get(this)
+
+    private fun queueOf(w: MeetingAudioWriter) = w.field("queue") as BlockingQueue<*>
+
+    /** How many pieces of audio [w] keeps for a next encoder. */
+    private fun heldBy(w: MeetingAudioWriter): Int =
+        (w.field("feed")!!.field("chunks") as Collection<*>).size
 
     private companion object {
         const val FRAME = MeetingAudioWriter.FRAME_SAMPLES

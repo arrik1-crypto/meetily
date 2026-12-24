@@ -78,4 +78,21 @@ class EncoderFeedTest {
         feed.clear()
         assertTrue(feed.isEmpty)
     }
+
+    @Test
+    fun whatIsOwedIsWhatThisEncoderTookAndDidNotGiveBack() {
+        val feed = EncoderFeed(leadInSamples = 100)
+        feed.add(pcm(0, 5_000))
+        assertEquals(0, feed.owed)
+        feed.fed(3_000)
+        feed.cameOut(1_024)
+        assertEquals(1_976, feed.owed)
+        // The next one starts with nothing, whatever is waiting to be fed again.
+        feed.rewind()
+        assertEquals(0, feed.owed)
+        feed.fed(500)
+        assertEquals(500, feed.owed)
+        feed.clear()
+        assertEquals(0, feed.owed)
+    }
 }
