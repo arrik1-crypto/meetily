@@ -195,6 +195,7 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
         override fun onServiceDisconnected(name: ComponentName?) {
             service = null
             bound = false
+            applyKeepScreenOn()
         }
     }
 
@@ -251,7 +252,6 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
         deviceAudioRequested =
             intent?.getBooleanExtra(EXTRA_DEVICE_AUDIO, false) == true
         readNudgeExtras(intent)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         titleInput = findViewById(R.id.titleInput)
         attendeesInput = findViewById(R.id.attendeesInput)
@@ -530,6 +530,7 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
         // the meeting before the save that the first one started has landed.
         if (svc.currentStatus() == RecordingService.Status.FINISHING) disableForFinish()
         applyDeviceAudioEndedUi()
+        applyKeepScreenOn()
         rebuildSpeakerChips()
         startTimer()
     }
@@ -701,6 +702,7 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
 
     override fun onCaptureMode(audioOnly: Boolean) {
         applyCaptureMode(audioOnly)
+        applyKeepScreenOn()
     }
 
     /**
@@ -742,6 +744,34 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
         // Mark is refused by then too).
         if (status == RecordingService.Status.FINISHING) disableForFinish()
         applyDeviceAudioEndedUi()
+        applyKeepScreenOn()
+    }
+
+    /** What the window has been told; every flag change lays it out again. */
+    private var screenHeldOn = false
+
+    /**
+     * Holds the display on, or lets the phone's own timeout have it, by
+     * what the session is doing now (KeepScreenOn). The recording itself
+     * goes on either way.
+     */
+    private fun applyKeepScreenOn() {
+        val svc = service
+        val hold = svc != null && KeepScreenOn.wanted(
+            active = svc.active,
+            finishing = svc.currentStatus() == RecordingService.Status.FINISHING,
+            captureOver = svc.captureEnded || svc.deviceAudioEnded,
+            deviceAudio = svc.capturesDeviceAudio(),
+            liveWords = svc.showsLiveWords(),
+            paused = svc.paused
+        )
+        if (hold == screenHeldOn) return
+        screenHeldOn = hold
+        if (hold) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 
     /**
@@ -794,6 +824,7 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
      */
     override fun onStartRefused(message: String) {
         handler.removeCallbacks(timerTick)
+        applyKeepScreenOn()
         applyPausedUi(true)
         disableForFinish()
         statusView.text = message
@@ -1326,6 +1357,7 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
         super.onStart()
         visible = true
         if (closeIfSessionOver()) return
+        applyKeepScreenOn()
         scheduleAmbient()
         // The timer only ever shows a live session's clock; it idles on its
         // own until the service is active.

@@ -8,9 +8,10 @@ import androidx.annotation.StringRes
  * Device audio is AudioPlaybackCapture riding a MediaProjection, and on
  * Android 15 QPR1 and later "screen projection automatically stops when the
  * device screen is locked" (developer.android.com, Media projection, "Status
- * bar chip and auto stop"). RecordingActivity keeps the screen awake, but
- * only while it is in front; a user watching a webinar in another app is on
- * that app's screen timeout, and the capture ends when it runs out.
+ * bar chip and auto stop"). RecordingActivity keeps the screen awake for a
+ * device-audio session (KeepScreenOn), but only while it is in front; a user
+ * watching a webinar in another app is on that app's screen timeout, and the
+ * capture ends when it runs out.
  *
  * A quarterly platform release cannot be told apart from its base release
  * at runtime, so API 35 is treated as the line: a warning that turns out to

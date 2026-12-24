@@ -312,6 +312,22 @@ class RecordingService : Service() {
     fun capturesAudioOnly(): Boolean = active && whisperMode && !liveWhisper
 
     /**
+     * True while the session records device audio, running or paused. Only
+     * the service knows: a recording screen opened from the notification
+     * was not told, and a session asked for device audio can turn out not
+     * to have it.
+     */
+    fun capturesDeviceAudio(): Boolean = active && deviceAudioMode
+
+    /**
+     * True while words are transcribed as they are said, for the recording
+     * screen to show: not once they have fallen behind and stopped, nor
+     * when the phone has no speech recognizer to make them.
+     */
+    fun showsLiveWords(): Boolean = active && !capturesAudioOnly() &&
+        whisperRecorder?.liveSuspended != true && status != Status.UNAVAILABLE
+
+    /**
      * Wall clock at which this session started — the same value the saved
      * meeting carries as createdAtMs. The live transcript needs it to label
      * lines by their offset into the recording when audio is not being kept
