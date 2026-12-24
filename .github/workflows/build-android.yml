@@ -16,7 +16,7 @@ on:
 # so it gets no write token and no secret, and checkout leaves no credentials
 # in .git/config. The upload keystore goes only to the sign job
 # (sign-android.yml), which builds nothing. Only the publish job below can
-# push or create a release, and it runs nothing but git and gh, on the APK
+# create a release. It has no checkout and runs nothing but gh, on the APK
 # the sign job signed, verified and reported the SHA-256 of.
 permissions:
   contents: read
@@ -41,8 +41,7 @@ jobs:
           persist-credentials: false
 
       # Read from the commit being built, for the release's tag. The publish
-      # job resets its checkout to the branch tip, which may be a newer
-      # commit with another version.
+      # job has no checkout to read it from.
       - name: Read version
         id: version
         run: |
@@ -142,16 +141,12 @@ jobs:
       # build error, so check every built APK before anything is uploaded or
       # published. The script finds the pinned NDK's llvm-nm under
       # ANDROID_HOME itself, and prints each library's size and the per-ABI
-      # totals. The APK committed under android/dist/ (the previous published
-      # build) is the "before" row in the log; its two engine libraries per
-      # CPU level count towards the "before" totals. It also lists the symbol
-      # file the upload below carries for each library.
+      # totals (run it by hand with --baseline old.apk to compare two builds).
+      # It also lists the symbol file the upload below carries for each
+      # library.
       - name: Check native library exports
         run: |
           extra=()
-          if [ -f android/dist/meetily-android.apk ]; then
-            extra+=(--baseline android/dist/meetily-android.apk)
-          fi
           symbols=android/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
           if [ -f "$symbols" ]; then
             extra+=(--symbols "$symbols")
@@ -215,8 +210,8 @@ jobs:
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
   # Publishing, in its own job: the only one with a write token. It builds
-  # nothing and runs no fetched code and no file of this repository, only git
-  # and gh on the APK the sign job uploaded.
+  # nothing, checks out nothing and runs no fetched code and no file of this
+  # repository, only gh on the APK the sign job uploaded.
   publish:
     name: Publish APK
     needs: [build, sign]
@@ -225,16 +220,13 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
       - name: Download APK artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: meetily-android-apk
           path: built-apk
 
-      # Before anything is pushed or uploaded. Only an APK the sign job
+      # Before anything is published. Only an APK the sign job
       # signed with the upload key is published: the job must say it signed,
       # and the downloaded file must be, byte for byte, one it then verified
       # with apksigner against the upload certificate (it reports the SHA-256
@@ -242,8 +234,7 @@ jobs:
       # a debug-signed APK cannot be installed over an earlier build, so it
       # must not replace the published one.
       #
-      # The steps below take the APK from the copy this step makes outside
-      # the checkout, where no git command of this job can replace it.
+      # The step below takes the APK from the copy this step makes.
       - name: Check the APK against the sign job
         env:
           SIGNED: ${{ needs.sign.outputs.signed }}
@@ -276,65 +267,16 @@ jobs:
           cp "$built" "$RUNNER_TEMP/meetily-android.apk"
           echo "Signed with the upload key (certificate SHA-256 $CERTIFICATE)."
 
-      # Also commit the APK to android/dist/ on the development branch so it
-      # can be fetched over git (some environments cannot reach the artifact
-      # storage host). [skip ci] prevents retriggering this workflow.
-      - name: Commit APK to branch
-        run: |
-          # ABI splits: publish the arm64 (real phone) APK to the branch;
-          # the x86_64 emulator APK stays available as a workflow artifact.
-          # Taken from the checked copy: the reset below rewrites the
-          # checkout, the downloaded artifact included if the branch ever
-          # tracked a file of that name.
-          built="$RUNNER_TEMP/meetily-android.apk"
-          [ -f "$built" ] || { echo "::error::$built is missing: no APK was checked against the sign job"; exit 1; }
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-          # This binary is build OUTPUT, never a merge candidate. `git pull
-          # --rebase` was the first fix here, for a plain "fetch first"
-          # rejection, and it introduced a worse failure: when two builds
-          # finish close together they both rewrite the same bytes, and a
-          # rebase can only ever report an unresolvable binary conflict —
-          # which fails the job after the APK was built perfectly well.
-          #
-          # Rebase by re-placing the file instead: take the remote tip,
-          # overwrite, commit. Last build to finish wins, which is what
-          # "whatever was newest" already meant.
-          published=""
-          for attempt in 1 2 3; do
-            git fetch origin "${GITHUB_REF_NAME}"
-            git reset -q --hard "origin/${GITHUB_REF_NAME}"
-            mkdir -p android/dist
-            cp "$built" android/dist/meetily-android.apk
-            git add -f android/dist/meetily-android.apk
-            if git diff --cached --quiet; then
-              echo "APK identical to the one on the branch, nothing to commit"
-              published=unchanged
-              break
-            fi
-            git commit -m "ci: publish Android APK build [skip ci]"
-            if git push origin "HEAD:${GITHUB_REF_NAME}"; then
-              published=pushed
-              break
-            fi
-            echo "push rejected — another build published first; retry $attempt"
-            sleep $((attempt * 5))
-          done
-          if [ -z "$published" ]; then
-            echo "::error::could not publish the APK after 3 attempts"
-            exit 1
-          fi
-
       # A GitHub Release, so the APK has a stable download link.
       #
-      # Introduced when the APK outgrew the 30 MiB ceiling on direct file
-      # transfer, and kept after it came back under: a release gives one
-      # versioned URL per build, where the committed copy under android/dist/
-      # is a single path that always points at whatever was newest.
+      # The only place a build is published. Until 3.24.0-beta1 this job also
+      # committed the APK to android/dist/ on the branch, which grew the
+      # repository by some 27 MB at every build.
       - name: Publish APK as a release
         env:
           GH_TOKEN: ${{ github.token }}
+          # No checkout in this job: gh takes the repository from here.
+          GH_REPO: ${{ github.repository }}
           # The built commit's version (the build job), not the branch tip's.
           VERSION: ${{ needs.build.outputs.version }}
           CERTIFICATE: ${{ needs.sign.outputs.certificate }}
