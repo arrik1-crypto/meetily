@@ -174,6 +174,17 @@ class AudioTroubleTest {
         assertTrue("AudioStore.delete(this, partialAudioName)" in function("fun discard() {"))
         val start = function("private fun startSessionIfNeeded(")
         assertTrue("partialAudioName = null" in start && "audioNotice = null" in start)
+        // Left at ALMOST_FULL, the next session would never be warned.
+        assertTrue("spaceLevel = RecordingSpace.Level.ENOUGH" in start)
+        // The call has to reach the rule that live never stops for the sake
+        // of a file that is no longer written (LiveBacklogTest).
+        val recorder = source("whisper/WhisperRecorder.kt")
+        assertTrue("fun detachFrameSink(): Boolean = backlog.audioLost()" in recorder)
+        assertTrue("val liveSuspended: Boolean get() = backlog.suspended" in recorder)
+        assertTrue(
+            "backlog.admits(queuedSamples.get(), audio.size)" in
+                function("private fun submitChunk(", recorder)
+        )
     }
 
     @Test

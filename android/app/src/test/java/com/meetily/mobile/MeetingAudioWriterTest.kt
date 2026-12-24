@@ -292,6 +292,21 @@ class MeetingAudioWriterTest {
     }
 
     @Test
+    fun aPauseIsNoStall() {
+        val w = writer { Copier() }
+        w.record(10)
+        // Longer than four encoders in a row would be given.
+        Thread.sleep(700)
+        w.record(10)
+        assertTrue(w.finish())
+        assertEquals(1, encoders.get())
+        assertTrue(failures.isEmpty())
+        assertEquals(next, recordedIn(out))
+        // The waveform is drawn from all of it, and from it only once.
+        assertEquals(next, w.field("loudness")!!.field("total"))
+    }
+
+    @Test
     fun aLongDelayIsNoStall() {
         // Nearly 3 s inside the encoder, so that nothing comes out for twice
         // the time a stalled one is given.
@@ -564,11 +579,13 @@ class MeetingAudioWriterTest {
         // Slower than the audio, and dropping for longer than the limit in
         // all, but never for that long on end.
         val until = System.nanoTime() + 1_600_000_000L
+        var mostQueued = 0
         while (System.nanoTime() < until) {
             w.write(FloatArray(100))
+            mostQueued = maxOf(mostQueued, queueOf(w).size)
             Thread.sleep(0, 200_000)
         }
-        assertTrue("the queue never filled", queueOf(w).size > 250)
+        assertTrue("the queue never filled", mostQueued > 250)
         assertTrue(failures.isEmpty())
         w.finish()
     }
