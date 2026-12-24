@@ -193,9 +193,9 @@ object LocalLlm {
      *
      * [payload] names the bulk text (in practice the transcript) as it
      * appears inside one of the messages. It is the only thing map-reduce
-     * may condense: instructions, output formats, the question and the
-     * user's own notes around it stay verbatim. No payload, no map-reduce —
-     * the prompt is then only middle-trimmed to fit.
+     * may condense or cut: instructions, output formats, the question and
+     * the user's own notes around it stay verbatim. No payload, no
+     * map-reduce — the prompt is then only middle-trimmed to fit.
      */
     fun chat(
         messages: JSONArray,
@@ -215,7 +215,7 @@ object LocalLlm {
             )
         }
 
-        var pairs = toPairs(messages)
+        val pairs = toPairs(messages)
 
         lock.lock()
         try {
@@ -230,6 +230,8 @@ object LocalLlm {
             releasePending = false
             ensureLoaded(context, model)
 
+            val fit = PromptFit(loadedCtx, ::countTokens)
+
             // Map-reduce: when the prompt far exceeds the context, condense
             // the transcript section-by-section with the same model, then
             // answer over the ordered notes — full coverage instead of a
@@ -239,27 +241,15 @@ object LocalLlm {
             // often the system prompt, and condensing it threw away the
             // instructions, meeting labels and required structure along with
             // the transcript, or squeezed the user's own notes into bullets.
-            val at = if (payload.isNullOrEmpty()) -1
-            else pairs.indexOfFirst { it.second.contains(payload) }
-            if (allowMapReduce && payload != null && at >= 0 &&
-                needsMapReduce(pairs.sumOf { it.second.length }, loadedCtx)
-            ) {
-                condenseCached(model.key, payload)?.let { condensed ->
-                    pairs = pairs.toMutableList().also {
-                        val content = it[at].second
-                        val start = content.indexOf(payload)
-                        it[at] = it[at].first to (
-                            content.substring(0, start) + condensed +
-                                content.substring(start + payload.length)
-                            )
-                    }
-                    stageListener?.invoke(0, 0)
-                }
+            val condense: ((String) -> String?)? = if (!allowMapReduce) null else { transcript ->
+                condenseCached(model.key, transcript, fit)
+                    ?.also { stageListener?.invoke(0, 0) }
             }
+            val prompt = fit.prepare(pairs, payload, MAX_REPLY_TOKENS, condense)
 
             applyThreadBudget()
             val raw = LlamaBridge.generate(
-                ptr, pack(fitToContext(pairs, MAX_REPLY_TOKENS)), MAX_REPLY_TOKENS
+                ptr, pack(fit.shape(prompt.messages, prompt.bulk, MAX_REPLY_TOKENS)), MAX_REPLY_TOKENS
             )?.trim().orEmpty()
             val reply = stripThinking(raw)
             if (reply.isNotBlank()) return reply
@@ -283,8 +273,9 @@ object LocalLlm {
                 LlamaBridge.generate(
                     ptr,
                     pack(
-                        fitToContext(
-                            pairs + Pair("system", NO_DELIBERATION),
+                        fit.shape(
+                            prompt.messages + Pair("system", NO_DELIBERATION),
+                            prompt.bulk,
                             RETRY_REPLY_TOKENS
                         )
                     ),
@@ -332,60 +323,19 @@ object LocalLlm {
     }
 
     /**
-     * Shapes [pairs] to a prompt that provably fits the context window,
-     * leaving room for [replyTokens].
-     *
-     * [PromptShaping.charBudget] is a chars-per-token ESTIMATE, calibrated
-     * on prose. A meeting transcript is close to the worst case for it —
-     * timestamps, speaker labels and proper nouns all tokenize far worse
-     * than three characters each — so the estimate ran optimistic and the
-     * prompt overflowed the window. llama.cpp then clamped it, and the
-     * clamp is invisible to this side: the summary simply came back empty.
-     *
-     * So measure instead of guessing, and shrink until it fits. Each pass
-     * scales the character budget by how far over the last one was, with a
-     * 10% margin so a near-miss converges rather than oscillating.
-     *
-     * Falls back to the estimate alone if the count is unavailable — an
-     * older native library without the export, or a tokenizer failure. That
-     * is the behaviour this replaces, so the fallback is never worse.
+     * What [messages] cost the loaded model, chat template included, or -1
+     * when they cannot be counted: an older native library without the
+     * export, or a tokenizer failure. [PromptFit] then goes by the estimate.
      */
-    private fun fitToContext(
-        pairs: List<Pair<String, String>>,
-        replyTokens: Int
-    ): List<Pair<String, String>> {
-        // Matches the native clamp: n_ctx - max_tokens - 8, with a little
-        // more held back so we land under it rather than exactly on it.
-        // loadedCtx is the window llama.cpp really created, so this agrees
-        // with that clamp even when the model's trained window cut ours.
-        val limit = loadedCtx - replyTokens - 64
-        var chars = PromptShaping.charBudget(loadedCtx, replyTokens)
-        var shaped = budgetMessages(pairs, chars)
-        repeat(4) {
-            val counted = try {
-                LlamaBridge.countTokens(ptr, pack(shaped))
-            } catch (_: Throwable) {
-                -1
-            }
-            if (counted <= 0 || counted <= limit) return shaped
-            val next = PromptShaping.shrinkBudget(chars, counted, limit)
-            // budgetMessages has floors of its own, so a budget it cannot
-            // honour would loop without shrinking anything. Stop and let the
-            // native middle-clamp catch what is left.
-            if (next >= chars) return shaped
-            chars = next
-            shaped = budgetMessages(pairs, chars)
-        }
-        return shaped
+    private fun countTokens(messages: List<Pair<String, String>>): Int = try {
+        LlamaBridge.countTokens(ptr, pack(messages))
+    } catch (_: Throwable) {
+        -1
     }
 
-    /**
-     * True when [length] characters of prompt are too long for one pass in
-     * [contextTokens] of window: middle-trimming would lose too much, so
-     * the payload is condensed per section instead.
-     */
+    /** @see PromptShaping.needsMapReduce — kept here so callers and tests don't move. */
     fun needsMapReduce(length: Int, contextTokens: Int): Boolean =
-        length > PromptShaping.mapReduceThreshold(contextTokens)
+        PromptShaping.needsMapReduce(length, contextTokens)
 
     /**
      * Condensed notes by (model, payload hash), most recent last. Section
@@ -404,10 +354,10 @@ object LocalLlm {
      * [condense] through [condensedCache]; caller holds [lock]. Keyed by the
      * window as well as the model, since the window sets the section size.
      */
-    private fun condenseCached(modelKey: String, payload: String): String? {
+    private fun condenseCached(modelKey: String, payload: String, fit: PromptFit): String? {
         val key = cacheKey("$modelKey@$loadedCtx", payload)
         condensedCache[key]?.let { return it }
-        val condensed = condense(payload) ?: return null
+        val condensed = condense(payload, fit) ?: return null
         // A pass with a failed section is not worth keeping: the next run
         // may well manage that section, and a cache would pin the gap.
         if (!stopRequested() && !condensed.contains(PromptShaping.SECTION_UNAVAILABLE)) {
@@ -429,23 +379,23 @@ object LocalLlm {
      * called with [lock] held and the model loaded; the thread budget is
      * re-applied per section because a recording can start mid-summary.
      */
-    private fun condense(content: String): String? = PromptShaping.condense(
+    private fun condense(content: String, fit: PromptFit): String? = PromptShaping.condense(
         content = content,
         charBudget = PromptShaping.charBudget(loadedCtx),
         chunkChars = PromptShaping.mapChunkChars(loadedCtx),
         generate = { messages, replyTokens ->
             applyThreadBudget()
-            // Measured, like the final pass. A section chunk is 8k characters
-            // per 4K of window against the same estimate, so it overflows
-            // for the same reason — and an overflowing section came back as
-            // "(section notes unavailable)", which reads like the model
-            // failing rather than the prompt never having fitted.
+            // Fitted like the final pass, should a section still be too
+            // long: an overflowing one came back as "(section notes
+            // unavailable)", which reads like the model failing rather than
+            // the prompt never having fitted.
             LlamaBridge.generate(
-                ptr, pack(fitToContext(messages, replyTokens)), replyTokens
+                ptr, pack(fit.shape(messages, messages.last().second, replyTokens)), replyTokens
             )?.trim().orEmpty()
         },
         onSection = { index, total -> stageListener?.invoke(index, total) },
-        shouldStop = { stopRequested() }
+        shouldStop = { stopRequested() },
+        sections = fit.sections(content)
     )
 
     /** @see PromptShaping.splitIntoChunks — kept here so callers and tests don't move. */

@@ -215,7 +215,7 @@ class PromptShapingTest {
         // timestamps and names tokenizes far worse, so the budget has to be
         // corrected against a real count. Simulate 2 chars/token — the bad
         // case — and check it lands under the ceiling within four passes,
-        // which is all LocalLlm.fitToContext allows it.
+        // within the five PromptFit allows a prompt with no text named to cut.
         val limit = 3_400
         var chars = PromptShaping.charBudget(4096)
         var passes = 0

@@ -21,7 +21,11 @@ object PromptShaping {
     private const val REPLY_TOKENS = 700
     private const val TEMPLATE_SLACK = 120
 
-    /** Conservative chars-per-token for English prose with punctuation. */
+    /**
+     * Conservative chars-per-token for English prose with punctuation. A
+     * guess for prompts built before a model is loaded, and for when its
+     * tokenizer cannot be asked; [PromptFit] counts instead.
+     */
     private const val CHARS_PER_TOKEN = 3
 
     /** Characters per map-reduce section for a 4096-token window; see [mapChunkChars]. */
@@ -56,6 +60,14 @@ object PromptShaping {
     fun mapReduceThreshold(contextTokens: Int): Int = charBudget(contextTokens) * 3 / 2
 
     /**
+     * True when [length] characters of prompt are too long for one pass in
+     * [contextTokens] of window, by the estimate alone: what [PromptFit]
+     * falls back on when it cannot count.
+     */
+    fun needsMapReduce(length: Int, contextTokens: Int): Boolean =
+        length > mapReduceThreshold(contextTokens)
+
+    /**
      * Characters per map-reduce section for a model with [contextTokens] of
      * window: [MAP_CHUNK_CHARS] at 4096 tokens, in proportion above or
      * below it. A section then takes the same share of any window, so a
@@ -79,6 +91,42 @@ object PromptShaping {
         return (MAP_CHUNK_CHARS.toLong() * contextTokens / MAP_CHUNK_BASE_TOKENS)
             .coerceIn(minOf(1_000, cap).toLong(), cap.toLong())
             .toInt()
+    }
+
+    /**
+     * [mapChunkChars] for a text whose [chars] characters cost [tokens],
+     * counted: the same where it runs at [CHARS_PER_TOKEN] characters a
+     * token or more, which English does (about four), and shorter in
+     * proportion below that. A section of Chinese, at under two, then takes
+     * the same share of the window that one of dense English prose does.
+     */
+    fun mapChunkChars(contextTokens: Int, chars: Int, tokens: Int): Int {
+        val base = mapChunkChars(contextTokens)
+        if (tokens <= 0) return base
+        return (base.toLong() * chars / (tokens.toLong() * CHARS_PER_TOKEN))
+            .coerceIn(minOf(400, base).toLong(), base.toLong())
+            .toInt()
+    }
+
+    /** The prompt that condenses one [section] of a transcript. */
+    fun sectionPrompt(section: String): List<Pair<String, String>> =
+        listOf("system" to MAP_PROMPT, "user" to section)
+
+    /** [messages] with [text] exchanged for [other] in the first one that holds it. */
+    fun replaceText(
+        messages: List<Pair<String, String>>,
+        text: String,
+        other: String
+    ): List<Pair<String, String>> {
+        val at = messages.indexOfFirst { it.second.contains(text) }
+        if (at < 0) return messages
+        val content = messages[at].second
+        val start = content.indexOf(text)
+        return messages.toMutableList().also {
+            it[at] = it[at].first to (
+                content.substring(0, start) + other + content.substring(start + text.length)
+                )
+        }
     }
 
     /**
@@ -240,7 +288,9 @@ object PromptShaping {
      * may throw, and a thrown section is recorded as unavailable rather than
      * abandoning the whole transcript. [onSection] reports 1-based progress.
      * [chunkChars] is the section size, [mapChunkChars] of the same window
-     * as [charBudget].
+     * as [charBudget]. [sections], when given, are [content] already cut to
+     * sections that were counted to fit ([PromptFit.sections]): both
+     * estimates are then left alone.
      */
     fun condense(
         content: String,
@@ -255,9 +305,10 @@ object PromptShaping {
          * every remaining chunk writing "(section notes unavailable)".
          */
         shouldStop: () -> Boolean = { false },
-        chunkChars: Int = MAP_CHUNK_CHARS
+        chunkChars: Int = MAP_CHUNK_CHARS,
+        sections: List<String>? = null
     ): String? {
-        val chunks = splitIntoChunks(content, chunkChars, MAP_MAX_CHUNKS)
+        val chunks = sections ?: splitIntoChunks(content, chunkChars, MAP_MAX_CHUNKS)
         if (chunks.size < 2) return null
         val notes = StringBuilder(
             "[Ordered notes condensed from the full transcript of a long meeting]\n"
@@ -270,7 +321,7 @@ object PromptShaping {
             if (shouldStop()) return null
             onSection(index + 1, chunks.size)
             // The chunk cap can force chunks past the budget; trim those.
-            val body = if (chunk.length > charBudget - 600) {
+            val body = if (sections == null && chunk.length > charBudget - 600) {
                 budgetMessages(listOf("user" to chunk), charBudget - 600)[0].second
             } else {
                 chunk
@@ -281,7 +332,7 @@ object PromptShaping {
                 // the final pass then spends its context reading someone
                 // else's working-out instead of the meeting.
                 stripThinking(
-                    generate(listOf("system" to MAP_PROMPT, "user" to body), MAP_REPLY_TOKENS)
+                    generate(sectionPrompt(body), MAP_REPLY_TOKENS)
                 ).trim()
             } catch (_: Throwable) {
                 // Throwable, not Exception: a runtime that allocates on the

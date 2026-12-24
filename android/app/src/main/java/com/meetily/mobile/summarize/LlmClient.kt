@@ -495,11 +495,32 @@ object LlmClient {
         languageClause: String = ""
     ): String {
         // On-device the whole transcript is the map-reduce payload (cached per
-        // transcript, so follow-up questions skip the condensing), and the
-        // summary and notes around it are held shorter: they share a far
-        // smaller window with the condensed notes.
-        val onDevice = LocalLlm.isSelected()
+        // transcript, so follow-up questions skip the condensing).
         val body = transcriptFor(transcript, 40_000)
+        val messages = askMessages(
+            LocalLlm.isSelected(), body, notes, summary, attendees, history, question, languageClause
+        )
+        return chat(baseUrl, apiKey, model, messages, localOnly, payload = body)
+    }
+
+    /**
+     * The messages of [ask], with the transcript as [body] in the first one
+     * and everything that changes from question to question after it, so
+     * that the on-device engine can reuse what it read for the last one.
+     * Pure; unit-tested.
+     */
+    internal fun askMessages(
+        onDevice: Boolean,
+        body: String,
+        notes: String,
+        summary: String,
+        attendees: List<String>,
+        history: List<Pair<String, String>>,
+        question: String,
+        languageClause: String
+    ): JSONArray {
+        // Held shorter on-device: they share a far smaller window with the
+        // transcript, or with the notes condensed from it.
         val sideChars = if (onDevice) 3_000 else 6_000
         val systemPrompt = buildString {
             append(
@@ -526,9 +547,7 @@ object LlmClient {
             messages.put(JSONObject().put("role", "user").put("content", q))
             messages.put(JSONObject().put("role", "assistant").put("content", a))
         }
-        messages.put(JSONObject().put("role", "user").put("content", question))
-
-        return chat(baseUrl, apiKey, model, messages, localOnly, payload = body)
+        return messages.put(JSONObject().put("role", "user").put("content", question))
     }
 
     /**
