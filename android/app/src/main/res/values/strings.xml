@@ -496,6 +496,10 @@
          configuration does not keep is worse than a modest true one. -->
     <string name="tap_to_record_mixed">Tap to record — some processing may leave this phone (see Settings)</string>
     <string name="orb_recording_caption">Recording — tap to return</string>
+    <!-- The same once the recording has stopped by itself (the microphone or
+         the device audio ended, or the audio could not be saved) and the
+         meeting only waits for Finish. -->
+    <string name="orb_stopped_caption">Recording stopped — tap to return</string>
     <string name="theme_toggle">Switch theme</string>
     <string name="import_pill">Import a recording</string>
     <string name="tab_summary">Summary</string>
@@ -698,7 +702,10 @@
     <string name="status_paused">Paused</string>
     <string name="status_loading_model">Loading the model…</string>
     <string name="status_recording_audio">Recording</string>
-    <string name="audio_only_note">Recording audio. The full transcript is made when you stop — it comes out more accurate that way, and costs about 4% of the battery an hour.</string>
+    <string name="audio_only_note">Recording audio, also while the screen is off. The full transcript is made when you stop — it comes out more accurate that way, and costs about 4% of the battery an hour.</string>
+    <!-- The same for device audio, without the screen: from Android 15 on a
+         locked screen ends that recording. -->
+    <string name="device_audio_only_note">Recording device audio. The full transcript is made when you stop — it comes out more accurate that way, and costs about 4% of the battery an hour.</string>
     <string name="live_transcription_title">Transcribe live</string>
     <string name="live_transcription_summary">Show words as they are spoken. Costs roughly 40%% of a battery per hour — around ten times what recording alone uses — and is less accurate than transcribing afterwards, because it works on fragments rather than whole sentences. Off by default.</string>
     <string name="transcribing_after_meeting">Transcribing the recording…</string>

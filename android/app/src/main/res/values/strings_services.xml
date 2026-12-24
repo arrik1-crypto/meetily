@@ -16,8 +16,39 @@
     <!-- The recording notification's line in the same case. -->
     <string name="services_notif_capture_ended">Recording stopped — tap Finish to save</string>
     <string name="services_notif_capture_ended_detail">The microphone stopped delivering sound, so nothing more is being recorded. What was recorded up to then is kept: tap Finish to save it, then start a new recording to carry on.</string>
+    <!-- The same three when the audio of a recording without live words
+         could not be saved, so the recording was stopped: the phone is full,
+         something else went wrong, or not even the beginning was saved. A
+         full phone may have no room for the meeting's notes either, so space
+         comes before Finish. -->
+    <string name="services_storage_full_status">Recording stopped: this phone\'s storage is full. What was recorded so far is kept. Free up some space, then tap Finish to save it.</string>
+    <string name="services_notif_storage_full">Recording stopped: storage full — tap Finish to save</string>
+    <string name="services_storage_full_detail">This phone\'s storage is full, so nothing more is being recorded. What was recorded up to then is kept. Free up some space first, so that the meeting can be saved and transcribed, then tap Finish.</string>
+    <string name="services_storage_full_nothing_status">Recording stopped: this phone\'s storage is full, and nothing was recorded. Free up some space, then tap Finish to keep your notes.</string>
+    <string name="services_storage_full_nothing_detail">This phone\'s storage is full, so nothing of this meeting was recorded. Free up some space first, so that your notes can be saved, then tap Finish. After that, try a new recording.</string>
+    <string name="services_not_saved_status">Recording stopped: the audio could not be saved. What was recorded so far is kept. Tap Finish to save it, then start a new recording to carry on.</string>
+    <string name="services_notif_not_saved">Recording stopped: the audio could not be saved — tap Finish</string>
+    <string name="services_not_saved_detail">The audio could not be saved, so nothing more is being recorded. What was recorded up to then is kept: tap Finish to save it, then start a new recording to carry on.</string>
+    <string name="services_nothing_saved_status">Recording stopped: the audio could not be saved, so nothing was recorded. Tap Finish to keep your notes, then try a new recording.</string>
+    <string name="services_nothing_saved_detail">The audio could not be saved, so nothing of this meeting was recorded. Tap Finish to keep your notes. Check that this phone has free space, then try a new recording.</string>
     <!-- The redacted lock-screen version: names nothing about the meeting. -->
     <string name="services_notif_capture_ended_public">Recording stopped</string>
+    <!-- A recording that goes on, with a word about its audio in place of
+         "Recording", on the recording screen and in the notification. Free
+         space is low as it starts (under about two hours of audio), or
+         almost gone while it runs (under about an hour). -->
+    <string name="services_space_low_status">Recording. This phone is low on free space, so a long meeting may not fit.</string>
+    <string name="services_notif_space_low">Recording — free space is low</string>
+    <string name="services_space_almost_full_status">Recording, but this phone is almost full. Free up some space soon, or the audio will stop being saved.</string>
+    <string name="services_notif_space_almost_full">Recording — this phone is almost full, free up some space</string>
+    <!-- With live words on, they go on when the audio cannot be saved. -->
+    <string name="services_audio_lost_full_status">This phone\'s storage is full, so the audio is not being saved. The live words go on: free up some space, so that they can be saved.</string>
+    <string name="services_audio_lost_status">The audio could not be saved. Only the live words go on.</string>
+    <string name="services_notif_audio_lost">The audio is not being saved — only the live words go on</string>
+    <!-- Shown instead of a recording that could only have saved nothing. -->
+    <string name="services_start_refused_title">Not recording</string>
+    <string name="services_start_refused_space">There is not enough free space on this phone to record a meeting. Free up some space, then start again.</string>
+    <string name="services_start_refused_audio">The audio could not be saved on this phone, so nothing would be recorded. Check that it has free space, then start again.</string>
     <!-- Recording screen status when Resume was tapped but the microphone
          could not be started again (another app or a call may hold it, on
          Android 8 and 9 above all). The session is paused again; Resume can

@@ -2,6 +2,7 @@ package com.meetily.mobile.summarize
 
 import com.meetily.mobile.R
 import com.meetily.mobile.data.PlainLine
+import com.meetily.mobile.data.QaEntry
 import com.meetily.mobile.llm.LocalLlm
 import com.meetily.mobile.llm.PromptShaping
 import com.meetily.mobile.security.EndpointApproval
@@ -489,17 +490,41 @@ object LlmClient {
         notes: String,
         summary: String,
         attendees: List<String>,
-        history: List<Pair<String, String>>,
+        /** The questions asked before this one, failed ones included: only answers are sent. */
+        history: List<QaEntry>,
         question: String,
         /** OutputLanguage.clause for an answer; "" leaves the prompt as it was. */
-        languageClause: String = ""
+        languageClause: String = "",
+        /** The screen that asks; see LocalLlm.chat. */
+        reader: String? = null
     ): String {
         // On-device the whole transcript is the map-reduce payload (cached per
-        // transcript, so follow-up questions skip the condensing), and the
-        // summary and notes around it are held shorter: they share a far
-        // smaller window with the condensed notes.
-        val onDevice = LocalLlm.isSelected()
+        // transcript, so follow-up questions skip the condensing).
         val body = transcriptFor(transcript, 40_000)
+        val messages = askMessages(
+            LocalLlm.isSelected(), body, notes, summary, attendees, history, question, languageClause
+        )
+        return chat(baseUrl, apiKey, model, messages, localOnly, payload = body, reader = reader)
+    }
+
+    /**
+     * The messages of [ask], with the transcript as [body] in the first one
+     * and everything that changes from question to question after it, so
+     * that the on-device engine can reuse what it read for the last one.
+     * Pure; unit-tested.
+     */
+    internal fun askMessages(
+        onDevice: Boolean,
+        body: String,
+        notes: String,
+        summary: String,
+        attendees: List<String>,
+        history: List<QaEntry>,
+        question: String,
+        languageClause: String
+    ): JSONArray {
+        // Held shorter on-device: they share a far smaller window with the
+        // transcript, or with the notes condensed from it.
         val sideChars = if (onDevice) 3_000 else 6_000
         val systemPrompt = buildString {
             append(
@@ -522,13 +547,11 @@ object LlmClient {
 
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
-        for ((q, a) in history.takeLast(3)) {
-            messages.put(JSONObject().put("role", "user").put("content", q))
-            messages.put(JSONObject().put("role", "assistant").put("content", a))
+        for (entry in history.filter { it.isAnswer }.takeLast(3)) {
+            messages.put(JSONObject().put("role", "user").put("content", entry.question))
+            messages.put(JSONObject().put("role", "assistant").put("content", entry.answer))
         }
-        messages.put(JSONObject().put("role", "user").put("content", question))
-
-        return chat(baseUrl, apiKey, model, messages, localOnly, payload = body)
+        return messages.put(JSONObject().put("role", "user").put("content", question))
     }
 
     /**
@@ -542,7 +565,9 @@ object LlmClient {
         model: String,
         localOnly: Boolean,
         contextBlocks: List<Pair<String, String>>,
-        question: String
+        question: String,
+        /** The screen that asks; see LocalLlm.chat. */
+        reader: String? = null
     ): String {
         val instructions =
             "You answer questions using ONLY the meeting records below. " +
@@ -556,7 +581,7 @@ object LlmClient {
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
             .put(JSONObject().put("role", "user").put("content", question))
-        return chat(baseUrl, apiKey, model, messages, localOnly)
+        return chat(baseUrl, apiKey, model, messages, localOnly, reader = reader)
     }
 
     /**
@@ -794,12 +819,13 @@ object LlmClient {
         localOnly: Boolean,
         allowMapReduce: Boolean = true,
         /** The transcript text inside [messages]; see LocalLlm.chat. */
-        payload: String? = null
+        payload: String? = null,
+        reader: String? = null
     ): String {
         // On-device: no endpoint, no socket. Returns before EndpointGuard
         // because llama.cpp answers over JNI and never opens one.
         if (com.meetily.mobile.llm.LocalLlm.isSelected()) {
-            return com.meetily.mobile.llm.LocalLlm.chat(messages, allowMapReduce, payload)
+            return com.meetily.mobile.llm.LocalLlm.chat(messages, allowMapReduce, payload, reader)
         }
         return endpointChat(baseUrl, apiKey, model, messages, localOnly)
     }

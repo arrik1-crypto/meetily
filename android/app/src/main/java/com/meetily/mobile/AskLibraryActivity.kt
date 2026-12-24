@@ -12,6 +12,8 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.MeetingStore
+import com.meetily.mobile.llm.IdleHold
+import com.meetily.mobile.llm.LocalLlm
 import com.meetily.mobile.search.LibrarySearch
 import com.meetily.mobile.security.LocalNetworkAccess
 import com.meetily.mobile.summarize.AiDisclaimers
@@ -79,6 +81,18 @@ class AskLibraryActivity : AppCompatActivity() {
         savedInstanceState?.getString(STATE_ASKED)?.let { question ->
             runs.existing(question)?.let { attach(question, it) }
         }
+    }
+
+    // An on-device model waits longer for the next question while its answer
+    // is being read here.
+    override fun onStart() {
+        super.onStart()
+        LocalLlm.readerShown(IdleHold.LIBRARY)
+    }
+
+    override fun onStop() {
+        LocalLlm.readerGone(IdleHold.LIBRARY)
+        super.onStop()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -323,7 +337,10 @@ class AskLibraryActivity : AppCompatActivity() {
                         }
                         label to content
                     }
-                    answer = LlmClient.askLibrary(baseUrl, apiKey, model, localOnly, blocks, question)
+                    answer = LlmClient.askLibrary(
+                        baseUrl, apiKey, model, localOnly, blocks, question,
+                        reader = IdleHold.LIBRARY
+                    )
                 } catch (e: Exception) {
                     failure = e
                 }

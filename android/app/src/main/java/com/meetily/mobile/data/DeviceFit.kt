@@ -169,10 +169,11 @@ object DeviceFit {
      * Engine overhead of an on-device LLM on top of its weights, MB, at
      * [LLM_BASE_CONTEXT]: the KV cache at 4096 tokens (q8_0 keys and values
      * with flash attention in llama_jni.c, f16 for both if that is
-     * rejected), roughly 60 MB for Qwen 2.5 1.5B and 290 MB for the 7-8B
-     * models (115 MB and 540 MB at f16), plus llama.cpp's compute buffers
-     * for a 512-token batch and the engine itself. An estimate for the q8_0
-     * cache the engine normally gets. [llmRuntimeMb] adds to it for a
+     * rejected or where [LlmPlan.f16Cache] asks for it), roughly 60 MB for
+     * Qwen 2.5 1.5B and 290 MB for the 7-8B models (115 MB and 540 MB at
+     * f16), plus llama.cpp's compute buffers for a 512-token batch and the
+     * engine itself. An estimate for the q8_0 cache; [llmRuntimeMb] says
+     * why it holds for a small model's f16 one too, and adds to it for a
      * larger window.
      */
     const val LLM_RUNTIME_MB = 500
@@ -226,9 +227,19 @@ object DeviceFit {
      * mask. A window at or below the base costs the base figure: the
      * compute buffers do not shrink with it.
      *
+     * It covers the f16 cache of a small model ([LlmPlan.f16Cache]) as it
+     * is, so asking for one moves no badge. At 8192 tokens that cache is
+     * 224 MB for Qwen 2.5 1.5B (28 layers, 256 key and as many value
+     * numbers a token, two bytes each; 119 MB at q8_0, so 105 MB more), and
+     * llama.cpp reserves 320 MB of compute buffers for it, of which about
+     * 69 MB were touched when measured: 544 MB at the most, against the
+     * 640 MB counted here. Qwen 2.5 0.5B and Qwen 3.5 2B need 96 MB for
+     * the cache against 561 and 674 MB. Pinned by DeviceFitTest.
+     *
      * Still an estimate, and low if the engine has to fall back to an f16
-     * cache. It does not count the small sliding-window cache a tight phone
-     * gives Gemma ([LlmPlan.ramTight]); such a phone runs the base window.
+     * cache for a larger model. It does not count the small sliding-window
+     * cache a tight phone gives Gemma ([LlmPlan.ramTight]); such a phone
+     * runs the base window.
      */
     fun llmRuntimeMb(sizeMb: Int, contextTokens: Int = LLM_BASE_CONTEXT): Int {
         val extra = (contextTokens - LLM_BASE_CONTEXT).coerceAtLeast(0)
@@ -378,7 +389,17 @@ object DeviceFit {
          * small cache for its sliding-window layers (llama.cpp's swa_full
          * off), at the cost of some prompt reuse between Ask follow-ups.
          */
-        val ramTight: Boolean
+        val ramTight: Boolean,
+        /**
+         * Ask for the attention cache uncompressed (f16 rather than q8_0).
+         * llama.cpp's fast attention path takes only that: Qwen 2.5 1.5B
+         * read 5,120 tokens 1.8 times as fast with it on a desktop CPU, for
+         * 105 MB more at 8192 tokens, which [llmRuntimeMb] covers. Not for
+         * a larger model, whose cache is several times the size, nor where
+         * the model is tight. llama_jni.c still keeps q8_0 for a
+         * sliding-window model, which gains nothing.
+         */
+        val f16Cache: Boolean
     )
 
     /**
@@ -404,7 +425,8 @@ object DeviceFit {
             minOf(need.contextTokens, llmContextCap(need, ram))
         }
         val window = clampToTrainedContext(wanted, trainedContext)
-        return LlmPlan(window, ramTight = ram <= 0 || ram < llmRamAt(need, window).second)
+        val tight = ram <= 0 || ram < llmRamAt(need, window).second
+        return LlmPlan(window, tight, f16Cache = !tight && need.sizeMb <= SMALL_LLM_MAX_MB)
     }
 
     /** The most context [need] may have on a phone with [ramGb] of RAM; see [llmPlan]. */

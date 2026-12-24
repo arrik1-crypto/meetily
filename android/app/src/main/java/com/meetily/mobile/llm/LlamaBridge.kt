@@ -20,8 +20,20 @@ object LlamaBridge {
      * while that cache still holds what the next prompt needs (see
      * generateBytes in llama_jni.c). Ignored by models without
      * sliding-window attention.
+     *
+     * [f16Cache] asks for the attention cache uncompressed, about twice the
+     * memory for much faster reading of long prompts
+     * (DeviceFit.LlmPlan.f16Cache). Ignored by models with sliding-window
+     * attention, and given up for the compressed one if the engine rejects
+     * it.
      */
-    external fun initModel(modelPath: String, nCtx: Int, nThreads: Int, fullSwaCache: Boolean): Long
+    external fun initModel(
+        modelPath: String,
+        nCtx: Int,
+        nThreads: Int,
+        fullSwaCache: Boolean,
+        f16Cache: Boolean
+    ): Long
 
     /**
      * The context window, in tokens, [initModel] actually created: the

@@ -7,7 +7,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * One deferred action, pushed back on every use: [schedule] replaces any
- * pending run with a fresh one [delayMs] out, [cancel] drops it.
+ * pending run with a fresh one [delayMs] out, or as long as it is given,
+ * [reschedule] does so only while one is pending, [cancel] drops it.
  *
  * Plain JVM (no Handler/Looper), so it works from any thread, needs no
  * Android runtime in unit tests, and never touches the main thread. The
@@ -25,7 +26,12 @@ class IdleReleaseTimer(
     val isScheduled: Boolean
         get() = synchronized(guard) { pending?.let { !it.isDone } ?: false }
 
-    fun schedule() {
+    /** [schedule] with [afterMs], if a run is pending; else nothing. */
+    fun reschedule(afterMs: Long) {
+        synchronized(guard) { if (isScheduled) schedule(afterMs) }
+    }
+
+    fun schedule(afterMs: Long = delayMs) {
         synchronized(guard) {
             pending?.cancel(false)
             val exec = executor ?: ScheduledThreadPoolExecutor(
@@ -50,7 +56,7 @@ class IdleReleaseTimer(
                 } catch (_: Throwable) {
                     // A failed idle release must not kill the worker thread.
                 }
-            }, delayMs, TimeUnit.MILLISECONDS)
+            }, afterMs, TimeUnit.MILLISECONDS)
         }
     }
 

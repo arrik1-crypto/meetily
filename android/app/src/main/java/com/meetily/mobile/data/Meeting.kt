@@ -44,8 +44,29 @@ data class TranscriptSegment(
 
 data class QaEntry(
     val question: String,
-    val answer: String
-)
+    val answer: String,
+    /**
+     * No answer came, and [answer] says why. Kept and shown under its
+     * question like any other, but it is the app's own sentence: see
+     * [isAnswer]. Stored only when true, and ignored by versions before it.
+     */
+    val failed: Boolean = false
+) {
+    /**
+     * Whether a model wrote [answer]. The history a follow-up question is
+     * asked with takes only these: a failure sent along told the model that
+     * it had already replied that way.
+     *
+     * Versions before [failed] stored the sentence alone. It is recognised
+     * by its opening, the same in every one of them.
+     */
+    val isAnswer: Boolean get() = !failed && !answer.startsWith(FAILED_OPENING)
+
+    companion object {
+        /** How strings.xml's ask_failed opens, up to the reason. The app has it in English only. */
+        const val FAILED_OPENING = "Couldn't get an answer: "
+    }
+}
 
 data class ActionItem(
     val task: String,
@@ -281,6 +302,7 @@ data class Meeting(
             val q = JSONObject()
             q.put("q", entry.question)
             q.put("a", entry.answer)
+            if (entry.failed) q.put("failed", true)
             qaArr.put(q)
         }
         obj.put("qa", qaArr)
@@ -478,7 +500,7 @@ data class Meeting(
                 val question = q.optString("q", "")
                 val answer = q.optString("a", "")
                 if (question.isNotBlank()) {
-                    meeting.qa.add(QaEntry(question, answer))
+                    meeting.qa.add(QaEntry(question, answer, q.optBoolean("failed", false)))
                 }
             }
             val actionsArr = obj.optJSONArray("actionItems") ?: JSONArray()
