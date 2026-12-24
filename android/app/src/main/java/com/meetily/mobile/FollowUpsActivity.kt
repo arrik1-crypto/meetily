@@ -3,13 +3,14 @@ package com.meetily.mobile
 import android.content.Intent
 import android.graphics.Paint
 import android.os.Bundle
-import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.CheckBox
-import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.appbar.MaterialToolbar
 import com.meetily.mobile.data.CompleteActionItem
 import com.meetily.mobile.data.Meeting
@@ -29,7 +30,7 @@ import java.util.Date
 class FollowUpsActivity : AppCompatActivity() {
 
     private lateinit var store: MeetingStore
-    private lateinit var list: LinearLayout
+    private lateinit var list: RecyclerView
     private lateinit var emptyView: TextView
 
     /**
@@ -44,8 +45,9 @@ class FollowUpsActivity : AppCompatActivity() {
     /** The meetings behind the rows on screen, reused by the exports. */
     private var shown: List<Meeting> = emptyList()
 
-    /** (meeting id, task) checked off since [shown] was loaded. */
-    private val completedHere = HashSet<Pair<String, String>>()
+    /** The rows on screen, and what was checked off since [shown] was loaded. */
+    private val rows = FollowUpRows()
+    private val adapter = Adapter()
 
     private val exportIcs = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument(
@@ -61,10 +63,12 @@ class FollowUpsActivity : AppCompatActivity() {
         setContentView(R.layout.activity_followups)
         EdgeToEdge.setUp(this) {
             root(bottom = false)
-            list(R.id.edgeScroll)
+            list(R.id.followUpList)
         }
         store = MeetingStore(this)
         list = findViewById(R.id.followUpList)
+        list.layoutManager = LinearLayoutManager(this)
+        list.adapter = adapter
         emptyView = findViewById(R.id.followUpEmpty)
         val toolbar = findViewById<MaterialToolbar>(R.id.followUpsToolbar)
         toolbar.setNavigationOnClickListener { finish() }
@@ -104,11 +108,12 @@ class FollowUpsActivity : AppCompatActivity() {
     // --- Export / handoff to task apps --------------------------------------
 
     /** Open items as last loaded; checked-off rows drop out on the next load. */
-    private fun openItems(): List<TaskExport.Item> = openItemsOf(shown, completedHere)
+    private fun openItems(): List<TaskExport.Item> = openItemsOf(shown, rows.ticks())
 
     /** The meetings with an item still open here. */
-    private fun meetingsWithOpenItems(): List<Meeting> = shown.filter { meeting ->
-        meeting.actionItems.any { !it.done && (meeting.id to it.task) !in completedHere }
+    private fun meetingsWithOpenItems(): List<Meeting> {
+        val ticked = rows.ticks()
+        return shown.filter { openItemsOf(listOf(it), ticked).isNotEmpty() }
     }
 
     /**
@@ -179,7 +184,7 @@ class FollowUpsActivity : AppCompatActivity() {
      */
     private fun writeIcs(uri: android.net.Uri) {
         val texts = com.meetily.mobile.export.ExportTextResources.load(this)
-        val ticked = completedHere.toSet()
+        val ticked = rows.ticks()
         // The destination is often a cloud provider; its stream can block.
         loader.execute {
             val items = try {
@@ -220,77 +225,85 @@ class FollowUpsActivity : AppCompatActivity() {
         super.onResume()
         // Ticks made before this read are written before it (same thread),
         // so the read has them; only those may be forgotten when it lands.
-        val tickedBefore = completedHere.toSet()
+        val tickedBefore = rows.ticks()
         // Titles, dates, action items and what decides the summary's
         // notice (openItemNotices) — never transcripts.
         loader.execute {
-            val loaded = try {
-                withOpenItems(store)
+            val loaded: List<Meeting>
+            val next: List<FollowUpRows.Row>
+            try {
+                loaded = withOpenItems(store)
+                val dateFormat = DateFormat.getDateInstance(DateFormat.MEDIUM)
+                val timeFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                next = FollowUpRows.of(
+                    loaded, { dateFormat.format(Date(it)) }, { timeFormat.format(Date(it)) }
+                )
             } catch (_: Throwable) {
                 return@execute
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 shown = loaded
-                // A task reopened in its meeting is open again here too.
-                completedHere.removeAll(tickedBefore)
-                render()
+                // Nothing changed since the last visit: the rows stay as they are.
+                if (rows.load(next, tickedBefore)) adapter.notifyDataSetChanged()
+                emptyView.visibility = if (next.isEmpty()) View.VISIBLE else View.GONE
+                list.visibility = if (next.isEmpty()) View.GONE else View.VISIBLE
             }
         }
     }
 
-    private fun render() {
-        list.removeAllViews()
-        val inflater = LayoutInflater.from(this)
-        val dateFormat = DateFormat.getDateInstance(DateFormat.MEDIUM)
-        val timeFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-        var open = 0
-        // Loaded newest-first; keep that order so fresh follow-ups lead.
-        for (meeting in shown) {
-            for ((index, item) in meeting.actionItems.withIndex()) {
-                if (item.done) continue
-                open++
-                val row = inflater.inflate(R.layout.item_action, list, false)
-                val check = row.findViewById<CheckBox>(R.id.actionCheck)
-                val text = row.findViewById<TextView>(R.id.actionText)
-                val meta = row.findViewById<TextView>(R.id.actionOwner)
-                text.text = item.task
-                meta.text = buildString {
-                    if (!item.owner.isNullOrBlank()) {
-                        append(item.owner)
-                        append(" · ")
-                    }
-                    append(meeting.title)
-                    append(" · ")
-                    append(dateFormat.format(Date(meeting.createdAtMs)))
-                    item.remindAtMs?.let {
-                        append(" · ⏰ ")
-                        append(timeFormat.format(Date(it)))
-                    }
-                }
-                meta.visibility = View.VISIBLE
-                check.isChecked = false
-                check.setOnCheckedChangeListener { _, checked ->
-                    if (!checked) return@setOnCheckedChangeListener
-                    completeItem(meeting.id, index, item.task)
-                    text.paintFlags = text.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
-                    text.alpha = 0.55f
-                    meta.alpha = 0.55f
-                    check.isEnabled = false
-                }
-                row.setOnLongClickListener {
-                    startActivity(
-                        Intent(this, MeetingDetailActivity::class.java)
-                            .putExtra(MeetingDetailActivity.EXTRA_MEETING_ID, meeting.id)
-                    )
-                    true
-                }
-                A11y.labelLongClick(row, getString(R.string.a11y_open_meeting))
-                list.addView(row)
-            }
+    private inner class Adapter : RecyclerView.Adapter<Holder>() {
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder =
+            Holder(layoutInflater.inflate(R.layout.item_action, parent, false))
+
+        override fun getItemCount(): Int = rows.rows.size
+
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            holder.bind(rows.rows[position])
         }
-        emptyView.visibility = if (open == 0) View.VISIBLE else View.GONE
-        list.visibility = if (open == 0) View.GONE else View.VISIBLE
+    }
+
+    private inner class Holder(view: View) : RecyclerView.ViewHolder(view) {
+        private val check: CheckBox = view.findViewById(R.id.actionCheck)
+        private val text: TextView = view.findViewById(R.id.actionText)
+        private val meta: TextView = view.findViewById(R.id.actionOwner)
+
+        fun bind(row: FollowUpRows.Row) {
+            val item = row.item
+            val ticked = rows.isTicked(item)
+            text.text = item.task
+            meta.text = row.meta
+            meta.visibility = View.VISIBLE
+            // Off first: a recycled box would tick off the item it showed before.
+            check.setOnCheckedChangeListener(null)
+            check.isChecked = ticked
+            showTicked(ticked)
+            check.setOnCheckedChangeListener { _, checked ->
+                if (!checked) return@setOnCheckedChangeListener
+                completeItem(item)
+                showTicked(true)
+            }
+            itemView.setOnLongClickListener {
+                startActivity(
+                    Intent(this@FollowUpsActivity, MeetingDetailActivity::class.java)
+                        .putExtra(MeetingDetailActivity.EXTRA_MEETING_ID, item.meetingId)
+                )
+                true
+            }
+            A11y.labelLongClick(itemView, getString(R.string.a11y_open_meeting))
+        }
+
+        /** Struck through and faded, with its box off, or as any open item. */
+        private fun showTicked(ticked: Boolean) {
+            text.paintFlags = if (ticked) {
+                text.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+            } else {
+                text.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
+            }
+            text.alpha = if (ticked) 0.55f else 1f
+            meta.alpha = text.alpha
+            check.isEnabled = !ticked
+        }
     }
 
     /**
@@ -300,13 +313,13 @@ class FollowUpsActivity : AppCompatActivity() {
      * summary or transcript written in between, and froze the list while a
      * long meeting was parsed and rewritten.
      */
-    private fun completeItem(meetingId: String, index: Int, task: String) {
+    private fun completeItem(item: FollowUpRows.Item) {
         // Out of Share and Export at once, before the write lands.
-        completedHere.add(meetingId to task)
+        rows.tick(item)
         val app = applicationContext
         loader.execute {
-            if (CompleteActionItem.markDone(store, meetingId, index, task)) {
-                Reminders.cancelActionItem(app, meetingId, task)
+            if (CompleteActionItem.markDone(store, item.meetingId, item.index, item.task)) {
+                Reminders.cancelActionItem(app, item.meetingId, item.task)
             }
         }
     }
@@ -341,17 +354,17 @@ class FollowUpsActivity : AppCompatActivity() {
 
         /**
          * The open items of [meetings], newest meetings first, leaving out
-         * those ticked off on this screen ([completed], by meeting id and
-         * task) whose write may not have been read back yet.
+         * those ticked off on this screen ([completed]) whose write may not
+         * have been read back yet.
          */
         internal fun openItemsOf(
             meetings: List<Meeting>,
-            completed: Set<Pair<String, String>>
+            completed: Set<FollowUpRows.Item>
         ): List<TaskExport.Item> {
             val out = mutableListOf<TaskExport.Item>()
             for (meeting in meetings) {
-                for (item in meeting.actionItems) {
-                    if (item.done || (meeting.id to item.task) in completed) continue
+                for ((index, item) in meeting.actionItems.withIndex()) {
+                    if (item.done || FollowUpRows.Item(meeting.id, index, item.task) in completed) continue
                     out.add(
                         TaskExport.Item(item.task, item.owner, item.remindAtMs, meeting.title)
                     )

@@ -14,6 +14,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.CompleteActionItem
+import com.meetily.mobile.data.LibraryScan
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.reminders.Reminders
@@ -48,8 +49,9 @@ class PreMeetingBriefActivity : AppCompatActivity() {
     private var briefAsked = false
 
     /**
-     * Series matching scans every meeting file, so it runs here rather than
-     * on the main thread. One thread, so a burst of resumes applies in order.
+     * Series matching looks at every meeting and reads those of the series,
+     * so it runs here rather than on the main thread. One thread, so a burst
+     * of resumes applies in order.
      */
     private val loader = java.util.concurrent.Executors.newSingleThreadExecutor {
         Thread(it, "brief-load")
@@ -370,11 +372,11 @@ class PreMeetingBriefActivity : AppCompatActivity() {
 
         /**
          * The series for [query], newest first: titles, dates, action items
-         * and the notice fields, read one meeting at a time, and only the
-         * series kept. A year of a weekly meeting is fifty transcripts with
-         * every word timing, and none of that is needed to list it. An
-         * untitled recording's own title (the meeting screen's query) has
-         * no series at all.
+         * and the notice fields. The home list's cards say which meetings
+         * are of the series, and only those are read, one at a time: a year
+         * of a weekly meeting is fifty transcripts with every word timing,
+         * and none of that is needed to list it. An untitled recording's own
+         * title (the meeting screen's query) has no series at all.
          */
         private fun loadSeries(
             app: Context,
@@ -384,27 +386,29 @@ class PreMeetingBriefActivity : AppCompatActivity() {
             val key = MeetingGroups.normalizeTitle(query)
             val untitled = MeetingGroups.Untitled.of(app)
             if (key.isBlank() || untitled.hasDefaultForm(query)) return emptyList()
-            return seriesIn(key, untitled) { visit ->
-                store.forEachPartial(MeetingStore.ACTION_FIELDS + MeetingStore.NOTICE_FIELDS, visit)
-            }
+            return seriesIn(key, untitled, store::forEachCard)
         }
 
         /**
          * The meetings [scan] hands over (each with its file's place in the
-         * listing, as MeetingStore.forEachPartial gives them) that are of the
+         * listing, as MeetingStore.forEachCard gives them) that are of the
          * series [key] ([inSeries]), newest first in the order the full
          * listing gave them (MeetingFiles.listingOrder): the first is "last
-         * time", and the brief is built from the first four. Pure apart from
-         * [scan]; unit-tested.
+         * time", and the brief is built from the first four. Each is read
+         * from its file, never taken from its card, which has neither its
+         * items nor its summary, and is asked again whether it is of the
+         * series as read. Pure apart from [scan]; unit-tested.
          */
         internal fun seriesIn(
             key: String,
             untitled: MeetingGroups.Untitled,
-            scan: ((Meeting, Int) -> Unit) -> Unit
+            scan: LibraryScan
         ): List<Meeting> {
             // In the order the full listing gave the series.
             val found = ArrayList<Pair<Meeting, Int>>()
-            scan { meeting, index ->
+            scan(
+                MeetingStore.ACTION_FIELDS + MeetingStore.NOTICE_FIELDS, { inSeries(it, key, untitled) }
+            ) { meeting, index ->
                 if (inSeries(meeting, key, untitled)) found.add(meeting to index)
             }
             found.sortWith(com.meetily.mobile.data.MeetingFiles.listingOrder({ it.first.createdAtMs }, { it.second }))

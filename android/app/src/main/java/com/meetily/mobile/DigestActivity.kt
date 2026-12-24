@@ -75,7 +75,7 @@ class DigestActivity : AppCompatActivity() {
             val store = MeetingStore(this)
             val reduced = java.util.IdentityHashMap<com.meetily.mobile.data.Meeting, WeeklyDigest.Reduced>()
             val meetings = WeeklyDigest.loadWeek(
-                store.listPartial(setOf("createdAtMs")), System.currentTimeMillis()
+                WeeklyDigest.dated(store::forEachCard), System.currentTimeMillis()
             ) { id ->
                 store.loadLight(id)?.let { WeeklyDigest.reduce(it) }?.also { reduced[it.meeting] = it }?.meeting
             }

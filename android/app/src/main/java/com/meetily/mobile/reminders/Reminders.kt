@@ -2,8 +2,10 @@ package com.meetily.mobile.reminders
 
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import com.meetily.mobile.data.ActionItem
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.CalendarHelper
@@ -676,6 +678,7 @@ object Reminders {
      * that were deleted or moved cannot leave a stale alarm behind.
      */
     fun scheduleNextCalendarNudge(context: Context) {
+        quietly { switchCalendarReceiver(context) }
         val manager = alarmManager(context)
         // Always clear every slot first: re-arming is the only thing that
         // keeps the armed set in step with a calendar that changes all day.
@@ -727,6 +730,42 @@ object Reminders {
         scheduleRefresh(context)
     }
 
+    /**
+     * Lets Android start the app for a calendar change
+     * ([CalendarChangedReceiver]) while meeting nudges are on, and only
+     * then: a phone's calendar changes all day, and each change would start
+     * the app to do nothing. The receiver is off in the manifest; this is
+     * the one place it is switched, reached by every start of the app (so
+     * also by the first one after an update) and by Settings' Save. The
+     * setting is read under the lock: the start's thread and the save's can
+     * be here together, and the one that read the older setting must not
+     * have the last word.
+     */
+    @Synchronized
+    private fun switchCalendarReceiver(context: Context) {
+        val receiver = ComponentName(context, CalendarChangedReceiver::class.java)
+        val packages = context.packageManager
+        val state = calendarReceiverState(
+            AppSettings(context).meetingNudges, packages.getComponentEnabledSetting(receiver)
+        ) ?: return
+        packages.setComponentEnabledSetting(receiver, state, PackageManager.DONT_KILL_APP)
+    }
+
+    /**
+     * What [CalendarChangedReceiver] has to be set to, null when [current]
+     * is that already, which is nearly always. Off is the manifest's own
+     * state rather than an explicit one: that one would outlast going back
+     * to a version whose manifest has the receiver on. Pure; unit-tested.
+     */
+    internal fun calendarReceiverState(nudgesOn: Boolean, current: Int): Int? {
+        val wanted = if (nudgesOn) {
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        } else {
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        }
+        return wanted.takeIf { it != current }
+    }
+
     /** Arms the nudges' [Approach] step at [atMs], or clears it when null. */
     private fun armApproach(context: Context, atMs: Long?) {
         if (atMs == null) {
@@ -771,24 +810,26 @@ object Reminders {
     /**
      * [rescheduleAll], but only when something has cleared this app's alarms.
      *
-     * Called on every process start, and the process is cold-started all day
-     * by background triggers — calendar syncs, the hourly sweep, charger
-     * events, the widget. Alarms survive process death and app updates; a
-     * reboot (BootReceiver re-arms) or a force-stop clears them, and both
-     * also discard every PendingIntent the app holds. So a far-future
-     * sentinel alarm that is still registered proves those did not happen.
+     * Called on every process start. With meeting nudges on, calendar syncs
+     * and the hourly sweep start the process all day; with them off (the
+     * default) neither does, and days can pass between two starts. Alarms
+     * survive process death and app updates; a reboot (BootReceiver re-arms)
+     * or a force-stop clears them, and both also discard every PendingIntent
+     * the app holds. So a far-future sentinel alarm that is still registered
+     * proves those did not happen.
      *
      * Revoking "Alarms & reminders" clears only the app's exact alarms, and
      * kills the process: the reminders went, and the sentinel, armed
      * inexact, stayed, so they were never re-armed. Whether the last full
      * re-arm had exact alarms is therefore kept too, and any change of it
      * re-arms everything (which also turns inexact reminders exact once the
-     * user allows exact alarms). So does a start that finds no record of
-     * what is armed: the first one after an update from a build that armed
-     * one alarm per reminder, whose alarms beyond the nearest [MAX_ARMED]
-     * are cancelled by that pass. Otherwise the action-item re-arm — a
-     * pass over every meeting file — is skipped unless a reminder waits
-     * for a free place ([topUp]).
+     * user allows exact alarms) at the next start, which with nudges off is
+     * usually the next time the app is opened. So does a start that finds no
+     * record of what is armed: the first one after an update from a build
+     * that armed one alarm per reminder, whose alarms beyond the nearest
+     * [MAX_ARMED] are cancelled by that pass. Otherwise the action-item
+     * re-arm — a pass over every meeting file — is skipped unless a reminder
+     * waits for a free place ([topUp]).
      */
     fun rescheduleAllIfCleared(context: Context) {
         pruneDeliveries(context)

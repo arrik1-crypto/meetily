@@ -83,7 +83,7 @@ class ActionItemUpdatesTest {
                 actionItems = mutableListOf(ActionItem("Send the deck"))
             )
         )
-        val items = FollowUpsActivity.openItemsOf(meetings, setOf("m1" to "Send the deck"))
+        val items = FollowUpsActivity.openItemsOf(meetings, setOf(FollowUpRows.Item("m1", 0, "Send the deck")))
         assertEquals(listOf("Book the room", "Send the deck"), items.map { it.task })
         assertEquals(listOf("Sync", "Review"), items.map { it.meetingTitle })
         assertEquals(5L, items.first().dueMs)

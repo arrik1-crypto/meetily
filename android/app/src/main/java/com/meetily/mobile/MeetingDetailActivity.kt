@@ -4476,15 +4476,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         val file = audioFileOrNull() ?: return
         val dModel = DiarizationModels.byKey(settings.diarizationModel)
         if (!DiarizationModels.isDownloaded(this, dModel)) return
-        // Window = this segment's offset up to the next segment's offset.
-        val windows = segmentIndices.mapNotNull { idx ->
-            val segment = m.segments.getOrNull(idx) ?: return@mapNotNull null
-            val start = segment.audioMs ?: return@mapNotNull null
-            val end = m.segments.drop(idx + 1).firstNotNullOfOrNull { it.audioMs }
-                ?.takeIf { it > start }
-                ?: (start + 8_000L)
-            start to end
-        }.take(3)
+        val windows = AudioWindowExtractor.windowsOf(m.segments, segmentIndices)
         if (windows.isEmpty()) return
 
         AlertDialog.Builder(this)

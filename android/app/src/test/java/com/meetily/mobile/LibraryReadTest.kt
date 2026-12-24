@@ -709,7 +709,11 @@ class LibraryReadTest {
         val key = MeetingGroups.normalizeTitle("Weekly sync 1")
         val series = listed.filter { MeetingGroups.normalizeTitle(it.title) == key }
         assertTrue(series.size in 5 until listed.size)
-        assertEquals(series.map { it.id }, PreMeetingBriefActivity.seriesIn(key, untitled, scan).map { it.id })
+        val brief = PreMeetingBriefActivity.seriesIn(key, untitled) { read, _, visit ->
+            assertEquals(fields, read)
+            scan(visit)
+        }
+        assertEquals(series.map { it.id }, brief.map { it.id })
     }
 
     @Test

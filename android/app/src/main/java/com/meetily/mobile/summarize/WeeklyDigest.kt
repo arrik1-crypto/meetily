@@ -1,6 +1,8 @@
 package com.meetily.mobile.summarize
 
+import com.meetily.mobile.data.LibraryScan
 import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.data.MeetingFiles
 import com.meetily.mobile.data.TranscriptSegment
 
 /**
@@ -24,10 +26,23 @@ object WeeklyDigest {
     }
 
     /**
-     * [weekMeetings], each read with [load], from [dated] copies that need only ids and
-     * dates (MeetingStore.listPartial(setOf("createdAtMs"))). Only meetings
-     * inside the window reach [load], so the digest no longer parses the
-     * whole library, word timings and all, to show one week of it.
+     * The library's ids and dates for [loadWeek], newest first in the order
+     * the full listing gave them (MeetingFiles.listingOrder), from the home
+     * list's cards (MeetingStore.forEachCard). Pure apart from [scan];
+     * unit-tested.
+     */
+    internal fun dated(scan: LibraryScan): List<Meeting> {
+        val found = ArrayList<Pair<Meeting, Int>>()
+        scan(setOf("createdAtMs"), { false }) { meeting, index -> found.add(meeting to index) }
+        found.sortWith(MeetingFiles.listingOrder({ it.first.createdAtMs }, { it.second }))
+        return found.map { it.first }
+    }
+
+    /**
+     * [weekMeetings], each read with [load], from [dated] copies that need
+     * only ids and dates (the function of that name). Only meetings inside
+     * the window reach [load], so the digest no longer parses the whole
+     * library, word timings and all, to show one week of it.
      *
      * A meeting gone by the time it is loaded is left out. The window is
      * applied again to what [load] returns, so the result is always what

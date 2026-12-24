@@ -312,8 +312,12 @@
             android:name=".reminders.ReminderReceiver"
             android:exported="false" />
 
+        <!-- Off here, and switched on while meeting nudges are on
+             (Reminders.scheduleNextCalendarNudge): the calendar changes all
+             day, and each change would otherwise start the app. -->
         <receiver
             android:name=".reminders.CalendarChangedReceiver"
+            android:enabled="false"
             android:exported="true">
             <!-- The calendar provider broadcasts this after a sync, so newly
                  arrived meetings get an alarm armed without opening the app.
