@@ -1,0 +1,200 @@
+package com.meetily.mobile
+
+import com.meetily.mobile.data.RecordingSpace
+import com.meetily.mobile.whisper.MeetingAudioWriter.Failure
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.w3c.dom.Element
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+
+/**
+ * What a recording says once its audio cannot be saved, or may soon not be
+ * (CaptureEnd, AudioNotice), and that RecordingService acts on it: a
+ * Service cannot run on the JVM, so its wiring is pinned on the source, as
+ * CapturePauseWiringTest does.
+ */
+class AudioTroubleTest {
+
+    private fun moduleFile(path: String): File =
+        listOf(path, "app/$path", "android/app/$path").map(::File).firstOrNull { it.exists() }
+            ?: run {
+                fail("$path not found from ${File(".").absolutePath}")
+                throw IllegalStateException()
+            }
+
+    private fun source(name: String) =
+        moduleFile("src/main/java/com/meetily/mobile/$name").readText()
+
+    private val service by lazy { source("RecordingService.kt") }
+
+    private fun function(signature: String, from: String = service): String =
+        from.substringAfter(signature, "").substringBefore("\n    }\n")
+            .also { assertTrue("no $signature", it.isNotEmpty()) }
+
+    private val texts: Map<String, String> by lazy {
+        val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(moduleFile("src/main/res/values/strings_services.xml"))
+            .getElementsByTagName("string")
+        (0 until nodes.length).map { nodes.item(it) as Element }
+            .associate { it.getAttribute("name") to it.textContent }
+    }
+
+    private fun text(id: Int): String {
+        val name = R.string::class.java.fields.first { it.getInt(null) == id }.name
+        return texts.getValue(name)
+    }
+
+    @Test
+    fun theReasonIsTheOneTheWriterGave() {
+        assertEquals(CaptureEnd.STORAGE_FULL, CaptureEnd.of(Failure.STORAGE_FULL, anyKept = true))
+        assertEquals(CaptureEnd.NOT_SAVED, CaptureEnd.of(Failure.NOT_SAVED, anyKept = true))
+        // An encoder that never opened leaves nothing: nothing is "kept".
+        assertEquals(CaptureEnd.NOTHING_SAVED, CaptureEnd.of(Failure.NOT_SAVED, anyKept = false))
+        assertEquals(CaptureEnd.NOTHING_SAVED, CaptureEnd.of(Failure.STORAGE_FULL, anyKept = false))
+        assertEquals(AudioNotice.AUDIO_LOST_FULL, AudioNotice.of(Failure.STORAGE_FULL))
+        assertEquals(AudioNotice.AUDIO_LOST, AudioNotice.of(Failure.NOT_SAVED))
+    }
+
+    @Test
+    fun aStoppedRecordingSaysSoAndWhatToDo() {
+        for (end in CaptureEnd.entries) {
+            assertTrue("$end", text(end.status).startsWith("Recording stopped"))
+            assertTrue("$end", text(end.line).startsWith("Recording stopped"))
+            assertTrue("$end", "tap Finish" in text(end.detail) || "Tap Finish" in text(end.detail))
+            assertTrue("$end", "Tap Finish" in text(end.status))
+            val saysKept = "is kept" in text(end.detail)
+            assertEquals("$end", end != CaptureEnd.NOTHING_SAVED, saysKept)
+        }
+        assertTrue("storage is full" in text(CaptureEnd.STORAGE_FULL.status))
+        assertTrue("could not be saved" in text(CaptureEnd.NOT_SAVED.status))
+        assertTrue("nothing was recorded" in text(CaptureEnd.NOTHING_SAVED.status))
+    }
+
+    @Test
+    fun onlyLostAudioCountsAsLostAndNothingSaysRecordingOverIt() {
+        for (notice in AudioNotice.entries) {
+            val lost = notice == AudioNotice.AUDIO_LOST || notice == AudioNotice.AUDIO_LOST_FULL
+            assertEquals("$notice", lost, notice.audioLost)
+            assertEquals("$notice", !lost, text(notice.status).startsWith("Recording"))
+            assertEquals("$notice", !lost, text(notice.line).startsWith("Recording"))
+            if (lost) assertTrue("$notice", "live words go on" in text(notice.status))
+        }
+        assertNull(AudioNotice.of(RecordingSpace.Level.ENOUGH))
+        assertEquals(AudioNotice.SPACE_LOW, AudioNotice.of(RecordingSpace.Level.LOW))
+        assertEquals(
+            AudioNotice.SPACE_ALMOST_FULL, AudioNotice.of(RecordingSpace.Level.ALMOST_FULL)
+        )
+    }
+
+    @Test
+    fun theWritersReportsReachTheSessionTheyBelongTo() {
+        val open = function("private fun openAudioWriter(): MeetingAudioWriter? = try {")
+        assertTrue(open, "val session = meetingId" in open)
+        assertTrue(open, "main.post { audioWriteFailed(session, failure) }" in open)
+        assertTrue(open, "main.post { freeSpaceRead(session, bytes) }" in open)
+        for (signature in listOf("private fun audioWriteFailed(", "private fun freeSpaceRead(")) {
+            val body = function(signature)
+            assertTrue(body, "if (!active || finishing || meetingId != session" in body)
+        }
+    }
+
+    @Test
+    fun aRecordingOfAudioAloneStopsWhenItsWriterGivesUp() {
+        val failed = function("private fun audioWriteFailed(")
+        assertTrue(failed, "captureStopped(session, CaptureEnd.of(failure, AudioStore.exists(" in failed)
+        val stopped = function("private fun captureStopped(")
+        // The state a dead source leaves: no clock, no Resume, only Finish.
+        assertTrue(stopped, "captureEnd = end" in stopped)
+        assertTrue(stopped, "paused = true" in stopped)
+        assertTrue(stopped, "setStatus(Status.PAUSED, getString(end.status))" in stopped)
+        // Here the source is alive, and has to be turned off.
+        val source = stopped.indexOf("if (end != CaptureEnd.SOURCE) {")
+        assertTrue(stopped, stopped.indexOf("whisperRecorder?.pause()") > source && source > 0)
+        assertTrue(stopped, stopped.indexOf("releaseProjection()") > source)
+        // Which the recorder then reports as a dead source: too late to say so.
+        val first = stopped.indexOf("if (captureEnded || deviceAudioEnded) return")
+        assertTrue(stopped, first in 0 until stopped.indexOf("onDeviceAudioEnded()"))
+        val ended = function("private fun onDeviceAudioEnded() {")
+        assertTrue(ended, "deviceAudioEnded || captureEnded) return" in ended)
+        val notification = service.substringAfter("NotificationLine.CAPTURE_ENDED -> {", "")
+            .substringBefore("NotificationLine.PAUSED ->")
+        assertTrue(notification, "getString(end.line)" in notification)
+        assertTrue(notification, "getString(end.detail)" in notification)
+    }
+
+    @Test
+    fun liveWordsGoOnWithoutTrustingTheFile() {
+        val failed = function("private fun audioWriteFailed(")
+        val detach = failed.indexOf("if (liveWhisper && whisperRecorder?.detachFrameSink() == true) {")
+        val stop = failed.indexOf("captureStopped(")
+        val live = failed.substring(detach, stop)
+        assertTrue(failed, detach in 0 until stop)
+        // Finish, its watchdog and the work after it all go by audioFileName:
+        // null, they never replace live words with a file that ends early.
+        val kept = live.indexOf("partialAudioName = audioFileName")
+        assertTrue(live, kept in 0 until live.indexOf("audioFileName = null"))
+        assertTrue(live, "tellAboutAudio(AudioNotice.of(failure))" in live)
+        assertTrue(live, "return" in live)
+        // The meeting still names what was saved, and Discard still finds it.
+        assertTrue("audioFile = audioFileName ?: partialAudioName," in service)
+        assertTrue("AudioStore.delete(this, partialAudioName)" in function("fun discard() {"))
+        val start = function("private fun startSessionIfNeeded(")
+        assertTrue("partialAudioName = null" in start && "audioNotice = null" in start)
+    }
+
+    @Test
+    fun aLiveModelThatFailsAfterTheAudioDidLeavesNothingRecording() {
+        val failed = function("private fun liveModelFailed(")
+        val back = failed.indexOf("audioFileName = partialAudioName")
+        val check = failed.indexOf("if (lost != null || audioWriter == null) {")
+        val stop = failed.indexOf("captureStopped(")
+        val claims = failed.indexOf("R.string.services_live_model_failed")
+        assertTrue(failed, back in 0 until check && check < stop && stop < claims)
+        assertTrue(failed, "return" in failed.substring(stop, claims))
+    }
+
+    @Test
+    fun aRecordingThatCouldSaveNothingIsNotStarted() {
+        val start = function("private fun finishStartWhisper(")
+        val look = start.indexOf("RecordingSpace.mayStart(free, audioOnly = mustKeepAudio)")
+        val space = start.indexOf("refuseStart(R.string.services_start_refused_space)")
+        val open = start.indexOf("if (openAudioWriter() == null) {")
+        val audio = start.indexOf("refuseStart(R.string.services_start_refused_audio)")
+        val capture = start.indexOf("whisperRecorder = WhisperRecorder(")
+        assertTrue("$look $space $open $audio $capture", look in 0 until space && space < open)
+        assertTrue("$look $space $open $audio $capture", open < audio && audio < capture)
+        for (at in listOf(space, audio)) {
+            assertTrue(start.substring(at).substringAfter("\n").trimStart().startsWith("return"))
+        }
+        val refuse = function("private fun refuseStart(")
+        val gone = refuse.indexOf("discard()")
+        assertTrue(refuse, gone in 0 until refuse.indexOf("onStartRefused("))
+        // The screen says why and closes: it has no session to show.
+        val screen = function("override fun onStartRefused(", source("RecordingActivity.kt"))
+        assertTrue(screen, "setMessage(message)" in screen)
+        assertTrue(screen, "setOnDismissListener { finish() }" in screen)
+    }
+
+    @Test
+    fun theWarningTakesThePlaceOfRecordingUntilItIsTakenBack() {
+        // A chunk's status change and the microphone's recovery both write
+        // the line again from here.
+        val normal = service.substringAfter("private fun normalListeningText(): String = getString(")
+            .substringBefore("\n    )\n")
+        assertTrue(normal, normal.trimStart().startsWith("audioNotice?.status ?:"))
+        val key = service.substringAfter("private fun notificationKey(): NotificationKey =")
+            .substringBefore("\n\n")
+        assertTrue(key, "audioNotice" in key)
+        val space = function("private fun freeSpaceRead(")
+        assertTrue(space, "RecordingSpace.whileRecording(spaceLevel, bytes)" in space)
+        assertTrue(space, "if (level == spaceLevel) return" in space)
+        val lost = space.indexOf("if (audioNotice?.audioLost == true) return")
+        assertTrue(space, lost in 0 until space.indexOf("spaceLevel = level"))
+        assertFalse(space, "whisperRecorder" in space)
+    }
+}

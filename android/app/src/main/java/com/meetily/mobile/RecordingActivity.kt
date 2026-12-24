@@ -765,26 +765,46 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
     private fun applyDeviceAudioEndedUi() {
         val svc = service ?: return
         val deviceAudio = svc.deviceAudioEnded
-        // The microphone capture stopping on its own ends the session's
-        // capture the same way.
-        if (!deviceAudio && !svc.captureEnded) return
+        // The microphone capture stopping on its own, or audio that can no
+        // longer be saved, ends the session's capture the same way.
+        val end = svc.captureEnd
+        if (!deviceAudio && end == null) return
         pauseButton.isEnabled = false
         // applyPausedUi labelled it "Resume", which TalkBack would still
         // announce for an action that no longer exists.
         pauseButton.contentDescription = getString(
-            if (deviceAudio) R.string.devaudio_notif_ended else R.string.services_notif_capture_ended
+            if (deviceAudio || end == null) R.string.devaudio_notif_ended else end.line
         )
         // In audio-only capture (the default) this panel is the screen's main
         // text, and "Recording audio." under a status line saying device
         // audio stopped left the user to guess which one was true.
         findViewById<TextView>(R.id.audioOnlyNote).setText(
-            if (deviceAudio) DeviceAudioLock.endedDetailRes(Build.VERSION.SDK_INT)
-            else R.string.services_notif_capture_ended_detail
+            if (deviceAudio || end == null) DeviceAudioLock.endedDetailRes(Build.VERSION.SDK_INT)
+            else end.detail
         )
     }
 
     override fun onFinished(meetingId: String) {
         openDetail(meetingId)
+    }
+
+    /**
+     * Nothing is recording and there is no meeting: the screen says why over
+     * a stopped clock, and closes with the message.
+     */
+    override fun onStartRefused(message: String) {
+        handler.removeCallbacks(timerTick)
+        applyPausedUi(true)
+        disableForFinish()
+        statusView.text = message
+        findViewById<TextView>(R.id.audioOnlyNote).text = message
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle(R.string.services_start_refused_title)
+            .setMessage(message)
+            .setPositiveButton(android.R.string.ok, null)
+            .setOnDismissListener { finish() }
+            .show()
     }
 
     // --- Transcript rendering (recycled list) -----------------------------
