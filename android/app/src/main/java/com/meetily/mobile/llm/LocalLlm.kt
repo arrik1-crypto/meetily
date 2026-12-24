@@ -11,7 +11,8 @@ import java.util.concurrent.ConcurrentHashMap
  * The embedded on-device chat engine. Keeps one model loaded (lazily, per
  * selected key) and serializes generations; [release] drops it on memory
  * pressure or model switch, and an idle timer drops it [IDLE_RELEASE_MS]
- * after the last generation. LlmClient routes here instead of HTTP when the
+ * after the last generation, or later while its answer is being read
+ * ([IdleHold]). LlmClient routes here instead of HTTP when the
  * AI engine setting is "local" — no socket is ever opened for local chat.
  */
 object LocalLlm {
@@ -42,6 +43,9 @@ object LocalLlm {
      * Guarded by [lock].
      */
     private var loadedCtx = 0
+
+    /** [DeviceFit.LlmPlan.ramTight] of the plan the model was loaded with. Guarded by [lock]. */
+    private var loadedTight = true
 
     /**
      * The window each model was trained on (n_ctx_train), by key, for the
@@ -118,13 +122,27 @@ object LocalLlm {
      */
     const val IDLE_RELEASE_MS = 60_000L
 
+    /** [IDLE_RELEASE_MS], while the screen that asked is in front of the user; see [IdleHold]. */
+    const val READER_RELEASE_MS = 300_000L
+
     /**
-     * Frees the model [IDLE_RELEASE_MS] after the last [chat] finished.
-     * Cancelled when a chat takes the lock, re-armed when it lets go, so a
-     * busy model is never on the clock. Created lazily and pure JVM, so the
-     * unit tests that touch this object never start a thread.
+     * Frees the model [IDLE_RELEASE_MS] after the last [chat] finished,
+     * later while [IdleHold] says so. Cancelled when a chat takes the lock,
+     * re-armed when it lets go, so a busy model is never on the clock.
+     * Created lazily and pure JVM, so the unit tests that touch this object
+     * never start a thread.
      */
-    private val idleRelease by lazy { IdleReleaseTimer(IDLE_RELEASE_MS) { releaseIfIdle() } }
+    private val idleRelease by lazy {
+        IdleHold(
+            IdleReleaseTimer(IDLE_RELEASE_MS) { releaseIfIdle() }, IDLE_RELEASE_MS, READER_RELEASE_MS
+        )
+    }
+
+    /** A screen that asks is in front of the user, from its onStart; [key] as in [IdleHold]. */
+    fun readerShown(key: String) = idleRelease.shown(key)
+
+    /** That screen has gone, from its onStop. */
+    fun readerGone(key: String) = idleRelease.gone(key)
 
     /**
      * Who a stop is for, and the native flag that carries it out.
@@ -196,11 +214,15 @@ object LocalLlm {
      * may condense or cut: instructions, output formats, the question and
      * the user's own notes around it stay verbatim. No payload, no
      * map-reduce — the prompt is then only middle-trimmed to fit.
+     *
+     * [reader] is the key of the screen that shows the answer, where the
+     * user may ask again ([IdleHold]); null for every other use.
      */
     fun chat(
         messages: JSONArray,
         allowMapReduce: Boolean = true,
-        payload: String? = null
+        payload: String? = null,
+        reader: String? = null
     ): String {
         val context = appContext
             ?: throw IllegalStateException("On-device AI is not initialized")
@@ -226,7 +248,7 @@ object LocalLlm {
             // In use again: stop the idle clock. Inside the lock, so a chat
             // that was queued behind another cannot have the finishing one's
             // timer left running over it.
-            idleRelease.cancel()
+            idleRelease.busy()
             releasePending = false
             ensureLoaded(context, model)
 
@@ -292,11 +314,18 @@ object LocalLlm {
             // blocking its caller; honour it now, off the main thread.
             if (releasePending) freeLocked()
             val stillLoaded = ptr != 0L
+            val tight = loadedTight
             stops.exit()
             lock.unlock()
             // Every caller gets the idle release, not only the ones that
-            // remember to call release() themselves.
-            if (stillLoaded) idleRelease.schedule()
+            // remember to call release() themselves. No longer than it
+            // always was beside a recording, an import or another heavy
+            // job, which want the memory themselves.
+            if (stillLoaded) {
+                idleRelease.finished(
+                    reader, roomy = !tight && com.meetily.mobile.JobGate.canStartBatch()
+                )
+            }
         }
     }
 
@@ -515,6 +544,7 @@ object LocalLlm {
         }
         ptr = loaded
         loadedKey = model.key
+        loadedTight = plan.ramTight
         // The window llama.cpp really created: the request after the clamp
         // to the model's trained window (and its own rounding to 256).
         val actual = try {

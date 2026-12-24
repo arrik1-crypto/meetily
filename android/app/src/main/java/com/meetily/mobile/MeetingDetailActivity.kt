@@ -46,6 +46,7 @@ import com.meetily.mobile.data.TranscriptSplitter
 import com.meetily.mobile.export.DocxExport
 import com.meetily.mobile.export.MeetingExporter
 import com.meetily.mobile.export.SubtitleExport
+import com.meetily.mobile.llm.IdleHold
 import com.meetily.mobile.notes.NotesMarkdown
 import com.meetily.mobile.notes.NotesRenderer
 import com.meetily.mobile.reminders.Reminders
@@ -261,6 +262,11 @@ class MeetingDetailActivity : AppCompatActivity() {
         super.onStart()
         started = true
         hasStarted = true
+        // An on-device model waits longer for the next question while its
+        // answer is being read here.
+        intent.getStringExtra(EXTRA_MEETING_ID)?.let {
+            com.meetily.mobile.llm.LocalLlm.readerShown(IdleHold.meeting(it))
+        }
         // Set up with the player once the meeting is read (setUpClearVoice).
         clearVoiceBar?.attach()
         // Hears what happens to this meeting's player while shown, and shows
@@ -313,6 +319,9 @@ class MeetingDetailActivity : AppCompatActivity() {
 
     override fun onStop() {
         started = false
+        intent.getStringExtra(EXTRA_MEETING_ID)?.let {
+            com.meetily.mobile.llm.LocalLlm.readerGone(IdleHold.meeting(it))
+        }
         clearVoiceBar?.detach()
         MeetingPlayback.detach(playbackListener)
         // A screen out of sight has nothing to follow; the chain would
@@ -2631,7 +2640,8 @@ class MeetingDetailActivity : AppCompatActivity() {
             val answer = try {
                 LlmClient.ask(
                     baseUrl, apiKey, model, localOnly, transcript, notes, summary,
-                    attendees, history, question, languageClause
+                    attendees, history, question, languageClause,
+                    reader = IdleHold.meeting(m.id)
                 )
             } catch (e: Exception) {
                 // Saved as the answer, so it is the endpoint's fixed sentence,
