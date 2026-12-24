@@ -499,6 +499,14 @@ class MeetingAudioWriterTest {
                 },
                 "is never there" to {
                     finishedWithTheShippedWaits("f", 50) { throw IOException("no codec") }
+                },
+                // All of it is in the file, and nothing in memory.
+                "hangs as it is released" to {
+                    finishedWithTheShippedWaits("h", 100) {
+                        object : Copier() {
+                            override fun release() = letGo.await()
+                        }
+                    }
                 }
             )
         )
@@ -598,6 +606,16 @@ class MeetingAudioWriterTest {
                             FileOutputStream(file)
                         }
                     ) { Copier() }
+                },
+                // Not one of them is any faster.
+                "every encoder is slow to give its first frame" to {
+                    finishedWithTheShippedWaits("d", 100) {
+                        val opened = System.nanoTime()
+                        object : Copier() {
+                            override fun next(): ByteArray? =
+                                if (System.nanoTime() - opened < 2_500_000_000L) null else super.next()
+                        }
+                    }
                 },
                 // Over 4 s in all, longer than other trouble is given.
                 "only the last try works" to {

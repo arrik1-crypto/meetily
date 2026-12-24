@@ -217,9 +217,9 @@ class MeetingAudioWriter internal constructor(
         val waited = now - askedNanos
         if (waited < nanos(timing.finishLeastMs)) return false
         if (failure.get() != null) return true
-        // Nothing is encoded yet, for one because the first encoder is slow
-        // to open: giving up would keep nothing, and lose all that waits.
-        if (!file.holdsFrames && outFile.length() == 0L) return false
+        // For one because the first encoder is slow to open: giving up
+        // would keep nothing, and lose all that waits.
+        if (nothingEncoded) return false
         if (now - movedNanos >= nanos(timing.hungMs)) return true
         // Trouble that only began later has missed that time already, and
         // is left all its tries.
@@ -227,6 +227,9 @@ class MeetingAudioWriter internal constructor(
         val retryNanos = nanos(timing.finishRetryMs)
         return since != 0L && since - askedNanos < retryNanos && waited >= retryNanos
     }
+
+    /** Not one frame has come out of an encoder yet; all of the recording waits. */
+    private val nothingEncoded: Boolean get() = !file.holdsFrames && outFile.length() == 0L
 
     /**
      * The encoder thread is at work, or waits for something it can give up
@@ -364,7 +367,7 @@ class MeetingAudioWriter internal constructor(
                 val now = System.nanoTime()
                 if (worked) {
                     workedNanos = now
-                } else if (now - workedNanos >= nanos(if (running) timing.stallMs else timing.finishStallMs)) {
+                } else if (now - workedNanos >= nanos(stallMs())) {
                     // Everything is in, and the encoder never says it is
                     // done: at most its last frames are missing.
                     if (!running && feed.isEmpty && queue.isEmpty() && feed.owed <= LAST_FRAMES) break
@@ -382,6 +385,15 @@ class MeetingAudioWriter internal constructor(
             }
         }
     }
+
+    /**
+     * How long the encoder may do nothing. Shorter once Finish was tapped,
+     * but not while all of the recording still waits for a first frame: an
+     * encoder that is slow to give one would be thrown away, and so would
+     * the next, until no try is left and nothing is kept.
+     */
+    private fun stallMs(): Long =
+        if (running || nothingEncoded) timing.stallMs else timing.finishStallMs
 
     private fun lookAtSpace() {
         val now = System.nanoTime()
