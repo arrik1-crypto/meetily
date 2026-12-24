@@ -1,17 +1,23 @@
-# Release blockers: Recap 3.24.0-beta1
+# Release blockers: Recap 3.25.0-beta1
 
-Dated 2026-12-16. This file sorts the owner checklist in
+Dated 2026-12-24. This file sorts the owner checklist in
 [PLAY_RELEASE.md](PLAY_RELEASE.md) section 11 by what blocks the first
-Google Play submission. It reflects **3.24.0-beta1** (versionCode 119):
-three follow-ups of 3.23.0-beta1, each reviewed, fixed and rechecked,
-merged as three lanes: the llama.cpp v1.1.1 upgrade with whisper.cpp
-`140136ef` on the same ggml (`b1b6570`), faster, memory-bounded library
-loading (`fe34a19`), and the microphone released while a recording is
-paused (`07897d3`). The version bump to 3.24.0-beta1 (versionCode 119)
-is its own commit on top (`cf4c981`), pushed together with them; CI has
-since built and published 3.24.0-beta1, and `6f31aef` records the two
-engine digests (D). 3.23.0-beta1 (versionCode 118), the security fixes
-and their review fixes, is the previous release. It is a snapshot:
+Google Play submission. It reflects **3.25.0-beta1** (versionCode 120):
+four bug fixes and the improvements the owner approved from an efficiency
+review, made in three lanes (recording, on-device AI, and lists and
+background starts), each reviewed and fixed, plus two build changes
+(library texts in English only, and the APK published only as a release
+asset). The version bump is its own commit (`5ef4759`), and the lanes are
+merged on this branch (`97e357a`; the commits are in D). It fixes the
+silent loss of a recording in code: a recording whose audio could not be
+saved used to go on showing "Recording" and could end as an empty
+meeting; now it says so and stops, or goes on with its live words. Its
+phone gates are open (A18). **3.25.0-beta1 has not been built yet**: the
+rows about its CI run and its APK (B3) are filled in after the first
+build. 3.24.0-beta1 (versionCode 119: llama.cpp v1.1.1 with whisper.cpp
+`140136ef`, library loading in bounded memory, and the microphone off
+during a pause) is the previous release; CI built and published it, and
+nothing in it has run on a phone either. This file is a snapshot:
 PLAY_RELEASE.md remains the source of truth.
 
 **Where the items come from.** Sections 1 to 10 of PLAY_RELEASE.md have no
@@ -21,12 +27,18 @@ marked *prose*. Items are named by their PLAY_RELEASE.md section and first
 words, not by line number: line numbers move with every edit.
 
 **How each item was checked.** Against:
-- the app code at `cf4c981` (3.23.0-beta1 plus the three merges and the
-  bump), and its JVM tests, compiled and run locally against Android's
-  implementation jar and hand-written AndroidX stubs (2,172 tests
+- the merged app code of 3.25.0-beta1 (`97e357a`: the three lanes, the
+  build changes and the bump) and its JVM tests, compiled and run locally
+  as described for 3.24.0-beta1 below: 2,317 tests passed, up from 2,172.
+  CI has not built it yet (B3), so no resource, lint, R8 or NDK step has
+  run on it: the new `llama_jni.c` lines were built and run on an x86
+  desktop only;
+- for 3.24.0-beta1, the app code at `cf4c981` (3.23.0-beta1 plus the three
+  merges and the bump), and its JVM tests, compiled and run locally against
+  Android's implementation jar and hand-written AndroidX stubs (2,172 tests
   passed, up from 2,087 at 3.23.0-beta1). That run compiles no
   resources and no native code; the two CI builds below do;
-- the first two CI builds of 3.24.0-beta1 (D, first table). Run
+- the first two CI builds of 3.24.0-beta1 (D, the 3.24.0-beta1 table). Run
   49710727963 (Build Android APK, started by hand on `6bc915d` on
   2026-12-16) passed its build, sign and publish jobs: 2,172 unit tests,
   the first native build of llama.cpp v1.1.1 and whisper.cpp `140136ef`
@@ -37,7 +49,7 @@ words, not by line number: line numbers move with every edit.
   byte for byte;
 - the published 3.24.0-beta1 APK (`bcc1c51`, the release asset): its
   signer, and a manifest whose permissions and services are identical
-  to 3.23.0-beta1's (D, first table);
+  to 3.23.0-beta1's (D, the 3.24.0-beta1 table);
 - the 3.23.0-beta1 release build: the branch build of its merge
   (`901b335`) passed every job, and its publish job committed the signed
   APK as `a12c5d7` on 2026-12-05;
@@ -46,15 +58,18 @@ words, not by line number: line numbers move with every edit.
   `EnginePairTest`, by running the configure-time check in CMake script
   mode (3.22.1 and 3.28.3) on the two engines' fetched sources, and in
   Build Android APK by the two CI builds above; the release workflow's
-  copy has not run yet (B1).
+  copy has not run yet (B1). 3.25.0-beta1 changes one part of it, Build
+  Android APK's publish job (no checkout, no commit to the branch), which
+  B3 checks.
 
 GitHub Actions was turned off for the repository from 2026-12-11 (the
 push of `cf4c981` started no build) until the owner turned it back on
 on 2026-12-16. Since then the two CI builds above have built
 3.24.0-beta1 and published its APK, and both engine digests are
-recorded and confirmed. No AAB has ever been built by CI (B1, the dry
-run, waits for the owner's go-ahead), and nothing in 3.24.0-beta1 has
-run on a phone.
+recorded and confirmed. 3.25.0-beta1 keeps the same engines and digests
+and has not been built by CI yet (B3). No AAB has ever been built by CI
+(B1, the dry run, waits for the owner's go-ahead), and nothing in
+3.24.0-beta1 or 3.25.0-beta1 has run on a phone.
 
 **What the classes mean**
 
@@ -68,8 +83,9 @@ run on a phone.
     test), treat C1 as A. With a personal account, the health scope (A1)
     can make one C1 item blocking.
   - **C2:** after the first upload, or later.
-- **D. Stale or already done**, with the evidence. Items resolved for
-  3.24.0-beta1 are at the top of D, with their commit, then those
+- **D. Stale or already done**, with the evidence. What 3.25.0-beta1
+  fixes in code is at the top of D, then the items resolved for
+  3.24.0-beta1, with their commit, then those
   resolved for 3.23.0-beta1, then those the 3.22.0-beta1 review fixes
   resolved.
 
@@ -77,21 +93,30 @@ run on a phone.
 
 | Class | Open checklist items | Prose steps (sections 1–10) | Not in the checklist |
 |---|---|---|---|
-| A. Blocks, owner only | 12 | 7 | 1, plus the device pass and its gates and release checks (A18) |
-| B. Blocks, Claude can do | 2 | 0 | 0 |
-| C. Can wait | 88 (C1: 32, C2: 56) | 0 | 5 known leftovers, plus the Accessibility checks in C1 |
+| A. Blocks, owner only | 13 | 7 | 1, plus the device pass and its gates and release checks (A18) |
+| B. Blocks, Claude can do | 3 | 0 | 0 |
+| C. Can wait | 92 (C1: 35, C2: 57) | 0 | 5 known leftovers, plus the Accessibility checks in C1 |
 | D. Stale or done | 12 | 4 | 0 |
-| **Total** | **114** | **11** | |
+| **Total** | **120** | **11** | |
 
-3.24.0-beta1 adds 9 items (1 in A, 3 in C1, 2 in C2, and 3 now ticked,
+3.25.0-beta1 adds 7 items (1 in A, 1 in B, 3 in C1, 1 in C2, and 1 now
+ticked, so 6 of them are open): in A, its release gates on phones (A18);
+in B, the CI run of its release commit (B3); in C1, the decisions on
+audio that cannot be saved and on the screen during a recording, and the
+review of its strings; in C2, the on-device AI decision. The ticked one
+is the version bump (`5ef4759`). The dry-run item (B1) now names the
+3.25.0-beta1 commit.
+
+3.24.0-beta1 added 9 items (1 in A, 3 in C1, 2 in C2, and 3 now ticked,
 so 6 of them are open): in A, the release gates on phones (A18); in C1,
 the decisions on the microphone during a pause and on large libraries,
 and the review of its two new strings; in C2, the deferred
 privacy-sensitive microphone and the engines decision. The 3 ticked are
-the version bump (`cf4c981`) and, in D's first table, the CI run of the
+the version bump (`cf4c981`) and, in D's 3.24.0-beta1 table, the CI run of the
 release commit and recording the two engine digests (B1 until CI built
 3.24.0-beta1 on 2026-12-16). It also ticks 3 that were open in
-3.23.0-beta1's count (D, first table): the CI run of 3.23.0-beta1 (was
+3.23.0-beta1's count (D, the 3.24.0-beta1 table): the CI run of
+3.23.0-beta1 (was
 B1 there), the llama.cpp bump (was C1, done in code and still blocking
 through A18), and the library listings follow-up (was C2). D also lists
 two parts of items that stay open (the nlohmann/json half of a licence
@@ -100,17 +125,20 @@ model-files decision stays open in C2, with its llama.cpp half marked
 superseded.
 
 Not triaged here:
-- The 376 open **Device checks** under section 11, 43 of them new for
-  3.24.0-beta1 (three groups: the engine upgrade, large libraries, and
+- The 418 open **Device checks** under section 11, 42 of them new for
+  3.25.0-beta1 (four groups: a recording that says when it cannot save,
+  the recording screen, on-device AI, and lists and background starts;
+  their gates are A18), 43 for 3.24.0-beta1 (three groups: the engine
+  upgrade, large libraries, and
   the microphone off during a pause; their gates are A18) and 17 for
   3.23.0-beta1 (its "Security fixes" group, which the review fixes
   extended in place: three gates and three more release checks, see
   A18). Run [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md) instead (A18): it
   condenses them into one pass, and says which ones a step covers in
   full.
-- The 22 items already ticked in section 11 (the 3.22.0-beta1,
-  3.23.0-beta1 and 3.24.0-beta1 version bumps among them, and the five
-  that D lists as resolved for 3.24.0-beta1).
+- The 23 items already ticked in section 11 (the version bumps from
+  3.22.0-beta1 to 3.25.0-beta1 among them, and the five that D lists as
+  resolved for 3.24.0-beta1).
 
 ## A. Owner only, in the order to do them
 
@@ -201,9 +229,9 @@ Not triaged here:
    - Why: otherwise the published policy and Settings → Privacy policy
      both show a placeholder. 3.23.0-beta1 changed the policy text in
      many places (the same in both copies), its review fixes changed it
-     again, and 3.24.0-beta1 adds the home list's card cache and the
-     microphone during a pause, so pick the date after this release's
-     final text.
+     again, 3.24.0-beta1 adds the home list's card cache and the
+     microphone during a pause, and 3.25.0-beta1 says which other screens
+     use that list, so pick the date after this release's final text.
 10. **Host the privacy policy and Terms of Use** (§11 Placeholders, "Host
     the privacy policy"; after A8 and A9)
     - Do: follow §3: GitHub Pages from the Android branch,
@@ -228,8 +256,8 @@ Not triaged here:
         for every app, test tracks included, and §3 does not list it.
       - Advertising ID: No. The manifest declares no
         `com.google.android.gms.permission.AD_ID`, and the 818d523 APK's
-        merged manifest has none either; 3.22.0-beta1 and 3.23.0-beta1
-        add no permission.
+        merged manifest has none either; no release since adds a
+        permission.
 12. **Health apps declaration** (§11 Play Console declarations; see also §3)
     - Do: App content → Health apps → Medical → Healthcare Services and
       Management. Do not choose Clinical Decision Support or Medical Device.
@@ -249,7 +277,8 @@ Not triaged here:
       collected" would be false.
     - Checked: the 818d523 APK's permission list matches §5, with no
       `ACCESS_LOCAL_NETWORK`. §4 was re-checked for 3.22.0-beta1, for
-      3.23.0-beta1 and for 3.24.0-beta1: no permission, data type or
+      3.23.0-beta1, for 3.24.0-beta1 and for 3.25.0-beta1: no permission,
+      data type or
       network path was added, and nothing new leaves the phone (the
       network fingerprints and an approved certificate stay in the
       phone's settings; 3.24.0-beta1's card cache stays in its cache
@@ -297,6 +326,10 @@ Not triaged here:
       - 3.24.0-beta1 adds no type either. While a recording on the
         on-device engine is paused, the service stays in the foreground
         with the microphone off (§5 says so under RECORD_AUDIO).
+      - 3.25.0-beta1 adds no type either. The same holds for a recording
+        that stopped because its audio could not be saved, until Finish;
+        and the recording screen may now turn off by itself, so set a
+        longer screen timeout before recording a video.
     - Then record the videos (unlisted YouTube is fine). Only the
       mediaProcessing videos need an Android 15+ phone; plan the
       mediaProjection and dataSync ones too. DEVICE_TEST_PLAN.md walks
@@ -309,8 +342,7 @@ Not triaged here:
     - Do, in Main store listing:
       - name and short description (§6);
       - full description from `PLAY_LISTING.txt` (3,993 characters, under
-        the 4,000 limit; unchanged by 3.22.0-beta1, 3.23.0-beta1 and
-        3.24.0-beta1);
+        the 4,000 limit; unchanged since 3.21.0-beta1);
       - 512×512 icon and 1024×500 feature graphic: §6 says they are
         "delivered separately", and neither `play-icon-512.png` nor
         `play-feature-1024x500.png` is in the repository, so supply or
@@ -341,14 +373,39 @@ Not triaged here:
       environment), so a wrong one would make that model impossible to
       download.
 18. **Device pass, the release gates and the release checks** (§11
-    Version and build, "Run the release gates of 3.24.0-beta1 on
-    phones"; §11 Device checks, through DEVICE_TEST_PLAN.md)
-    - Do: run DEVICE_TEST_PLAN.md on the 3.24.0-beta1 build on one arm64
-      Android 15 or 16 phone with dot-product instructions, plus the
-      extra phones its section 6 names where you have them, and decide on
-      every failure. The gates of 3.24.0-beta1 (§11 Device checks, its
-      three new groups; DEVICE_TEST_PLAN.md section 6) block any Play
-      upload:
+    Version and build, "Run the release gates of 3.25.0-beta1 on phones"
+    and "Run the release gates of 3.24.0-beta1 on phones"; §11 Device
+    checks, through DEVICE_TEST_PLAN.md)
+    - Do: run DEVICE_TEST_PLAN.md on the 3.25.0-beta1 build, once CI has
+      built it (B3), on one arm64
+      Android 15 or 16 phone with dot-product instructions and 6 GB of
+      RAM or more, plus the
+      extra phones its sections 6 and 7 name where you have them, and
+      decide on every failure. The gates of 3.25.0-beta1 (§11 Device
+      checks, its four groups; DEVICE_TEST_PLAN.md section 7) block any
+      Play upload:
+      - **A recording's audio** (7.R): an ordinary 10-minute recording
+        plays from start to end, a nearly full phone warns, a phone that
+        fills up stops the recording, says so and keeps what was
+        recorded, and a start with no room is refused with a message.
+      - **The recording screen** (7.S): it turns off by itself in a
+        default recording, which goes on, and stays on for device audio
+        on Android 15 or later, where a locked screen would end the
+        capture.
+      - **On-device AI** (7.A), with Qwen 2.5 1.5B on 6 GB or more: a
+        meeting of 25 to 30 minutes read whole with the uncompressed
+        cache and no memory kill, the same amount of prompt read in less
+        time than on 3.24.0-beta1, three questions in a row on one load,
+        and the model freed when a recording starts. A slower or killed
+        run here means going back to the q8_0 cache for these models too:
+        tell Claude, it is a small change (`LlmPlan.f16Cache`).
+      - **Lists and background starts** (7.L): meeting nudges still come
+        after the update and with the setting turned off and on again,
+        Storage never offers the model an unfinished transcript needs,
+        and Follow-ups shows, scrolls and ticks the right rows.
+    - The gates of 3.24.0-beta1 (§11 Device checks, its three groups;
+      DEVICE_TEST_PLAN.md section 6), on the same 3.25.0-beta1 build,
+      which carries all of them; they block any Play upload just as much:
       - **Engines** (6.E), on the phone with dot product (both engine
         digests are recorded and confirmed, D): P0-4, every
         catalogue architecture loading and answering (one model each),
@@ -393,8 +450,9 @@ Not triaged here:
         resolved by hand.
     - The release checks, which DEVICE_TEST_PLAN.md runs first with the
       gates (its header lists them):
-      - **Installing over the previous build** (S1.3 and S1.4, counted as
-        P0; §11's update-path item): on the phone that has the previous
+      - **Installing over the previous build**, 3.24.0-beta1 (S1.3 and
+        S1.4, counted as P0; §11's update-path item): on the phone that has
+        the previous
         branch build, install the new APK over it without uninstalling
         (it must update in place, with meetings, models and settings),
         then play a meeting, record, let on-device transcription finish
@@ -415,9 +473,9 @@ Not triaged here:
         sign-off asks for it.
     - Then, on the build with A8 and A9 filled in, the plan's short
       final-build re-smoke.
-    - Why: nothing in 3.24.0-beta1 has run on a device (nor, as far as
-      these files record, has 3.23.0-beta1); every expectation comes from
-      the code and its JVM tests.
+    - Why: nothing in 3.25.0-beta1 or 3.24.0-beta1 has run on a device
+      (nor, as far as these files record, has 3.23.0-beta1); every
+      expectation comes from the code and its JVM tests.
 19. **First upload** (§2 and §7, *prose*; after A8, A9, A18 and B1)
     - Do:
       1. Push the `android-v<versionName>` tag on the commit that carries
@@ -460,20 +518,22 @@ Not triaged here:
 
 1. **Dry-run the release workflow and inspect the first AAB** (§11 Version
    and build, "Dry-run the release workflow", and the 16 KB item)
-   - Do: push a dry-run tag, `android-v3.24.0-beta1-dryrun`, on
-     `6f31aef` (the commit that records both engine digests, D) or a
-     later commit, once the owner agrees
-     to a signed build with the stored key, and preferably after A5 to A7, so that the run also
-     shows that the environment lets a release tag through. Not
-     `android-v3.24.0-beta1`: that is A19's tag, on the later A8/A9
+   - Do: push a dry-run tag, `android-v3.25.0-beta1-dryrun`, on the
+     3.25.0-beta1 commit once its branch build is green (B3) and the
+     owner agrees to a signed build with the stored key, and preferably
+     after A5 to A7, so that the run also shows that the environment lets
+     a release tag through. It was never pushed for 3.24.0-beta1;
+     3.25.0-beta1 is now the better commit for it, since it is the build
+     the phone checks run on. Not
+     `android-v3.25.0-beta1`: that is A19's tag, on the later A8/A9
      commit, and both runs upload an artifact of the same name. The run
      warns that the tag does not match versionName, which is expected
-     here; with both engine digests recorded it gets past its first
-     check (on a commit before `6f31aef` it would stop there). Its
+     here; both engine digests are recorded in that commit (from
+     `6f31aef`), so it gets past its first check. Its
      bundle still has the placeholder support address and effective date compiled in
      and must never be uploaded to Play; delete the tag when done (`git push --delete origin
-     android-v3.24.0-beta1-dryrun` and `git tag -d
-     android-v3.24.0-beta1-dryrun`). Read the whole log, then check:
+     android-v3.25.0-beta1-dryrun` and `git tag -d
+     android-v3.25.0-beta1-dryrun`). Read the whole log, then check:
      both ABIs pass `check_16kb_alignment.py`; the uncompressed `.so`
      entries of the APKs generated from the AAB (bundletool
      `build-apks`) pass `zipalign -c -P 16 -v 4`; the native debug
@@ -495,10 +555,25 @@ Not triaged here:
      `docs/privacy-policy.md` (both places for each), run the local checks
      and CI. That commit, not an earlier one, is the one to tag for A19.
    - Why: both values are compiled into the app.
+3. **Run CI on the 3.25.0-beta1 release commit** (§11 Version and build,
+   "Run CI on the 3.25.0-beta1 release commit"; before A18 and B1)
+   - Do: push the three lanes, the build changes and the bump together,
+     and read the `Build Android APK` run as that item lists: the unit
+     tests (2,317 locally), both engine archives matching their recorded
+     digests, the NDK build of the changed `llama_jni.c`, the export
+     check, lint and aapt, and the publish job, which now checks nothing
+     out and must create the release `v3.25.0-beta1` with its asset and
+     commit nothing to the branch. Then fill in PLAY_RELEASE.md (that
+     item, and the APK's size under Notes and gotchas),
+     DEVICE_TEST_PLAN.md (the APK's SHA-256 and commit) and this file.
+   - Result: not run yet. Run number, test count, APK size, SHA-256,
+     signer and manifest: after the first build.
+   - Why: nothing of 3.25.0-beta1 has been through Gradle, lint, aapt, R8
+     or the NDK, and the phone checks need its APK.
 
 ## C. Can wait
 
-### C1. Before the production (paid) rollout (32, plus the Accessibility checks)
+### C1. Before the production (paid) rollout (35, plus the Accessibility checks)
 
 | Item | Section | Why it can wait until production |
 |---|---|---|
@@ -529,6 +604,9 @@ Not triaged here:
 | *Decision*: branch builds keep being signed with the upload key (3.23.0-beta1) | Product decisions | Lets each beta install over the previous one; who can push to the Android branch decides what gets signed, so keep that list short. |
 | *Decision*: the microphone during a pause: off on the on-device engine, device audio excepted, three restart tries then paused with a message (3.24.0-beta1) | Product decisions | The behaviour ships behind its gates (A18: M-1, M-3, M-7); confirm its costs before paying users rely on it: a small clock drift per pause that can move a mark by a line, a failed Resume explained only on the recording screen, and the changes on Android 8 and 9 (a Resume while another app records fails) and 10 and later (a resumed Recap takes the sound from a background recorder). |
 | *Decision*: the limits of large-library loading (3.24.0-beta1) | Product decisions | Each is documented in the README (Large libraries); the owner should know them before paying users with large libraries or small phones rely on the build: caption imports left out of the home list on 80 MB heaps, Ask quoting three instead of four on small heaps, seconds-long searches on libraries over the budget, a background re-read on most returns on Android 14 and later, the full re-read after every update, and a discard reading the card cache on the main thread. |
+| *Decision*: a recording whose audio cannot be saved stops and says why, or goes on with live words only; without live words no start below about 15 MB free, and warnings below about 60 and 30 MB (3.25.0-beta1) | Product decisions | The safer behaviour ships behind its gates (A18). Confirm the three figures and the known limits before paying users rely on it: a hung encoder is noticed only after some tens of seconds, and a Finish before that does not say that the audio from the hang on is missing; an encoder slow to start can leave the transcript to be started by hand, and one that never starts, with a Finish before Recap has noticed, leaves the meeting without audio and without a word; sound can still be dropped without a word when the encoder or the storage is slower than it; a meeting that cannot be saved on a phone still full at Finish is not reported; and a transcript run by hand on the shorter audio could replace complete live words. |
+| *Decision*: the recording screen may turn off by itself, except for live words and device audio (3.25.0-beta1) | Product decisions | Saves battery (calculated, not measured) at the cost of more unlocks: the star, notes, photos and Finish need the phone unlocked once the screen is off. Confirm, or ask for a switch that keeps it on. |
+| Review the 3.25.0-beta1 strings on a phone | Product decisions | Wording only: storage and audio messages, the "Not recording" dialog, the home caption after a stop ("Recording stopped — tap to return"), and the two notes under the clock, for the microphone and for device audio. |
 | Review the 3.24.0-beta1 strings on a phone | Product decisions | Wording only: "Searching…" and the failed-Resume status. |
 | Review the 3.23.0-beta1 strings on a phone | Product decisions | Wording only; many are new questions at Save and on sharing. |
 | Review the Batch 7 strings on a phone | Product decisions | Wording only. |
@@ -536,7 +614,7 @@ Not triaged here:
 | Review the Batch 5 strings on a phone | Product decisions | Wording only. |
 | Accessibility Scanner and TalkBack pass (Device checks, Accessibility) | Device checks | Blocks promotion past internal testing (§7), so before the closed test and production; also before claiming screen-reader support. |
 
-### C2. After the first upload, or later (56)
+### C2. After the first upload, or later (57)
 
 | Item | Section | Why it can wait |
 |---|---|---|
@@ -595,6 +673,7 @@ Not triaged here:
 | *Decision*: review notes left as they are (3.23.0-beta1) | Product decisions | Each is documented in the README and §11; changing any would change what an ordinary user sees, or be a larger change than the risk warrants. |
 | Follow-up: on Android 12 and 12L, Android reads some launches from another app before Recap's check runs (older than these fixes) | Product decisions | Found in the review; Android 13 and later block such launches. Needs a finding and a fix of its own. |
 | *Decision*: the privacy-sensitive microphone, deferred (3.24.0-beta1) | Product decisions | Not shipped: a marked capture takes the microphone from other apps, and Android's own code shows that on Android 12 to 16 it would silence a VoIP call that Android's telecom service manages (the other person stops hearing you) whenever Recap is on screen or was resumed during the call, and voice-control accessibility services that are not on screen, for the whole recording. A future version needs a call-aware design (switch to an unmarked capture when the audio mode leaves normal, `AudioManager.addOnModeChangedListener`, API 31, as a new step in `CapturePause`), an opt-out for voice-control users, and its own phone gate with a telecom-managed VoIP app (mode owner uid 1000 in `adb shell dumpsys audio`) on Android 12 to 14 and on Android 16. The same design would fix the older far-field known issue (far-field is Recap's default tuning; its informational phone check is in §11). |
+| *Decision*: on-device AI: the uncompressed cache for the small Qwen models, prompts counted and sent as full as they fit, and the model kept up to 5 minutes while its answer is read (3.25.0-beta1) | Product decisions | Ships behind its gates (A18), which decide whether the cache pays on a phone. The rest is tuning: fuller prompts take longer to read on 3B and larger models; Qwen 3.5 reads the whole prompt again for every question; with a 4,096-token window each section's notes get shorter from about ten sections on, and beyond about eight hours of meeting (sooner beside very long notes of the user's own or, in Ask, long earlier answers) their middle is still left out without a word; and prompts made before a model is loaded still use an estimate that is too generous for scripts such as Chinese. |
 | *Decision*: engines: weights stay in the file mapping on phones without dot product; the deprecated calls stay (3.24.0-beta1) | Product decisions | Keeps 3.23.0-beta1's memory layout on the phones with the least memory; revisit only if such a phone shows the new kernels' speed is worth the memory. Moving off the deprecated calls is separate work with its own device check. |
 
 **Known leftovers from the pre-release review** (not in the checklist,
@@ -659,6 +738,48 @@ it is"; one line each on why):
   limit, each listed in PLAY_RELEASE.md §11 Product decisions.
 
 ## D. Stale or already done
+
+### Fixed in code for 3.25.0-beta1 (phone gates open, not built yet)
+
+None of these was an item of section 11 before; they come from the
+efficiency review. The code is done and covered by unit tests, and the
+gates in A18 decide whether each works on a phone.
+
+| Item | Evidence |
+|---|---|
+| A recording could be lost without a word when its audio could not be written (storage full, or the encoder or the file failing): the clock and "Recording" went on, and the meeting could end empty or cut off | `99a2649`, `3dc8746`, `4271b11` and the fixes of their review (`88c52f1` to `52eae3f`): a failed encoder is replaced up to three times, then the recording says why and stops, or goes on with its live words; no start without room, and warnings when space runs low. The review fixes also keep the last block of audio, and a title or notes typed, on a full phone until there is room again, and notice a hung encoder at Finish, so that what was encoded is still transcribed. Tested on the JVM with a stand-in encoder that fails, stalls and hangs; the real encoder's part was only moved. What is still lost without a word is in the README's known limits (C1). Gates: 7.R1 to 7.R4. |
+| On-device AI cut the middle out of meetings that would have fitted, and long meetings in scripts such as Chinese could lose about half their text | `c2b3236` and the fixes of its review (`9c09c55`): prompts are counted with the model's tokeniser, sent whole when they fit, and condensed in sections that fit when they do not, each with an even share of the last pass. Checked on a desktop with the real Qwen 2.5 tokeniser: of a three-hour English meeting in a 4,096-token window 3.24.0-beta1 read 59 % and then lost the notes of some sections; now all of it is read and every section's notes are kept. Gates: 7.A1 and 7.A3; 7.A9 for the long meeting. |
+| A question that got no answer was sent to the model as if it had been one | `8e18b25`: marked in the meeting's file and left out of what is sent, on the phone and to an endpoint. Check: 7.A6. |
+
+The 3.25.0-beta1 commits, for reference. On the Android branch they come in
+this order: the two build changes, the library lane's merge, the bump, the
+on-device AI lane's merge and the recording lane's merge; the merge of this
+documentation is last.
+
+| Commit | Area |
+|---|---|
+| a3d05bc | Build: library texts in English only |
+| d83d73f | CI: the APK published only as a release asset |
+| ab2fc6d, bcbba6c, 857e0b2, a412a20, ebdff0e | Lists and background starts: Storage, digest and brief from the cards; Follow-ups recycled; the calendar receiver off unless nudges are on; the voice offer without copying the transcript; tests |
+| 5a5dcb7 | Merge of the library lane (lists and background starts) |
+| 5ef4759 | Version 3.25.0-beta1 (versionCode 120) |
+| 7fe08b8, 4511c8c | On-device AI: the uncompressed cache for small models; the last answer reused |
+| c2b3236 | On-device AI: prompts fitted by counted tokens |
+| 31a970a, fc249c4 | On-device AI: the model kept while its answer is read |
+| 8e18b25 | On-device AI: a failed question is not an answer |
+| 9c09c55 | On-device AI, review fix: as many sections as the count needs, and an even share of the last pass for each one's notes |
+| fb1eb8f, 2b18317, 2eb94a0, 58ffa5d, 016d350 | On-device AI, review fixes: tests, and comments only |
+| 6862f7e | Merge of the on-device AI lane |
+| 99a2649, 3dc8746, 4271b11 | Recording: audio that cannot be saved, and free space |
+| c0d1a22 | Recording: the screen may turn off |
+| 88c52f1 | Recording, review fix: a title, notes or attendees typed on a full phone stay owed until they are saved |
+| 7955f1c | Recording, review fix: an encoder that takes audio and gives none back is replaced |
+| bc4fc7a | Recording, review fix: a full phone's last block of audio is saved at Finish |
+| d818886, b072bf8, 52eae3f | Recording, review fixes: a hung encoder noticed at Finish, one that is slow to start waited for |
+| 35a27e4 | Recording, review fix: Discard leaves no audio, whatever the encoder is doing |
+| 1c8392f, ccd7134, 4b036b4 | Recording, review fixes: the messages about space beside a live model that did not load, on the home screen, and under the clock |
+| dfd108f, e22387c | Recording, review fixes: tests |
+| 97e357a | Merge of the recording lane |
 
 ### Resolved for 3.24.0-beta1 (ticked in section 11)
 
@@ -825,10 +946,10 @@ the version bump comes after it.
 | Run CI on `b4/integration` | Superseded: every build from 3.18.0-beta1 to 3.21.0-beta1 contains Batch 4 and built green. |
 | Watch Batch 3's first KleidiAI CI run | Run 45216817663 restored KleidiAI v1.32.0 from the cache, its MD5 check printed "OK", and neither configure downloaded it. |
 | The 5 new JNI exports pass NativeExportsTest and `check_jni_exports.py` | All five are in `cpp/jni_exports.txt`; the check printed "OK" with 18 `Java_` exports per library. |
-| Run CI on the branch you merge | Done for 818d523, for 3.22.0-beta1 (`cb0f186`), for 3.23.0-beta1 (`a12c5d7`) and for 3.24.0-beta1 (`bcc1c51`, and again on `6f31aef`; D, first table). |
+| Run CI on the branch you merge | Done for 818d523, for 3.22.0-beta1 (`cb0f186`), for 3.23.0-beta1 (`a12c5d7`) and for 3.24.0-beta1 (`bcc1c51`, and again on `6f31aef`; D, its table). For 3.25.0-beta1 it is B3. |
 | Record the export after-figures | Superseded, not recorded: Batch 5 merged those libraries, and `ACCELERATION_FINDINGS.md` records the merged library's file sizes only, not the `.dynsym`, `.dynstr` or relocation figures. Run 45216817663 has them if wanted (arm64: 18 exports; `.dynsym` 4,824; `.dynstr` 2,807 or 2,811; `.gnu.hash` 136). |
 | Network state permission | Nothing to do: the network-state line is in both copies of the policy (`docs/privacy-policy.md` and `privacy_policy_body`), and from 3.23.0-beta1 both also say it is read to recognise the networks confirmed for a plain-http AI address, with a fingerprint of each kept on the phone. Still no declaration and no Data safety change. |
-| Republish the privacy policy with a new date | Does not apply yet: the policy has never been published (the GitHub API reports `has_pages=false`, and the placeholders are still there). Both copies carried every change from 3.16 to 3.22.0-beta1, checked word by word (PrivacyPolicyDriftTest compares only the section headings and the two placeholders); 3.23.0-beta1's docs commit changed both together, under the same headings, and so did the refresh for the review fixes and 3.24.0-beta1's docs commit (the home list's card cache, and the microphone during a pause). |
+| Republish the privacy policy with a new date | Does not apply yet: the policy has never been published (the GitHub API reports `has_pages=false`, and the placeholders are still there). Both copies carried every change from 3.16 to 3.22.0-beta1, checked word by word (PrivacyPolicyDriftTest compares only the section headings and the two placeholders); 3.23.0-beta1's docs commit changed both together, under the same headings, and so did the refresh for the review fixes, 3.24.0-beta1's docs commit (the home list's card cache, and the microphone during a pause) and 3.25.0-beta1's (which screens use that list). |
 | Fill the model pins (B55) | Stale by the owner's decision: model downloads stay unpinned, confirmed again for 3.23.0-beta1 (C2, model files), which adds an architecture check and a size ceiling instead. Not a Play requirement; the item can be closed in PLAY_RELEASE.md. |
 
 **Moved out of D since the triage draft:** "Check 16 KB alignment of every

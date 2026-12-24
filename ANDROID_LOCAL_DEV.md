@@ -17,9 +17,9 @@ cd meetily
 git checkout claude/meeting-summarizer-android-apk-41ewdo
 ```
 
-A full clone is ~67 MiB packed — the history carries a built APK per
-release. If you only want to build, `git clone --depth 20` is much smaller
-and loses nothing you need.
+A full clone is several hundred MiB — the history carries the APK of every
+build up to 3.24.0-beta1. If you only want to build, `git clone --depth 20` is
+much smaller and loses nothing you need.
 
 Everything below runs from the `android/` directory.
 
@@ -29,21 +29,22 @@ Exact versions, taken from the build files rather than guessed:
 
 | Tool | Version | Notes |
 |---|---|---|
-| JDK | **17** (Temurin) | 21 will not work — AGP 8.7 targets 17 |
-| Gradle | 8.14.3 | Do not install it; `./gradlew` fetches it |
-| Android Gradle Plugin | 8.7.3 | from `build.gradle.kts` |
+| JDK | **17** (Temurin) | what CI builds with, and AGP 8.10's minimum |
+| Gradle | 8.14.8 | Do not install it; `./gradlew` fetches it |
+| Android Gradle Plugin | 8.10.1 | from `build.gradle.kts` |
 | Kotlin | 2.0.21 | |
-| Android SDK Platform | **35** | compileSdk and targetSdk |
+| Android SDK Platform | **36** | compileSdk and targetSdk |
 | Build-tools | 35.x | |
 | NDK | **27.0.12077973** | exact — whisper.cpp/llama.cpp are compiled |
 | CMake | **3.22.1** | exact |
 
-Android Studio (Ladybug or newer) installs all of it through
+Android Studio (Meerkat Feature Drop, 2024.3.2, or newer: older ones do not
+open AGP 8.10 projects) installs all of it through
 **SDK Manager → SDK Tools**; tick *NDK (Side by side)* and *CMake* and pick
 those versions. Command-line only:
 
 ```bash
-sdkmanager "platforms;android-35" "build-tools;35.0.0" \
+sdkmanager "platforms;android-36" "build-tools;35.0.0" \
            "ndk;27.0.12077973" "cmake;3.22.1"
 ```
 
@@ -129,9 +130,10 @@ else means the debug fallback was used.
 - **Profiling**: Android Studio's profiler for the ANR-prone paths.
 - **Fast iteration**: no push, no CI wait, no APK download.
 
-Keep pushing to the same branch — the CI workflow still builds and publishes
-`android/dist/meetily-android.apk` on every push touching `android/**`, which
-stays useful for sharing installable builds.
+Keep pushing to the same branch — the CI workflow still builds the APK on
+every push touching `android/**` and publishes it on the GitHub Releases page
+(the prerelease `v<versionName>`), which stays useful for sharing installable
+builds. From 3.25.0-beta1 it no longer commits the APK to the branch.
 
 ## 7. Running Claude Code locally
 

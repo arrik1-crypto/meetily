@@ -2,9 +2,27 @@
 
 Everything needed to take Recap from this repo to the Play Store, in order.
 App ID: **com.recap.mobile** (permanent). Current release:
-**3.24.0-beta1** (versionCode 119), targetSdk 36 (Android 16): three
+**3.25.0-beta1** (versionCode 120), targetSdk 36 (Android 16): four bug
+fixes and the improvements the owner approved from an efficiency review,
+each reviewed and fixed, none run on a phone yet, and not built by CI yet
+(section 11, Version and build). A recording says so when its audio
+cannot be saved, instead of being lost without a word, and warns when
+space runs low; the recording screen may turn off unless there is
+something to watch or a locked screen would end the capture. On-device
+AI counts prompts instead of guessing, so meetings that fit are read
+whole and long ones, in Chinese and similar scripts too, are condensed
+instead of cut, the small Qwen models read long prompts faster, the
+model waits while its answer is read, and a failed question is no longer
+sent as an answer.
+Storage, the weekly digest and the pre-meeting brief read the home
+list's cards, Follow-ups builds only the rows on screen, and calendar
+changes start Recap only while meeting nudges are on. The engines,
+permissions and libraries are 3.24.0-beta1's. CI publishes the APK only
+as a release asset, no longer on the branch too (section 2). The release
+gates are phone checks (section 11, Device checks), and those of
+3.24.0-beta1 are still open. **3.24.0-beta1** (versionCode 119) was three
 follow-ups of 3.23.0-beta1, each reviewed and fixed, none run on a phone
-yet. The on-device engines move to llama.cpp v1.1.1, which fixes
+yet. The on-device engines moved to llama.cpp v1.1.1, which fixes
 CVE-2026-133710, and whisper.cpp master commit `140136ef`, on the same
 ggml, which every configure now checks (section 2, Engine sources; the
 two archive digests are recorded from the first CI build); phones
@@ -13,10 +31,9 @@ layout. Very large libraries load, search and summarise in bounded
 memory, with the home list's cards kept between runs in the app's cache
 storage. And Pause on the on-device engine turns the microphone off
 until Resume; marking the capture privacy-sensitive was deferred
-(section 11, Product decisions). The release gates are phone checks of
-all three (section 11, Device checks). The version bump is its own
-commit on top of the three merges. The previous release,
-**3.23.0-beta1** (versionCode 118), was the security fixes, with the
+(section 11, Product decisions). Its release gates are phone checks of
+all three (section 11, Device checks).
+**3.23.0-beta1** (versionCode 118) was the security fixes, with the
 fixes of an independent review of them on top. For its users: files
 shared to Recap from another app are added only once the user taps Add
 on "Add N files to Recap?"; the buttons on Recap's notifications that pause or end work need the phone unlocked,
@@ -182,7 +199,7 @@ publishes only an APK the sign job verified that way. If the key is ever
 replaced, change both. To check a download yourself:
 
 ```bash
-python3 android/scripts/apk_cert.py android/dist/meetily-android.apk
+python3 android/scripts/apk_cert.py meetily-android.apk   # the release's asset, downloaded
 ```
 
 It must print that fingerprint with `[v2]`, and `sha256sum` of the file
@@ -219,13 +236,15 @@ import the backup. After that, updates install in place.
 ## 2. Build the signed bundle
 
 Push a tag named `android-v<versionName>` on the commit to release, from
-any branch. For 3.24.0-beta1 the version bump and both engine digests
-are in from `6f31aef` (Engine sources, below), so tag that commit or a
-later one:
+any branch. For 3.25.0-beta1 tag a commit that has its version bump
+(`5ef4759`), the merged code (`97e357a`) and this documentation, which
+also updates the privacy policy inside the app, once its branch build is
+green; both engine digests are recorded there, unchanged since `6f31aef`
+(Engine sources, below):
 
 ```bash
-git tag android-v3.24.0-beta1 <release commit>
-git push origin android-v3.24.0-beta1
+git tag android-v3.25.0-beta1 <release commit>
+git push origin android-v3.25.0-beta1
 ```
 
 A tag push runs **Release Android (signed AAB)** from the tagged commit's
@@ -237,7 +256,7 @@ source is not recorded in `app/src/main/cpp/CMakeLists.txt` (below). It
 needs the four signing secrets (section 1): from 3.23.0-beta1 it no
 longer fails early without them, but in the sign job after the build.
 To build the same version again, delete the tag (`git push --delete
-origin android-v3.24.0-beta1` and `git tag -d android-v3.24.0-beta1`)
+origin android-v3.25.0-beta1` and `git tag -d android-v3.25.0-beta1`)
 and push it again.
 GitHub → Actions → Release Android (signed AAB) → that run → download
 the `meetily-android-release` artifact, laid out as before:
@@ -252,8 +271,9 @@ the Actions UI only once `release-android.yml` is on the repository's
 default branch, and `main`, the upstream desktop app, does not have it.
 
 The workflow has never run in CI, so no AAB has been built there yet.
-Push a tag for a dry run (for 3.24.0-beta1, on `6f31aef` or a later
-commit) well before the first upload and read the
+Push a tag for a dry run (on the 3.25.0-beta1 commit, once its branch
+build is green; none was pushed for 3.24.0-beta1) well before the first
+upload and read the
 whole log: `bundleRelease -PuncompressedNativeLibs`, the JNI export
 check on the `.aab`, the 16 KB alignment check of every arm64-v8a and
 x86_64 library in the AAB and APKs (`scripts/check_16kb_alignment.py`),
@@ -265,7 +285,7 @@ sign job's log ("Sign AAB and APK / Sign") expect "Keystore present",
 SHA-256 83:97:…" line, "1 App Bundle(s) signed", and two "…: v2
 signature, one signer, upload certificate, aligned" lines, one per APK.
 Give the
-dry run a tag of its own, such as `android-v3.24.0-beta1-dryrun` (the run
+dry run a tag of its own, such as `android-v3.25.0-beta1-dryrun` (the run
 only warns that it does not match `versionName`), and delete it
 afterwards: the real tag goes on the later commit that fills in the
 placeholders, every run uploads an artifact of the same name, and a
@@ -301,14 +321,19 @@ separate jobs, and the job that builds never sees the key.
   without the keystore, and unless it signed exactly one bundle; in a
   branch build it refuses any bundle it finds.
 - **The publish gate.** Only `Build Android APK`'s "Publish APK" job, on
-  the Android branch with `contents: write`, pushes
-  `android/dist/meetily-android.apk` and creates or updates the GitHub
-  prerelease. It runs only git and gh. It publishes the APK only when the
+  the Android branch with `contents: write`, creates or updates the
+  GitHub prerelease `v<versionName>` and its asset, `meetily-android.apk`.
+  From 3.25.0-beta1 that is the only place a build is published: the job
+  checks nothing out and runs only gh. (Until 3.24.0-beta1 it also
+  committed the APK to `android/dist/meetily-android.apk` on the branch,
+  about 27 MB at every build; those copies stay in the history, for
+  example `git show 24d037c:android/dist/meetily-android.apk`.) It
+  publishes the APK only when the
   sign job reports that it signed the build with the upload key and the
   downloaded file has exactly the SHA-256 that job verified with
   apksigner against the upload certificate; otherwise it fails and
-  publishes nothing (no commit to `android/dist`, no change to the
-  release). Its release notes are four lines, rewritten at every build of
+  publishes nothing (no change to the release). Its release notes are four
+  lines, rewritten at every build of
   a version, so anything typed into them by hand is replaced: the size
   and "signed with the upload key", "Built from <commit>", "SHA-256:
   <digest>" and "Signing certificate SHA-256: <fingerprint>". A new
@@ -368,7 +393,8 @@ certificate checking (its six "certificate check on:" lines). The
 release workflow downloads nothing to check, but refuses to start the
 build unless both digests are recorded, so every bundle for Play is
 built from archives held against a digest; a 3.24.0-beta1 release tag
-builds only on `6f31aef` or a later commit. KleidiAI is still v1.32.0,
+builds only on `6f31aef` or a later commit. 3.25.0-beta1 keeps the same
+two engine commits and digests. KleidiAI is still v1.32.0,
 checked against ggml's MD5 pin, which v1.1.1 did not change.
 
 **The ggml pair check (from 3.24.0-beta1).** whisper.cpp is compiled
@@ -515,7 +541,18 @@ developer receives nothing from the app. "No data collected" is still not
 the right answer: the bundled Google ML Kit text-recognition SDK, which
 reads text in photos, sends Google diagnostics. The answers below match the
 code on this branch; re-check them whenever an SDK or a network path
-changes. Re-checked for 3.24.0-beta1: no change; owner to confirm
+changes. Re-checked for 3.25.0-beta1: no change; owner to confirm
+against the merged build. It adds no permission, no foreground service
+type, no library, no data type and no network path, and nothing new
+leaves the phone. The free space it reads while recording is used on the
+phone and not kept; the attention cache and the longer wait of the
+on-device model are memory on the phone; a question that got no answer
+is marked in the meeting's file and is no longer sent to an AI endpoint
+as an earlier answer; the Storage screen, the digest and the brief read
+the home list's card cache, whose contents did not change; and the
+calendar is read no more than before, since calendar changes start Recap
+only while meeting nudges are on. Re-checked for 3.24.0-beta1: no change;
+owner to confirm
 against the merged build. It adds no permission, no foreground service
 type, no library, no data type and no network path at run time, and
 nothing new leaves the phone: the upgraded engines still run only on the
@@ -792,6 +829,10 @@ The console will ask about these (all have in-app justifications):
   the on-device engine is paused, the service stays in the foreground
   with its notification but the microphone is off (Android's microphone
   indicator goes off on Android 12 and later), until Resume or Finish.
+  From 3.25.0-beta1 the same holds, until Finish, for a recording that
+  stopped because its audio could not be saved. The recording screen may
+  now turn off by itself during a default recording (it used to keep the
+  display on), so set a longer screen timeout before recording the video.
 - **FOREGROUND_SERVICE_MEDIA_PROJECTION**: "record device audio" mode for
   webinars — user grants via the system screen-capture dialog each time;
   audio only. On Android 15+, Recap first shows a warning that capture
@@ -987,6 +1028,11 @@ The console will ask about these (all have in-app justifications):
   Recap's own use sends nothing about the network anywhere, and needs no
   location permission (it does not read the Wi-Fi name). The privacy
   policy's PERMISSIONS list names it.
+- **3.25.0-beta1** adds no permission and no foreground service type,
+  and no Play Console declaration is expected. One manifest change: the
+  receiver for calendar changes (CalendarChangedReceiver) is off by
+  default and is switched on only while meeting nudges are on, so with
+  them off a calendar change no longer starts Recap.
 - **3.24.0-beta1** adds no permission, no foreground service type and
   no manifest entry, and no Play Console declaration is expected. Its
   one change to how a foreground service uses a permission: Pause on the
@@ -1241,6 +1287,24 @@ closed track and production checks).
    notes → roll out (after the accessibility pass in section 7 for
    anything beyond internal testing).
 
+Draft release notes for 3.25.0-beta1 (Play allows 500 characters per
+language; this is 444):
+
+```
+• Recap tells you if a recording can't be saved, such as on a full phone, and warns when space runs low
+• The screen can turn off during an ordinary recording, which saves battery
+• On-device AI reads more of a meeting at once, and follow-up questions start sooner
+• Long meetings in Chinese and similar scripts are no longer cut when summarised on the phone
+• Storage, the weekly digest and the pre-meeting brief open faster in large libraries
+```
+
+Each line has its phone checks in section 11 (Device checks, the groups
+of 3.25.0-beta1): ship none of them until those have passed. If
+3.24.0-beta1 never reached a track, add two of its lines (below), "Pause
+now turns the microphone off until you tap Resume" and the engine update
+with its security fix, and leave out the last line here: 490 characters
+together.
+
 Draft release notes for 3.24.0-beta1 (Play allows 500 characters per
 language; this is about 270):
 
@@ -1493,8 +1557,12 @@ strongest conversion line this app has.
   and `meetily_clearvoice` one `clear voice: ...` warning per kind of
   problem when a clear-voice copy cannot be made (no path, name or meeting
   text). `meetily_llama` logs `local model loaded (n_ctx=...,
-  requested ..., trained ...; n_swa=..., full/small/no SWA cache)`, each
-  prompt's `prompt: ... bytes, ... msgs, jinja=1, spans=..., guarded=...`,
+  requested ..., trained ...; n_swa=..., full/small/no SWA cache; ...
+  KV)`, whose ending names the attention cache's type from 3.25.0-beta1
+  (`F16 KV` or `q8_0 KV`), each
+  prompt's `prompt: ... bytes, ... msgs, jinja=1, spans=..., guarded=...`
+  (also for a prompt that is only being measured, which 3.25.0-beta1
+  does more often, so one long summary writes dozens),
   `prompt: N message span(s) spelled a control token; tokenised them as
   plain text` when meeting text spelled one, and `reusing N cached prompt
   tokens of M`; from 3.24.0-beta1, on a phone without dot product running
@@ -1527,11 +1595,14 @@ you can fill, a legal or clinical review, or a check on a real device.
 Work through it before the first targetSdk 36 upload to any track.
 
 - Before every upload, run [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md): a
-  pass on one phone of about 4 to 5 hours for its core path (its extras
+  pass on one phone of about 6 to 7 hours for its core path (its extras
   add several hours more), which condenses the Device checks below and
-  starts with the release gates of 3.24.0-beta1 (its section 6: the
-  engines, the large library and Pause turning the microphone off, with
-  S1.3, S1.4 and S1.6 for the update from 3.23.0-beta1) and the release
+  starts with the release gates of 3.25.0-beta1 (its section 7: a
+  recording's audio and the free space, the screen, on-device AI, and
+  the lists and calendar changes), those of 3.24.0-beta1 (its section 6:
+  the engines, the large library and Pause turning the microphone off),
+  none of which has run on a phone, S1.3, S1.4 and S1.6 for the update
+  from 3.24.0-beta1, and the release
   checks of 3.23.0-beta1 that have not passed on a phone yet (P0-12,
   P1-14 and P1-15). With 90 minutes only, run the order its header
   gives.
@@ -1540,6 +1611,47 @@ Work through it before the first targetSdk 36 upload to any track.
 
 ### Version and build
 
+- [x] Bump `versionCode` to 120 and `versionName` to `3.25.0-beta1` in
+  `android/app/build.gradle.kts`, in its own commit (`5ef4759`, "Bump
+  version to 3.25.0-beta1 (versionCode 120)"). Push it together with the
+  three lanes (recording, on-device AI, library) and the build changes in
+  one push, as for every release: a push without the bump would replace
+  the v3.24.0-beta1 release's APK with this release's code.
+- [ ] Run CI on the 3.25.0-beta1 release commit. Not built yet: the run
+  number, the count of unit tests, the APK's size, SHA-256 and signer and
+  its manifest are filled in here after the first build. What to read in
+  it: `testReleaseUnitTest` (2,317 JVM tests passed locally on the merged
+  code, up from 2,172 at 3.24.0-beta1); "Check engine source archives"
+  says "matches the recorded SHA-256" for both engines (the same two
+  commits as 3.24.0-beta1) and the pair step prints the same three lines;
+  `llama_jni.c` compiles with the NDK for all three native builds (it
+  changed: the cache type and the reply kept for the next prompt; so far
+  only an x86 desktop build of it has run), and the export check passes
+  with the same 18 `Java_` names per library, since `initModel` gained an
+  argument, not a name; `lintVital` and aapt on the Follow-ups layout,
+  now a recycled list, and on the new strings. On the APK: only English
+  texts (`aapt2 dump configurations` lists no other language), which
+  should save about 1.1 MB (expected from 3.24.0-beta1's resource table,
+  not confirmed yet), the CalendarChangedReceiver
+  `android:enabled="false"` in the manifest, and otherwise the
+  permissions and services of 3.24.0-beta1. In the publish job, which no
+  longer checks anything out: the release `v3.25.0-beta1` and its asset
+  are created, and the branch gets no commit.
+- [ ] Run the release gates of 3.25.0-beta1 on phones (Device checks
+  below, its four groups; DEVICE_TEST_PLAN.md section 7) before any Play
+  upload. A recording's audio: an ordinary 10-minute recording plays from
+  start to end (the encoder's code was moved), the warnings on a nearly
+  full phone, a phone that fills up during a recording, and a start
+  refused for want of space. The screen: it turns off by itself in a
+  default recording, which goes on, and stays on for device audio on
+  Android 15 or later. On-device AI, on a phone with 6 GB or more and
+  Qwen 2.5 1.5B: a meeting of 25 to 30 minutes read whole with the
+  uncompressed cache, its time against 3.24.0-beta1's, three questions
+  in a row on one load, and the model freed when a recording starts.
+  Lists and background starts: meeting nudges across the update and with
+  the setting off, unused models with an unfinished transcript, and
+  Follow-ups with 30 items or more. Nothing in 3.25.0-beta1 has run on a
+  phone.
 - [x] Bump `versionCode` to 119 and `versionName` to `3.24.0-beta1` in
   `android/app/build.gradle.kts`, in its own commit on top of the three
   merges (the llama.cpp upgrade, faster library loading, and the
@@ -1561,8 +1673,10 @@ Work through it before the first targetSdk 36 upload to any track.
   to "Built from 6f31aef61fbc2e8d53850670e70e4fa98d68c4b0". The
   `v3.24.0-beta1` tag stays on `6bc915d`, and the APK is the same bytes
   either way. That APK, `android/dist/meetily-android.apk` at `bcc1c51`
-  and the release asset, is 27,773,148 bytes (3.23.0-beta1's:
-  27,400,412), signed with the upload key, certificate SHA-256
+  (still in the history: `git show
+  24d037c:android/dist/meetily-android.apk`, though no longer in the
+  tree from 3.25.0-beta1) and the release asset, is 27,773,148 bytes
+  (3.23.0-beta1's: 27,400,412), signed with the upload key, certificate SHA-256
   `83:97:D1:AF:6A:14:CE:D8:6D:2B:19:2D:C4:14:65:92:21:D4:69:AE:30:B1:F8:DC:23:6C:B2:9D:0C:9B:F0:34`
   (v2), and its manifest is com.recap.mobile, versionCode 119,
   versionName 3.24.0-beta1, minSdk 26, targetSdk 36, with every
@@ -1628,8 +1742,9 @@ Work through it before the first targetSdk 36 upload to any track.
   its phone gates (next item).
 - [ ] Run the release gates of 3.24.0-beta1 on phones (Device checks
   below; DEVICE_TEST_PLAN.md section 6) before any Play upload (the
-  digests above are recorded and confirmed). Engines, on a phone with dot-product
-  instructions: P0-4, then every catalogue architecture loads and
+  digests above are recorded and confirmed); run them on the
+  3.25.0-beta1 build, which has the same engines. Engines, on a phone with
+  dot-product instructions: P0-4, then every catalogue architecture loads and
   answers (one model each), stopping a summary during its prompt and
   cancelling a transcription, and the same recording transcribed by each Whisper
   model. Microphone: the indicator goes off during a pause (M-1),
@@ -1802,14 +1917,16 @@ Work through it before the first targetSdk 36 upload to any track.
   24, under minSdk 26), and the new rows in `activity_settings.xml` and
   `activity_storage.xml`. Done 2026-11-25: the run on the 3.22.0-beta1
   bump passed every step and published `cb0f186`.
-- [ ] Dry-run the release workflow by pushing a dry-run tag such as
-  `android-v3.24.0-beta1-dryrun` (section 2; not the release's own tag,
+- [ ] Dry-run the release workflow by pushing a dry-run tag,
+  `android-v3.25.0-beta1-dryrun`, on the 3.25.0-beta1 commit once its
+  branch build is green (section 2; not the release's own tag,
   and never upload its bundle) well before the first upload: neither
   `bundleRelease -PuncompressedNativeLibs` nor `check_jni_exports.py` on
   an `.aab` has ever run in CI, and from 3.23.0-beta1 neither has the
-  sign job's bundle signing. Both 3.24.0-beta1 engine digests are
-  recorded from `6f31aef` (above), so tag that commit or a later one; on
-  an earlier commit the run stops at its first check. From the first
+  sign job's bundle signing. It was never pushed for 3.24.0-beta1, and
+  3.25.0-beta1 is now the better commit for it: it has both engine
+  digests (recorded in `6f31aef`; on an earlier commit the run stops at
+  its first check) and is the build the phone checks run on. From the first
   AAB, check that both ABIs
   pass the 16 KB check (item below), that the native debug symbols in
   BUNDLE-METADATA include `libmeetily_native_v82.so`, and keep the
@@ -2079,7 +2196,8 @@ Work through it before the first targetSdk 36 upload to any track.
   nothing about the user sent, and by 3.22.0-beta1, whose review fixes
   add no permission, data type or network path, and by 3.23.0-beta1,
   whose security fixes add none either and send nothing new off the
-  phone (section 4 says what they change); confirm this on the
+  phone (section 4 says what they change), and by 3.24.0-beta1 and
+  3.25.0-beta1, which add none either; confirm this on the
   merged build). The data
   deletion question is a plain Yes or No about the data Recap collects,
   with no text to fill in: answer it as section 4 says (most likely No,
@@ -2917,13 +3035,17 @@ Work through it before the first targetSdk 36 upload to any track.
 - [ ] *Decision* (on-device AI beside transcription, judged deliberate in
   the pre-release review): interactive on-device AI may load the chat
   model while live or batch transcription runs: Catch me up during a
-  recording, Ask this meeting, Ask your library, the pre-meeting brief and
-  auto-title. They run one at a time, the model is freed 60 s after the
-  last answer and released on memory pressure. The weekly digest and
-  speaker suggestions, by contrast, refuse to start while a heavy job
-  runs. Confirm after the 6 GB device check under Device checks
-  (pre-release review fixes); if that fails, gate those calls on
-  `JobGate.canStartBatch()` as DigestActivity does.
+  recording, Ask this meeting, Ask your library, the pre-meeting brief
+  and auto-title. They run one at a time. The model is freed 60 s after
+  the last answer, or from 3.25.0-beta1 five minutes after it while the
+  Ask screen that asked is in front, the model is not tight on the phone
+  and no recording, import or other heavy job runs; at once when a
+  recording or an import starts, the model is changed or a summary run
+  ends; and on memory pressure only once Recap is in the background. The
+  weekly digest and speaker suggestions, by contrast, refuse to start
+  while a heavy job runs. Confirm after the 6 GB device check under
+  Device checks (pre-release review fixes); if that fails, gate those
+  calls on `JobGate.canStartBatch()` as DigestActivity does.
 - [ ] *Decision* (app lock and the Recents preview): with app lock on and
   "Hide content from screenshots" off, the Recents card and the snapshot
   Android shows while reopening Recap show the last screen, meeting text
@@ -3306,6 +3428,80 @@ says what it costs.
   not available. Still paused. Tap Resume to try again, or Finish to
   save what was recorded." (`services_resume_failed_status`, in
   `strings_services.xml`).
+- [ ] *Decision* (3.25.0-beta1, audio that cannot be saved): a failed
+  encoder is replaced up to three times a recording; after that, or on a
+  full phone, a recording without live words stops and says why, and one
+  with live words goes on without audio. A recording without live words
+  is refused below about 15 MB free (half an hour of audio), one that
+  keeps its audio is warned about below about 60 MB (two hours) at the
+  start and about 30 MB (an hour) while it runs; live words are never
+  refused, only warned about. Confirm the three figures and that
+  stopping is right. Known limits, accepted for the beta (the README's
+  Notes and limitations has them in full):
+  - An encoder that hangs is noticed only after some tens of seconds, and
+    what was captured from then on (up to about 40 s) is lost; when
+    Finish is tapped before that, nothing says so. The audio before the
+    hang is saved, and transcribed by itself unless the hang began more
+    than about half a second after Finish.
+  - When the encoder is so slow to start that the file is not closed
+    within 3 s of Finish, the audio is saved but its transcript has to be
+    started by hand. When it never starts and Finish comes before Recap
+    has noticed, the meeting is left without audio, and nothing says so.
+  - An encoder or storage slower than the sound, or a media service that
+    is away around Finish, can still drop some audio without a word;
+    stopping the recording would lose more.
+  - On a phone still full at Finish, a meeting that cannot be saved is
+    not reported, and the last block of audio (up to about 8 s) is lost.
+  - Check transcript accuracy or Re-transcribe, run by hand on a meeting
+    whose audio was given up part-way, works on the shorter file and
+    could replace complete live words.
+- [ ] *Decision* (3.25.0-beta1, the screen during a recording): the
+  recording screen holds the display on only while words are arriving or
+  for a device-audio session; otherwise the phone's screen timeout
+  applies. The gain is battery (calculated, about 4 to 6 % of a 5,000 mAh
+  battery an hour at indoor brightness; not measured). The cost: once
+  the screen is off, the on-screen star, notes and photos and Finish need
+  the phone unlocked, with app lock on a second unlock after more than
+  30 seconds away, and a Finish from the notification may leave the
+  meeting in the list instead of opening it. Confirm, or add a switch
+  that keeps the screen on. Also check the "about 4% of the battery an
+  hour" the note under the clock states, on one phone with the screen
+  off.
+- [ ] *Decision* (3.25.0-beta1, on-device AI): the small Qwen models get
+  an uncompressed attention cache where they fit comfortably (about 105
+  MB more for Qwen 2.5 1.5B, within the fit estimates), prompts are
+  counted and sent as full as the window allows, and the model waits up
+  to 5 minutes while the screen that asked is in front. Known limits: a
+  first pass can take longer to read than in 3.24.0-beta1, most of all on
+  3B and larger models, which keep the q8_0 cache; the three Qwen 3.5
+  models read the whole prompt again for every follow-up question, and it
+  can be longer now; while Recap is in front, memory pressure does not
+  free the waiting model (a recording, an import, a model change or the
+  end of a summary run does; clear voice, removing a passage and
+  re-timing words do not, as before); with a 4,096-token window (every
+  model of 3B and more, and Qwen 2.5 1.5B on a 4 GB phone) each section's
+  notes are shorter from about ten sections on, and beyond about eight
+  hours of English, or beside very long notes of the user's own (and, in
+  Ask, long earlier answers), the middle of them is still left out, which
+  Recap does not say; and
+  prompts put together before a model is loaded (Ask your library, the
+  digest, the pre-meeting brief, speaker, topic and Catch me up windows)
+  still go by an estimate that is too generous for scripts such as
+  Chinese, so part of such a prompt can still be cut. Revisit after the
+  phone checks, which decide whether the faster cache pays on a phone.
+- [ ] Review the wording of 3.25.0-beta1's new and changed strings on a
+  device: the texts about storage and audio that cannot be saved, the
+  "Not recording" dialog and the free-space warnings
+  (`services_storage_full_*`, `services_not_saved_*`,
+  `services_nothing_saved_*`, `services_space_*`,
+  `services_audio_lost_*` and `services_start_refused_*` in
+  `strings_services.xml`, with the notification's own lines under
+  `services_notif_*`), the home screen's caption once a recording
+  has stopped, "Recording stopped — tap to return"
+  (`orb_stopped_caption`), and the note under the clock, for the
+  microphone (`audio_only_note`: "Recording audio, also while the screen
+  is off. …") and for device audio (`device_audio_only_note`: "Recording
+  device audio. …").
 
 ### Device checks
 
@@ -3605,25 +3801,30 @@ Longer window for small models and the leaner Gemma cache (3.17.0-beta1):
 
 - [ ] On Qwen 2.5 1.5B (6 GB+ phone) and Gemma 3 1B (4 GB+ phone),
   summarise a 30-minute and a 60-minute meeting. `meetily_llama` should
-  log `local model loaded (n_ctx=8192, ...)`. Compare the summaries with
+  log `local model loaded (n_ctx=8192, ...)`, ending in `F16 KV` for
+  Qwen and `q8_0 KV` for Gemma from 3.25.0-beta1. Compare the summaries with
   the same meetings on a 4K build (3.16.0-beta1): decisions, owners and
   the end of the meeting covered, and no repetition. If quality drops on
   long single-pass prompts, lower that model's
   `LocalLlmModel.contextTokens` or `DeviceFit.SMALL_LLM_MAX_MB`; both are
   one-line changes and the budgets follow. On a 4 GB phone Qwen 2.5 1.5B
-  (tight there) should log `n_ctx=4096`.
+  (tight there) should log `n_ctx=4096` and `q8_0 KV`.
 - [ ] On a 6 GB phone, run Gemma 4 E2B (flagged too big there) or Gemma 3
   4B (tight there). `meetily_llama` should log `small SWA cache`, and
   `meetily_ggml` `creating     SWA KV cache, size = 1024 cells` (1536 for
   Gemma 3 4B). Ask three follow-up questions on a long meeting: each
-  answer must be correct. After a short answer `meetily_llama` should log
-  `reusing N cached prompt tokens of M`; after a long one a full re-read
-  is expected.
+  answer must be correct. `meetily_llama` should log `reusing N cached
+  prompt tokens of M`, with N close to M, after a short answer and after
+  a long one, so let one of the three ask for a long answer (before
+  3.25.0-beta1 that made it read the whole prompt again; from then on a
+  full re-read is expected only when the prompt changed earlier than the
+  last answer, for example because the cut in a long transcript moved).
 - [ ] Sample memory (`dumpsys meminfo`) while generating with Qwen 2.5
   1.5B at 8K on a 6 GB phone and Gemma 3 1B at 8K on a 4 GB phone. Peak
   PSS should stay within `DeviceFit.llmWorkingSetMb` at 8K: about 1,872 MB
   and 1,480 MB. Also record the `meetily_ggml` `llama_kv_cache: size =
-  ...` lines.
+  ...` lines (224 MiB for Qwen 2.5 1.5B with 3.25.0-beta1's uncompressed
+  cache, 119 before).
 
 New opt-in models (3.17.0-beta1):
 
@@ -5001,7 +5202,9 @@ a file to Recap, tap Add.
 
 Engine upgrade: llama.cpp v1.1.1 and whisper.cpp 140136ef (3.24.0-beta1).
 CI has built it with the NDK (Version and build), but none of it has
-run on a phone. Phones: P1,
+run on a phone. 3.25.0-beta1 keeps both engines, so run this group on
+its build, and take the 3.23.0-beta1 figures from an APK in the history
+(DEVICE_TEST_PLAN.md S0.1). Phones: P1,
 arm64 with dot product and fp16 (it loads `libmeetily_native_v82.so`),
 8 GB or more; P2, a 12 GB or larger flagship from 2025 or later (SME2 if
 available); P3, a phone without dot product (Cortex-A53/A73 class, the
@@ -5013,22 +5216,25 @@ together with the two recorded digests (Version and build): P0-4 of
 DEVICE_TEST_PLAN.md and the second (one model per architecture), fourth
 and fifth items below. DEVICE_TEST_PLAN.md section 6.E has the steps.
 
-- [ ] Upgrade in place from 3.23.0-beta1 with its models kept, and open
+- [ ] Upgrade in place from the previous release with its models kept
+  (now 3.24.0-beta1; 3.23.0-beta1 when this was written), and open
   the app: no `UnsatisfiedLinkError` and no `did not load` (tag
   `meetily_native`). Note which library loaded (`loaded
   libmeetily_native_v82.so` or `libmeetily_native.so`).
 - [ ] Gate (one model per architecture): every catalogue LLM loads and
   answers, all 15 where RAM allows: `qwen2` (Qwen 2.5 1.5B, 0.5B),
   `llama` (Llama 3.2 3B; Mistral 7B v0.3 and Llama 3.1 8B on P2),
-  `gemma3` (Gemma 3 1B, 4B, MedGemma 4B), `gemma4` (E2B and E2B QAT;
-  E4B and E4B QAT on P2), `qwen35` (Qwen 3.5 2B, 4B; 9B on a 16 GB
-  phone). Summarise the same meeting with each: `local model loaded
-  (n_ctx=…, requested …, trained …; n_swa=…)` and `prompt: … jinja=1`
-  (tag `meetily_llama`), and a sane summary: no runaway repetition, no
-  visible think block, no `<|im_end|>`, `<turn|>`, `<|channel>` or
-  `[INST]` text. Ask a question, then a follow-up: an answer, and
-  `reusing N cached prompt tokens` on the follow-up. A model that fails
-  to load takes the same error path as in 3.23.0-beta1, never a crash.
+  `gemma3` (Gemma 3 1B, 4B, MedGemma 4B), `gemma4` (E2B and E2B QAT; E4B
+  and E4B QAT on P2), `qwen35` (Qwen 3.5 2B, 4B; 9B on a 16 GB phone).
+  Summarise the same meeting with each: `local model loaded (n_ctx=…,
+  requested …, trained …; n_swa=…, … SWA cache; … KV)` (the last part
+  from 3.25.0-beta1) and `prompt: … jinja=1` (tag `meetily_llama`), and a
+  sane summary: no runaway repetition, no visible think block, no
+  `<|im_end|>`, `<turn|>`, `<|channel>` or `[INST]` text. Ask a question,
+  then a follow-up: an answer, and `reusing N cached prompt tokens` on
+  the follow-up, except with the Qwen 3.5 models, which read the whole
+  prompt again (no such line). A model that fails to load takes the same
+  error path as in 3.23.0-beta1, never a crash.
 - [ ] Chat templates: each architecture's `prompt:` line says `jinja=1`,
   never `jinja render unavailable … falling back to the matcher`. Gemma 4
   (unsloth and QAT) shows no thought-channel text, Qwen 3.5 no `<think>`
@@ -5083,8 +5289,11 @@ and fifth items below. DEVICE_TEST_PLAN.md section 6.E has the steps.
   4 E2B QAT on P1, Llama 3.1 8B on P2. Record time from tap to first
   word, total time, tokens/s if shown, and peak PSS (`adb shell dumpsys
   meminfo com.recap.mobile` every second from tap to end). Flag a
-  slowdown over 15% or a PSS rise over 10%. Time a Whisper Small Q
-  import of a 10-minute file. Gemma 4 E4B on P2: no low-memory kill
+  slowdown over 15% or a PSS rise over 10%. On a 3.25.0-beta1 build,
+  Qwen 2.5 1.5B has about 105 MB more attention cache on purpose, and
+  prompts can be longer than before: compare the time by prompt size (the
+  `prompt:` lines give bytes), not only the total. Time a Whisper
+  Small Q import of a 10-minute file. Gemma 4 E4B on P2: no low-memory kill
   (`lowmemorykiller` or `am_kill` in logcat) during a 30-minute meeting's
   summary. On P3: a summary with each of Qwen 2.5 0.5B and Gemma 3 1B,
   and a Base transcription, complete without a kill; record peak PSS and
@@ -5113,7 +5322,8 @@ heap is available. DEVICE_TEST_PLAN.md section 6.L has the steps.
   short T. The count line's "N meetings" equals the number of meetings
   each time.
 - [ ] Gate: the same list across the update. Before updating from
-  3.23.0-beta1, note the home list's first 20 rows (title, date, lines,
+  3.23.0-beta1 (its APK is in the history), note the home list's first
+  20 rows (title, date, lines,
   speakers, "Summary ready", tags, star) and the count; after the update,
   the same rows in the same order. The first list after the update reads
   every file (R equals N): the cache belongs to the build.
@@ -5315,6 +5525,212 @@ mark is deferred, so nothing here tests it.
   This is older than 3.24.0-beta1, recorded for the call-aware
   follow-up (Product decisions).
 
+Recording that says when it cannot save (3.25.0-beta1). Not run on a
+phone, and the part that drives the phone's audio encoder was moved to
+another class, so an ordinary recording is a check of its own. Any arm64
+phone, with the on-device engine and default settings (Transcribe live
+off) unless an item says otherwise. Fill and free the storage with a
+file in Download (DEVICE_TEST_PLAN.md section 7.R has the commands and
+steps); Recap's audio takes about 29 MB an hour. Gates: the first four
+items.
+
+- [ ] Gate: an ordinary recording. Record 10 minutes, pause once for a
+  minute, Finish: the audio plays from start to end with no gap or click,
+  its length is the time recorded without the pause, the waveform shows,
+  and the transcript is made by itself.
+- [ ] Gate: a nearly full phone. With about 40 MB free, start a
+  recording: at once the status line reads "Recording. This phone is low
+  on free space, so a long meeting may not fit." and the notification
+  "Recording — free space is low". Fill the storage to about 20 MB free:
+  within about a minute both say that the phone is almost full, and the
+  recording goes on.
+- [ ] Gate: the phone fills up. Go on from there and fill the storage
+  completely while recording: within about 10 seconds "Recording stopped:
+  this phone's storage is full…", the clock stopped, the microphone
+  indicator off (Android 12 and later), only Finish left, the
+  notification saying the same, and on Recap's home screen (long-press
+  Recap's icon → Import audio, then close the picker, gets there)
+  "Recording stopped — tap to return". Change the title and type a note
+  now. Free some space and tap Finish: the meeting opens with that title
+  and note, its audio plays to within about a second of the stop, and it
+  is transcribed.
+- [ ] Gate: a start refused. With less than 10 MB free, tap Record: a
+  "Not recording" dialog says there is not enough free space; OK goes
+  back, with no new meeting in the list, no notification left and the
+  microphone indicator off. Free space and record again: it works.
+- [ ] The warning goes: with the "almost full" warning up, free more than
+  60 MB: within about a minute the status goes back to "Recording".
+- [ ] Live words on a full phone: with Transcribe live and Keep meeting
+  audio on, fill the storage while recording: the status and the
+  notification say that the audio is not being saved, and new lines keep
+  coming. Free space, talk on and Finish: every line is there, the audio
+  plays up to the point where it stopped, and no automatic transcript
+  replaces the lines.
+- [ ] Discard leaves nothing: note Meeting audio on the Storage screen,
+  then tap Record and Discard as fast as you can, five times. No meeting
+  is left and the figure is the same afterwards (on a debuggable build,
+  no new file is in the recordings folder). Then record a minute,
+  Discard, and start another recording at once: that one records, plays
+  and is transcribed as usual.
+- [ ] TalkBack, during the second and third items: the warnings and the
+  stop are each read out once.
+- [ ] Optional, on a rooted test phone: kill the phone's media codec
+  process during a default recording: it goes on without a message, and
+  the finished audio has at most a very short repeat there. Again, with
+  Finish within a second of it: Finish ends within about 3 s, and the
+  transcript starts by itself.
+- [ ] Optional, with a live model that cannot load (a damaged model file,
+  on a debuggable build): Transcribe live on, Keep meeting audio off and
+  about 25 MB free: the status line says both that the model did not load
+  and that the phone is almost full, and both stay.
+
+The recording screen may turn off (3.25.0-beta1). Not run on a phone.
+Set the phone's screen timeout to 30 seconds for all of it. Gates: the
+first item, and the second on Android 15 or later. DEVICE_TEST_PLAN.md
+section 7.S has the steps.
+
+- [ ] Gate: a default recording. Tap Record and put the phone down
+  without touching it: the note under the clock begins "Recording audio,
+  also while the screen is off.", the screen turns off by itself, and
+  after 10 minutes the recording has the whole 10 minutes.
+- [ ] Gate: device audio, Android 15 or later, with the recording screen
+  in front. Wait 3 minutes, pause and wait 2 more: the screen stays on
+  both times and the capture does not end. Again after opening the
+  recording screen from the notification. Both times its note begins
+  "Recording device audio." and says nothing about the screen.
+- [ ] Live words: with Transcribe live on and the recording screen in
+  front, the screen stays on while recording, turns off by itself after
+  Pause, and stays on again after Resume.
+- [ ] From the lock screen: let the screen turn off during a default
+  recording and wake it. Mark moment answers "Marked at …" without an
+  unlock; Pause and Finish ask for it first (Android 12 and later) or
+  show "Unlock your phone to do that" (earlier).
+- [ ] App lock on: let the screen turn off during a recording for more
+  than a minute and unlock the phone: Recap's lock screen first, then the
+  recording screen with the right clock, notes and title.
+- [ ] Device audio after a lock, Android 15 or later: lock the phone
+  during the capture and unlock it: the note under the clock says why the
+  capture ended, and Recap's home screen reads "Recording stopped — tap
+  to return".
+- [ ] The longer note on a small phone at the largest font size: the note
+  under the clock is readable, and the notes field stays on the screen.
+
+On-device AI (3.25.0-beta1): fitted prompts, faster reading, the model
+kept while its answer is read. The speed figures so far are from a
+desktop processor; nothing ran on a phone. Keep `adb logcat -s
+meetily_llama meetily_ggml` running. Gates: the first four items, on a
+phone with 6 GB of RAM or more and Qwen 2.5 1.5B. DEVICE_TEST_PLAN.md
+section 7.A has the steps.
+
+- [ ] Gate: a whole half-hour. Summarise an English meeting of 25 to 30
+  minutes: the load line has `n_ctx=8192` and ends in `F16 KV`,
+  `llama_kv_cache: size` is about 224 MiB, there is no `dropping N tokens
+  from the middle` line, no crash or low-memory kill, and the summary
+  mentions something said around the middle of the meeting.
+- [ ] Gate: the same meeting on 3.24.0-beta1 and on this build. Time from
+  Summarise to the finished summary, with the prompt's size in bytes from
+  the `prompt:` lines: the same amount of prompt is read in clearly less
+  time here. The prompt can be longer, so compare by size, not only the
+  total.
+- [ ] Gate: three questions in a row on that meeting, reading each answer
+  for about 2 minutes with the screen on: no new `local model loaded`
+  line between them, `reusing N cached prompt tokens of M` with N close
+  to M, and the second and third answers start within seconds.
+- [ ] Gate: right after an answer, with the meeting still open, start a
+  recording from the Quick Settings tile or the home screen: the model is
+  freed at once (memory falls in `dumpsys meminfo`) and the recording
+  runs normally.
+- [ ] Leaving and rotating: ask, wait for the answer, press Home, wait 70
+  seconds, return and ask again: a new `local model loaded` line. The
+  same with a rotation instead of Home: no new load line.
+- [ ] A 4 GB phone with Qwen 2.5 1.5B: `n_ctx=4096` and `q8_0 KV`, and a
+  new load line when the next question comes more than a minute after the
+  answer, even with the screen left open.
+- [ ] Gemma 3 1B on a phone with 4 GB or more: `n_swa=512, full SWA
+  cache; q8_0 KV`, and a normal answer.
+- [ ] A 3B or larger model (a 4,096-token window): a 12-minute meeting
+  gives a complete answer (note the time: the prompt is fuller than in
+  3.24.0-beta1).
+- [ ] A Chinese, Japanese or Thai meeting of an hour or more: the
+  progress counts sections (one that fits a single pass, up to about
+  12,000 characters of Chinese with the 8,192-token window, counts none),
+  there is no "(section notes unavailable)", and the summary covers
+  beginning, middle and end.
+- [ ] A failed question: make Ask fail (an endpoint address that does not
+  answer, or the on-device model deleted), put it right and ask again.
+  The first question keeps "Couldn't get an answer: …" under it, also
+  after reopening the meeting; the next answer does not refer to an
+  earlier failure; that sentence is in no request the endpoint logs; and
+  Report AI output does not offer it.
+- [ ] A meeting with a failed question saved by 3.24.0-beta1: the same.
+- [ ] Back up and restore on another phone, or after erasing: answered
+  and failed questions come back unchanged.
+- [ ] A meeting or an import of three and a half to four hours, with a
+  4,096-token window (Llama 3.2 3B, or Qwen 2.5 1.5B on a 4 GB phone; the
+  load line has `n_ctx=4096`): the progress counts about 14 to 17
+  sections (3.24.0-beta1 stopped at 12 and left text out of each), and
+  the summary covers something said only in the middle. Then ask about
+  that part, without closing Recap or changing the model: the answer
+  knows it, and the sections do not start again.
+- [ ] Qwen 3.5 2B: a question and a follow-up on one meeting: two correct
+  answers and no `reusing N cached prompt tokens` line; the follow-up
+  takes about as long to start as the first question, apart from loading
+  the model.
+
+Lists and background starts (3.25.0-beta1). Measured on a desktop JVM
+only; nothing ran on a phone. Gates: the first four items.
+DEVICE_TEST_PLAN.md section 7.L has the steps.
+
+- [ ] Gate: nudges on across the update. On 3.24.0-beta1 turn on
+  "Suggest recording at meeting start" with calendar access, install this
+  build over it and open Recap once: `adb shell dumpsys package
+  com.recap.mobile` lists CalendarChangedReceiver under
+  `enabledComponents`. Close Recap (from Recents, not Force stop), add an
+  event starting in 5 minutes in the calendar app and do not open Recap:
+  the nudge comes at about its start.
+- [ ] Gate: nudges off. Turn the setting off and Save:
+  CalendarChangedReceiver is gone from `enabledComponents`. With Recap's
+  process ended, add and delete calendar events and wait a minute: `adb
+  shell pidof com.recap.mobile` prints nothing. Turn it on again, Save,
+  and repeat the 5-minute event: the nudge comes.
+- [ ] Gate: unused models. With an unfinished transcript made with a
+  transcription model that is not the selected one, Storage and clean-up
+  does not list that model among the unused ones, and Continue
+  transcription still works after Delete unused models.
+- [ ] Gate: Follow-ups with 30 open items or more: the same rows, order,
+  owner, meeting, date and reminder text as in 3.24.0-beta1; no row shown
+  ticked that you did not tick; the last row clear of the navigation bar
+  with gesture and three-button navigation. Tick a row, scroll it away
+  and back: still struck through with its box off, and done in its
+  meeting.
+- [ ] Follow-ups, coming back: scroll half-way, long-press a row to open
+  its meeting and return with nothing changed: the same place, no
+  flicker. Tick an item, reopen it in its meeting and return: open and
+  tickable again.
+- [ ] Follow-ups, twins: with two action items of the same text in one
+  meeting, tick one: only that one is struck through, and "Action items →
+  share as text" (the share icon) still lists the other once. Tick
+  everything, leave and return: "Nothing outstanding".
+- [ ] Follow-ups with TalkBack: the task, the line under it and the box
+  are read, "Open meeting" is the long-press action, and focus stays on
+  the box after a tick. A list with positions may be announced too, which
+  is expected.
+- [ ] Storage and clean-up opened twice: the same totals, largest
+  recordings and warnings as in 3.24.0-beta1; on a library of 100 long
+  meetings or more, a clearly shorter wait the second time. Remove one
+  recording's audio: it leaves the list at once.
+- [ ] Weekly digest and pre-meeting brief, on a library with several
+  meetings on one day and a repeating title: the same meetings, order and
+  items as in 3.24.0-beta1. In the brief tick an open item, leave and
+  reopen: it is gone, and a newly generated brief does not name it as
+  open.
+- [ ] A phone with an 80 MB app heap and a caption import at the share
+  limit, which the home list leaves out: it is still in the weekly
+  digest, in its series' brief and, when it kept audio, in Storage.
+- [ ] With speaker identification on, name "Speaker 2" in a meeting of two
+  hours or more that kept its audio: the offer to save the voice appears
+  at once, and saving it works as before.
+
 Accessibility:
 
 - [ ] Run Accessibility Scanner on the home, recording, meeting detail
@@ -5330,7 +5746,8 @@ Accessibility:
   confirmation; from 3.21.0-beta1 also the Re-time words progress
   dialog and Settings' Word re-timing (English) row; from 3.23.0-beta1
   also the share question and the screen behind it, and Settings'
-  certificate line with its Forget certificate button.
+  certificate line with its Forget certificate button; from 3.25.0-beta1
+  also Follow-ups and the "Not recording" dialog.
   Check touch targets, missing labels and contrast (contrast was not part
   of this change).
 - [ ] TalkBack pass on a real device: start/pause/resume/stop a recording
@@ -5386,7 +5803,14 @@ Accessibility:
   7,772,744 bytes and `libmeetily_native_v82.so` 7,383,928 → 7,780,840
   (x86_64 `libmeetily_native.so`, not in the published APK, is
   8,494,120). The arm64 APK went from 27,400,412 bytes at 3.23.0-beta1
-  to 27,773,148. Every other
+  to 27,773,148. 3.25.0-beta1 adds no library, model or engine change,
+  only Kotlin, strings, a layout and a few lines of `llama_jni.c`, and
+  keeps the texts AndroidX, Material and the Play services libraries
+  bring in English only (`androidResources.localeFilters`), which should
+  save about 1.1 MB of the APK's uncompressed resource table (1,108,684
+  bytes measured in the 3.24.0-beta1 APK; little in a Play install, which
+  is split by language). Its size is filled in here after the first CI
+  build. Every other
   speech/AI model is
   downloaded in-app at runtime, so Play's size limits are a non-issue —
   but the listing should mention large optional downloads.
