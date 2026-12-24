@@ -3,6 +3,7 @@ package com.meetily.mobile.whisper
 import android.content.Context
 import android.net.Uri
 import com.meetily.mobile.data.TranscriptResume
+import com.meetily.mobile.data.TranscriptSegment
 import java.io.File
 
 /**
@@ -18,6 +19,32 @@ object AudioWindowExtractor {
 
     private const val SAMPLE_RATE = AudioFileDecoder.TARGET_RATE
     private const val MAX_WINDOW_MS = 20_000L
+
+    /** How many of a voice's lines [windowsOf] gives: enough to learn it from. */
+    private const val MAX_LINES = 3
+
+    /** The window of a line that no later offset ends, in ms. */
+    private const val LAST_LINE_MS = 8_000L
+
+    /**
+     * The windows, start and end in ms, of the first [MAX_LINES] of the
+     * lines at [indices] that have a place in the audio: each from its own
+     * offset up to that of the next line that has one. Nothing is looked at
+     * past the last one needed: a voice can have a thousand lines. Pure;
+     * unit-tested.
+     */
+    fun windowsOf(segments: List<TranscriptSegment>, indices: List<Int>): List<Pair<Long, Long>> =
+        indices.asSequence().mapNotNull { index ->
+            val start = segments.getOrNull(index)?.audioMs ?: return@mapNotNull null
+            val end = nextOffsetMs(segments, index + 1)?.takeIf { it > start } ?: (start + LAST_LINE_MS)
+            start to end
+        }.take(MAX_LINES).toList()
+
+    /** The audio offset of the first line from [from] on that has one; null when none has. */
+    private fun nextOffsetMs(segments: List<TranscriptSegment>, from: Int): Long? {
+        for (index in from until segments.size) segments[index].audioMs?.let { return it }
+        return null
+    }
 
     fun extract(context: Context, file: File, startMs: Long, endMs: Long): FloatArray? {
         val start = startMs.coerceAtLeast(0)
