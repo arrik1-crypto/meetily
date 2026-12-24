@@ -105,6 +105,36 @@ class KeepScreenOnTest {
         assertTrue(apply, "window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)" in apply)
     }
 
+    /** The screen may go off now, so it says that this ends nothing, where that is so. */
+    @Test
+    fun theNoteSaysTheScreenMayGoOffOnlyForTheMicrophone() {
+        val screen = source("RecordingActivity.kt")
+        val mode = function(screen, "private fun applyCaptureMode(")
+        assertTrue(mode, "service?.capturesDeviceAudio() ?: deviceAudioRequested" in mode)
+        assertTrue(
+            mode,
+            "if (deviceAudio) R.string.device_audio_only_note else R.string.audio_only_note" in mode
+        )
+        // One opened from the notification knows the session by its service
+        // alone, and asks as it attaches.
+        assertTrue("applyCaptureMode(svc.capturesAudioOnly())" in
+            function(screen, "private fun attachExistingSession("))
+        // A capture that has ended keeps the note that says so.
+        for (signature in listOf("private fun attachExistingSession(", "override fun onCaptureMode(")) {
+            val body = function(screen, signature)
+            val note = body.indexOf("applyCaptureMode(")
+            assertTrue(body, note in 0 until body.indexOf("applyDeviceAudioEndedUi()"))
+        }
+        val texts = listOf("", "app/", "android/app/")
+            .map { File(it + "src/main/res/values/strings.xml") }.first { it.exists() }.readText()
+        val microphone = texts.substringAfter("<string name=\"audio_only_note\">").substringBefore("<")
+        val device = texts.substringAfter("<string name=\"device_audio_only_note\">").substringBefore("<")
+        assertTrue(microphone, "while the screen is off" in microphone)
+        assertFalse(device, "screen" in device)
+        assertTrue(device, device.startsWith("Recording device audio."))
+        assertEquals(microphone.substringAfter(". "), device.substringAfter(". "))
+    }
+
     @Test
     fun theServiceSaysWhatTheSessionReallyCaptures() {
         val service = source("RecordingService.kt")

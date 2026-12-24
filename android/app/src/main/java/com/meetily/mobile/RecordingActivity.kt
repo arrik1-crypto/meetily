@@ -702,6 +702,9 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
 
     override fun onCaptureMode(audioOnly: Boolean) {
         applyCaptureMode(audioOnly)
+        // A live model that fails to load after the capture has ended comes
+        // through here too, and must not put "Recording" back.
+        applyDeviceAudioEndedUi()
         applyKeepScreenOn()
     }
 
@@ -718,6 +721,12 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
         findViewById<View>(R.id.transcriptHeading).visibility =
             if (audioOnly) View.GONE else View.VISIBLE
         audioOnlyPanel.visibility = if (audioOnly) View.VISIBLE else View.GONE
+        // Only the microphone records on once the screen goes off. What this
+        // screen was opened with is a guess until the session says.
+        val deviceAudio = service?.capturesDeviceAudio() ?: deviceAudioRequested
+        findViewById<TextView>(R.id.audioOnlyNote).setText(
+            if (deviceAudio) R.string.device_audio_only_note else R.string.audio_only_note
+        )
     }
 
     override fun onSegmentAppended(index: Int, segment: TranscriptSegment) {
