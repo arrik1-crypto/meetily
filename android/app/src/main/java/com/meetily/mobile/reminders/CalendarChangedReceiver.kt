@@ -12,6 +12,10 @@ import android.content.Intent
  * any app can send it. So this receiver does exactly one thing — re-read the
  * calendar and re-arm, which is idempotent — and ignores every other action.
  * The internal alarm actions live in the non-exported [ReminderReceiver].
+ *
+ * Off unless meeting nudges are on (Reminders.scheduleNextCalendarNudge
+ * switches it), so that a calendar change starts the app only when there is
+ * a nudge to arm.
  */
 class CalendarChangedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

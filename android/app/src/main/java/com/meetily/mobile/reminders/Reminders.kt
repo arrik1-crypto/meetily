@@ -2,8 +2,10 @@ package com.meetily.mobile.reminders
 
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import com.meetily.mobile.data.ActionItem
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.CalendarHelper
@@ -676,6 +678,7 @@ object Reminders {
      * that were deleted or moved cannot leave a stale alarm behind.
      */
     fun scheduleNextCalendarNudge(context: Context) {
+        quietly { switchCalendarReceiver(context) }
         val manager = alarmManager(context)
         // Always clear every slot first: re-arming is the only thing that
         // keeps the armed set in step with a calendar that changes all day.
@@ -725,6 +728,42 @@ object Reminders {
         // A work calendar gains and moves meetings all day; without a periodic
         // sweep the armed set only refreshes when the app happens to start.
         scheduleRefresh(context)
+    }
+
+    /**
+     * Lets Android start the app for a calendar change
+     * ([CalendarChangedReceiver]) while meeting nudges are on, and only
+     * then: a phone's calendar changes all day, and each change would start
+     * the app to do nothing. The receiver is off in the manifest; this is
+     * the one place it is switched, reached by every start of the app (so
+     * also by the first one after an update) and by Settings' Save. The
+     * setting is read under the lock: the start's thread and the save's can
+     * be here together, and the one that read the older setting must not
+     * have the last word.
+     */
+    @Synchronized
+    private fun switchCalendarReceiver(context: Context) {
+        val receiver = ComponentName(context, CalendarChangedReceiver::class.java)
+        val packages = context.packageManager
+        val state = calendarReceiverState(
+            AppSettings(context).meetingNudges, packages.getComponentEnabledSetting(receiver)
+        ) ?: return
+        packages.setComponentEnabledSetting(receiver, state, PackageManager.DONT_KILL_APP)
+    }
+
+    /**
+     * What [CalendarChangedReceiver] has to be set to, null when [current]
+     * is that already, which is nearly always. Off is the manifest's own
+     * state rather than an explicit one: that one would outlast going back
+     * to a version whose manifest has the receiver on. Pure; unit-tested.
+     */
+    internal fun calendarReceiverState(nudgesOn: Boolean, current: Int): Int? {
+        val wanted = if (nudgesOn) {
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        } else {
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        }
+        return wanted.takeIf { it != current }
     }
 
     /** Arms the nudges' [Approach] step at [atMs], or clears it when null. */
