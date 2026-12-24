@@ -4,8 +4,8 @@ Everything needed to take Recap from this repo to the Play Store, in order.
 App ID: **com.recap.mobile** (permanent). Current release:
 **3.25.0-beta1** (versionCode 120), targetSdk 36 (Android 16): four bug
 fixes and the improvements the owner approved from an efficiency review,
-each reviewed and fixed, none run on a phone yet, and not built by CI yet
-(section 11, Version and build). A recording says so when its audio
+each reviewed and fixed, built by CI (section 11, Version and build),
+and none run on a phone yet. A recording says so when its audio
 cannot be saved, instead of being lost without a word, and warns when
 space runs low; the recording screen may turn off unless there is
 something to watch or a locked screen would end the capture. On-device
@@ -1617,26 +1617,36 @@ Work through it before the first targetSdk 36 upload to any track.
   three lanes (recording, on-device AI, library) and the build changes in
   one push, as for every release: a push without the bump would replace
   the v3.24.0-beta1 release's APK with this release's code.
-- [ ] Run CI on the 3.25.0-beta1 release commit. Not built yet: the run
-  number, the count of unit tests, the APK's size, SHA-256 and signer and
-  its manifest are filled in here after the first build. What to read in
-  it: `testReleaseUnitTest` (2,317 JVM tests passed locally on the merged
-  code, up from 2,172 at 3.24.0-beta1); "Check engine source archives"
-  says "matches the recorded SHA-256" for both engines (the same two
-  commits as 3.24.0-beta1) and the pair step prints the same three lines;
-  `llama_jni.c` compiles with the NDK for all three native builds (it
-  changed: the cache type and the reply kept for the next prompt; so far
-  only an x86 desktop build of it has run), and the export check passes
-  with the same 18 `Java_` names per library, since `initModel` gained an
-  argument, not a name; `lintVital` and aapt on the Follow-ups layout,
-  now a recycled list, and on the new strings. On the APK: only English
-  texts (`aapt2 dump configurations` lists no other language), which
-  should save about 1.1 MB (expected from 3.24.0-beta1's resource table,
-  not confirmed yet), the CalendarChangedReceiver
-  `android:enabled="false"` in the manifest, and otherwise the
-  permissions and services of 3.24.0-beta1. In the publish job, which no
-  longer checks anything out: the release `v3.25.0-beta1` and its asset
-  are created, and the branch gets no commit.
+- [x] Run CI on the 3.25.0-beta1 release commit (done 2026-12-24. Run
+  51528336923, on the push of `97e357a`, the merged code, passed its
+  build, sign and publish jobs and created the prerelease v3.25.0-beta1
+  on that commit. Run 51533786924, on the push of `7a39311`, which adds
+  this documentation, the two corrected sentences of the privacy policy
+  in the app and one small Storage fix, passed every job too and replaced
+  the release's APK. The `v3.25.0-beta1` tag stays on `97e357a`; the
+  release notes name `7a39311`. That APK is 26,679,516 bytes
+  (3.24.0-beta1's: 27,773,148), SHA-256
+  `462879b24d5e91bad439a1cf0e08e394c3484ff4f23493cbc5e3b4d29fa91e93`,
+  signed with the upload key, certificate SHA-256 `83:97:D1:…:0C:9B:F0:34`
+  (v2); its manifest is com.recap.mobile, versionCode 120, versionName
+  3.25.0-beta1, minSdk 26, targetSdk 36, with every permission and
+  service identical to 3.24.0-beta1's and CalendarChangedReceiver
+  `android:enabled="false"`; its resource table holds no other language
+  than English. The branch got no commit from either run). What was read
+  in it: `testReleaseUnitTest` (every JVM test passed; the log prints no
+  count, locally there are 2,318, up from 2,172 at 3.24.0-beta1); "Check
+  engine source archives" says "matches the recorded SHA-256" for both
+  engines (the same two commits as 3.24.0-beta1) and the pair step prints
+  the same three lines; `llama_jni.c` compiles with the NDK for all three
+  native builds (it changed: the cache type and the reply kept for the
+  next prompt; only an x86 desktop build of it has run), and the export
+  check passes with the same 18 `Java_` names per library, since
+  `initModel` gained an argument, not a name; `lintVital` and aapt on the
+  Follow-ups layout, now a recycled list, and on the new strings. The APK
+  is 1,093,632 bytes smaller, nearly all of it the resource table's other
+  languages. The publish job, which no longer checks anything out, passed
+  both ways: it created the release in the first run and replaced its
+  asset and notes in the second.
 - [ ] Run the release gates of 3.25.0-beta1 on phones (Device checks
   below, its four groups; DEVICE_TEST_PLAN.md section 7) before any Play
   upload. A recording's audio: an ordinary 10-minute recording plays from
@@ -3888,7 +3898,8 @@ Storage, Remove audio, automatic clean-up and multi-select (3.18.0-beta1):
   anywhere; with the automatic accuracy check on, the model it would use
   is not listed. Tapping it while a recording, import, summary or model
   download runs deletes nothing and says to try again once that has
-  finished.
+  finished; a recording that has stopped and waits for Finish, as on a
+  full phone, does not count.
 - [ ] On a meeting with audio, ⋮ → Remove audio (keep transcript): the
   confirmation lists what stops working. After confirming, playback stops,
   the player bar and Audio tab disappear, the transcript stays, the
@@ -5806,14 +5817,13 @@ Accessibility:
   to 27,773,148. 3.25.0-beta1 adds no library, model or engine change,
   only Kotlin, strings, a layout and a few lines of `llama_jni.c`, and
   keeps the texts AndroidX, Material and the Play services libraries
-  bring in English only (`androidResources.localeFilters`), which should
-  save about 1.1 MB of the APK's uncompressed resource table (1,108,684
-  bytes measured in the 3.24.0-beta1 APK; little in a Play install, which
-  is split by language). Its size is filled in here after the first CI
-  build. Every other
-  speech/AI model is
-  downloaded in-app at runtime, so Play's size limits are a non-issue —
-  but the listing should mention large optional downloads.
+  bring in English only (`androidResources.localeFilters`), which took the
+  APK's uncompressed resource table from 1,832,448 to 727,548 bytes in the
+  first CI build (little changes in a Play install, which is split by
+  language). The arm64 APK is 26,679,516 bytes (run 51533786924). Every
+  other speech/AI model is downloaded in-app at runtime, so Play's size
+  limits are a non-issue — but the listing should mention large optional
+  downloads.
 - **Native engines**: llama.cpp v1.1.1 (commit
   `1579b02545274244eb159d204218d8dfab37baf0`) and whisper.cpp at master
   commit `140136efff9100c7888b276182073c138c4e4fde` (from 3.24.0-beta1;

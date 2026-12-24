@@ -12,13 +12,12 @@ merged on this branch (`97e357a`; the commits are in D). It fixes the
 silent loss of a recording in code: a recording whose audio could not be
 saved used to go on showing "Recording" and could end as an empty
 meeting; now it says so and stops, or goes on with its live words. Its
-phone gates are open (A18). **3.25.0-beta1 has not been built yet**: the
-rows about its CI run and its APK (B3) are filled in after the first
-build. 3.24.0-beta1 (versionCode 119: llama.cpp v1.1.1 with whisper.cpp
-`140136ef`, library loading in bounded memory, and the microphone off
-during a pause) is the previous release; CI built and published it, and
-nothing in it has run on a phone either. This file is a snapshot:
-PLAY_RELEASE.md remains the source of truth.
+phone gates are open (A18). CI has built and published it (D, the
+3.25.0-beta1 table). 3.24.0-beta1 (versionCode 119: llama.cpp v1.1.1 with
+whisper.cpp `140136ef`, library loading in bounded memory, and the
+microphone off during a pause) is the previous release; CI built and
+published it, and nothing in it has run on a phone either. This file is a
+snapshot: PLAY_RELEASE.md remains the source of truth.
 
 **Where the items come from.** Sections 1 to 10 of PLAY_RELEASE.md have no
 checkboxes, so every open item is in section 11. Some prose steps in
@@ -29,10 +28,12 @@ words, not by line number: line numbers move with every edit.
 **How each item was checked.** Against:
 - the merged app code of 3.25.0-beta1 (`97e357a`: the three lanes, the
   build changes and the bump) and its JVM tests, compiled and run locally
-  as described for 3.24.0-beta1 below: 2,317 tests passed, up from 2,172.
-  CI has not built it yet (B3), so no resource, lint, R8 or NDK step has
-  run on it: the new `llama_jni.c` lines were built and run on an x86
-  desktop only;
+  as described for 3.24.0-beta1 below: 2,318 tests passed with the
+  last fix (`7a39311`), up from 2,172. The new `llama_jni.c` lines were
+  run on an x86 desktop only;
+- the first two CI builds of 3.25.0-beta1 (D, its table): runs
+  51528336923 on `97e357a` and 51533786924 on `7a39311` passed their
+  build, sign and publish jobs on 2026-12-24;
 - for 3.24.0-beta1, the app code at `cf4c981` (3.23.0-beta1 plus the three
   merges and the bump), and its JVM tests, compiled and run locally against
   Android's implementation jar and hand-written AndroidX stubs (2,172 tests
@@ -59,15 +60,15 @@ words, not by line number: line numbers move with every edit.
   mode (3.22.1 and 3.28.3) on the two engines' fetched sources, and in
   Build Android APK by the two CI builds above; the release workflow's
   copy has not run yet (B1). 3.25.0-beta1 changes one part of it, Build
-  Android APK's publish job (no checkout, no commit to the branch), which
-  B3 checks.
+  Android APK's publish job (no checkout, no commit to the branch); it
+  passed in both of that release's builds.
 
 GitHub Actions was turned off for the repository from 2026-12-11 (the
 push of `cf4c981` started no build) until the owner turned it back on
 on 2026-12-16. Since then the two CI builds above have built
 3.24.0-beta1 and published its APK, and both engine digests are
-recorded and confirmed. 3.25.0-beta1 keeps the same engines and digests
-and has not been built by CI yet (B3). No AAB has ever been built by CI
+recorded and confirmed. 3.25.0-beta1 keeps the same engines and digests,
+and both of its CI builds matched them. No AAB has ever been built by CI
 (B1, the dry run, waits for the owner's go-ahead), and nothing in
 3.24.0-beta1 or 3.25.0-beta1 has run on a phone.
 
@@ -94,17 +95,17 @@ and has not been built by CI yet (B3). No AAB has ever been built by CI
 | Class | Open checklist items | Prose steps (sections 1–10) | Not in the checklist |
 |---|---|---|---|
 | A. Blocks, owner only | 13 | 7 | 1, plus the device pass and its gates and release checks (A18) |
-| B. Blocks, Claude can do | 3 | 0 | 0 |
+| B. Blocks, Claude can do | 2 | 0 | 0 |
 | C. Can wait | 92 (C1: 35, C2: 57) | 0 | 5 known leftovers, plus the Accessibility checks in C1 |
 | D. Stale or done | 12 | 4 | 0 |
-| **Total** | **120** | **11** | |
+| **Total** | **119** | **11** | |
 
-3.25.0-beta1 adds 7 items (1 in A, 1 in B, 3 in C1, 1 in C2, and 1 now
-ticked, so 6 of them are open): in A, its release gates on phones (A18);
-in B, the CI run of its release commit (B3); in C1, the decisions on
-audio that cannot be saved and on the screen during a recording, and the
-review of its strings; in C2, the on-device AI decision. The ticked one
-is the version bump (`5ef4759`). The dry-run item (B1) now names the
+3.25.0-beta1 adds 7 items (1 in A, 3 in C1, 1 in C2, and 2 now ticked,
+so 5 of them are open): in A, its release gates on phones (A18); in C1,
+the decisions on audio that cannot be saved and on the screen during a
+recording, and the review of its strings; in C2, the on-device AI
+decision. The ticked ones are the version bump (`5ef4759`) and the CI run
+of its release commit (D). The dry-run item (B1) now names the
 3.25.0-beta1 commit.
 
 3.24.0-beta1 added 9 items (1 in A, 3 in C1, 2 in C2, and 3 now ticked,
@@ -136,9 +137,9 @@ Not triaged here:
   A18). Run [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md) instead (A18): it
   condenses them into one pass, and says which ones a step covers in
   full.
-- The 23 items already ticked in section 11 (the version bumps from
-  3.22.0-beta1 to 3.25.0-beta1 among them, and the five that D lists as
-  resolved for 3.24.0-beta1).
+- The 24 items already ticked in section 11 (the version bumps from
+  3.22.0-beta1 to 3.25.0-beta1 among them, the one that D lists as
+  resolved for 3.25.0-beta1 and the five for 3.24.0-beta1).
 
 ## A. Owner only, in the order to do them
 
@@ -376,8 +377,8 @@ Not triaged here:
     Version and build, "Run the release gates of 3.25.0-beta1 on phones"
     and "Run the release gates of 3.24.0-beta1 on phones"; §11 Device
     checks, through DEVICE_TEST_PLAN.md)
-    - Do: run DEVICE_TEST_PLAN.md on the 3.25.0-beta1 build, once CI has
-      built it (B3), on one arm64
+    - Do: run DEVICE_TEST_PLAN.md on the 3.25.0-beta1 build (the
+      release asset, from `7a39311`), on one arm64
       Android 15 or 16 phone with dot-product instructions and 6 GB of
       RAM or more, plus the
       extra phones its sections 6 and 7 name where you have them, and
@@ -519,7 +520,7 @@ Not triaged here:
 1. **Dry-run the release workflow and inspect the first AAB** (§11 Version
    and build, "Dry-run the release workflow", and the 16 KB item)
    - Do: push a dry-run tag, `android-v3.25.0-beta1-dryrun`, on the
-     3.25.0-beta1 commit once its branch build is green (B3) and the
+     3.25.0-beta1 commit `7a39311`, whose branch build is green, once the
      owner agrees to a signed build with the stored key, and preferably
      after A5 to A7, so that the run also shows that the environment lets
      a release tag through. It was never pushed for 3.24.0-beta1;
@@ -555,21 +556,6 @@ Not triaged here:
      `docs/privacy-policy.md` (both places for each), run the local checks
      and CI. That commit, not an earlier one, is the one to tag for A19.
    - Why: both values are compiled into the app.
-3. **Run CI on the 3.25.0-beta1 release commit** (§11 Version and build,
-   "Run CI on the 3.25.0-beta1 release commit"; before A18 and B1)
-   - Do: push the three lanes, the build changes and the bump together,
-     and read the `Build Android APK` run as that item lists: the unit
-     tests (2,317 locally), both engine archives matching their recorded
-     digests, the NDK build of the changed `llama_jni.c`, the export
-     check, lint and aapt, and the publish job, which now checks nothing
-     out and must create the release `v3.25.0-beta1` with its asset and
-     commit nothing to the branch. Then fill in PLAY_RELEASE.md (that
-     item, and the APK's size under Notes and gotchas),
-     DEVICE_TEST_PLAN.md (the APK's SHA-256 and commit) and this file.
-   - Result: not run yet. Run number, test count, APK size, SHA-256,
-     signer and manifest: after the first build.
-   - Why: nothing of 3.25.0-beta1 has been through Gradle, lint, aapt, R8
-     or the NDK, and the phone checks need its APK.
 
 ## C. Can wait
 
@@ -739,7 +725,7 @@ it is"; one line each on why):
 
 ## D. Stale or already done
 
-### Fixed in code for 3.25.0-beta1 (phone gates open, not built yet)
+### Fixed in code for 3.25.0-beta1 (phone gates open)
 
 None of these was an item of section 11 before; they come from the
 efficiency review. The code is done and covered by unit tests, and the
@@ -753,8 +739,8 @@ gates in A18 decide whether each works on a phone.
 
 The 3.25.0-beta1 commits, for reference. On the Android branch they come in
 this order: the two build changes, the library lane's merge, the bump, the
-on-device AI lane's merge and the recording lane's merge; the merge of this
-documentation is last.
+on-device AI lane's merge and the recording lane's merge; then the merge of this
+documentation and the Storage fix.
 
 | Commit | Area |
 |---|---|
@@ -779,7 +765,14 @@ documentation is last.
 | 35a27e4 | Recording, review fix: Discard leaves no audio, whatever the encoder is doing |
 | 1c8392f, ccd7134, 4b036b4 | Recording, review fixes: the messages about space beside a live model that did not load, on the home screen, and under the clock |
 | dfd108f, e22387c | Recording, review fixes: tests |
-| 97e357a | Merge of the recording lane |
+| 97e357a | Merge of the recording lane; the first CI build |
+| 7a39311 | Storage can delete unused models once a recording has stopped and waits for Finish; the published build |
+
+### Resolved for 3.25.0-beta1 (ticked in section 11)
+
+| Item | Evidence |
+|---|---|
+| *Was B3*: Run CI on the 3.25.0-beta1 release commit (§11 Version and build) | Run 51528336923 on `97e357a` and run 51533786924 on `7a39311` (both 2026-12-24) passed their build, sign and publish jobs: the unit tests, `lintVital`, R8, the NDK build of the changed `llama_jni.c` for all three native builds with the expected 12 deprecation warnings, both engine archives matching their recorded digests, three `ggml pair (…): 121 files identical, set SHA-256 b2bc66c3…` lines, the export check (18 names per library) and the baseline profile check. The publish job, now without a checkout, created the prerelease v3.25.0-beta1 and in the second run replaced its asset; the branch got no commit. The APK is 26,679,516 bytes (1,093,632 fewer than 3.24.0-beta1's), SHA-256 `462879b2…` (in full in PLAY_RELEASE.md), signed with the upload key; permissions and services are those of 3.24.0-beta1, and the calendar receiver is off by default. No AAB has been built (B1) and nothing has run on a phone (A18). |
 
 ### Resolved for 3.24.0-beta1 (ticked in section 11)
 
@@ -946,7 +939,7 @@ the version bump comes after it.
 | Run CI on `b4/integration` | Superseded: every build from 3.18.0-beta1 to 3.21.0-beta1 contains Batch 4 and built green. |
 | Watch Batch 3's first KleidiAI CI run | Run 45216817663 restored KleidiAI v1.32.0 from the cache, its MD5 check printed "OK", and neither configure downloaded it. |
 | The 5 new JNI exports pass NativeExportsTest and `check_jni_exports.py` | All five are in `cpp/jni_exports.txt`; the check printed "OK" with 18 `Java_` exports per library. |
-| Run CI on the branch you merge | Done for 818d523, for 3.22.0-beta1 (`cb0f186`), for 3.23.0-beta1 (`a12c5d7`) and for 3.24.0-beta1 (`bcc1c51`, and again on `6f31aef`; D, its table). For 3.25.0-beta1 it is B3. |
+| Run CI on the branch you merge | Done for 818d523, for 3.22.0-beta1 (`cb0f186`), for 3.23.0-beta1 (`a12c5d7`) and for 3.24.0-beta1 (`bcc1c51`, and again on `6f31aef`; D, its table). For 3.25.0-beta1: `97e357a` and `7a39311` (D, its table). |
 | Record the export after-figures | Superseded, not recorded: Batch 5 merged those libraries, and `ACCELERATION_FINDINGS.md` records the merged library's file sizes only, not the `.dynsym`, `.dynstr` or relocation figures. Run 45216817663 has them if wanted (arm64: 18 exports; `.dynsym` 4,824; `.dynstr` 2,807 or 2,811; `.gnu.hash` 136). |
 | Network state permission | Nothing to do: the network-state line is in both copies of the policy (`docs/privacy-policy.md` and `privacy_policy_body`), and from 3.23.0-beta1 both also say it is read to recognise the networks confirmed for a plain-http AI address, with a fingerprint of each kept on the phone. Still no declaration and no Data safety change. |
 | Republish the privacy policy with a new date | Does not apply yet: the policy has never been published (the GitHub API reports `has_pages=false`, and the placeholders are still there). Both copies carried every change from 3.16 to 3.22.0-beta1, checked word by word (PrivacyPolicyDriftTest compares only the section headings and the two placeholders); 3.23.0-beta1's docs commit changed both together, under the same headings, and so did the refresh for the review fixes, 3.24.0-beta1's docs commit (the home list's card cache, and the microphone during a pause) and 3.25.0-beta1's (which screens use that list). |

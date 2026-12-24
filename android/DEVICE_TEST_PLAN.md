@@ -14,9 +14,10 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
   permissions. Use the v3.25.0-beta1 release APK: the asset
   `meetily-android.apk` of the `v3.25.0-beta1` GitHub prerelease
   (arm64-v8a only), the only place CI publishes it (from this release the
-  APK is no longer on the branch). It has not been built yet: its
-  SHA-256 and the commit it was built from go here after the first build,
-  and until then are in the release's notes. It is signed with the upload
+  APK is no longer on the branch). It is built from `7a39311` (run
+  51533786924, 2026-12-24), 26,679,516 bytes, SHA-256
+  `462879b24d5e91bad439a1cf0e08e394c3484ff4f23493cbc5e3b4d29fa91e93`;
+  the release's notes give both. It is signed with the upload
   key and reports versionCode 120. The x86_64 APK is only in the
   `meetily-android-apk` workflow artifact of its run. For the engine
   gates use a phone that loads `libmeetily_native_v82.so` (tag
