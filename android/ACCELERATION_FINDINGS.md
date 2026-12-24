@@ -56,9 +56,9 @@ Baseline, verified in this repo:
     544 MB at most against the 640 budgeted for the 1.5B, so no badge,
     window or suggestion moved (`DeviceFitTest` holds the arithmetic).
   - *To settle on a phone:* the same meeting summarised by 3.24.0-beta1
-    and 3.25.0-beta1 with Qwen 2.5 1.5B, comparing seconds per prompt
-    token (the prompt itself can be longer now) and peak PSS
-    (PLAY_RELEASE.md, Device checks).
+    and 3.25.0-beta1 with Qwen 2.5 1.5B, comparing the time by prompt
+    size (the prompt itself can be longer now; the `prompt:` log lines
+    give bytes) and peak PSS (PLAY_RELEASE.md, Device checks).
 - **Less work rather than faster kernels (2026-11, Batch 3; neither
   measured on a phone):** the Silero speech gate (`SpeechGate.kt`,
   `SileroVad.kt`) drops chunks that pass the loudness check but hold no

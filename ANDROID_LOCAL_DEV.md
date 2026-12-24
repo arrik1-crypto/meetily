@@ -38,7 +38,8 @@ Exact versions, taken from the build files rather than guessed:
 | NDK | **27.0.12077973** | exact — whisper.cpp/llama.cpp are compiled |
 | CMake | **3.22.1** | exact |
 
-Android Studio (Ladybug or newer) installs all of it through
+Android Studio (Meerkat Feature Drop, 2024.3.2, or newer: older ones do not
+open AGP 8.10 projects) installs all of it through
 **SDK Manager → SDK Tools**; tick *NDK (Side by side)* and *CMake* and pick
 those versions. Command-line only:
 

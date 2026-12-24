@@ -237,9 +237,10 @@ import the backup. After that, updates install in place.
 
 Push a tag named `android-v<versionName>` on the commit to release, from
 any branch. For 3.25.0-beta1 tag a commit that has its version bump
-(`5ef4759`) and everything merged after it (`97e357a` or later), once its
-branch build is green; both engine digests are recorded there, unchanged
-since `6f31aef` (Engine sources, below):
+(`5ef4759`), the merged code (`97e357a`) and this documentation, which
+also updates the privacy policy inside the app, once its branch build is
+green; both engine digests are recorded there, unchanged since `6f31aef`
+(Engine sources, below):
 
 ```bash
 git tag android-v3.25.0-beta1 <release commit>
@@ -1560,8 +1561,8 @@ strongest conversion line this app has.
   KV)`, whose ending names the attention cache's type from 3.25.0-beta1
   (`F16 KV` or `q8_0 KV`), each
   prompt's `prompt: ... bytes, ... msgs, jinja=1, spans=..., guarded=...`
-  (from 3.25.0-beta1 also for prompts that are only being measured, so
-  one long summary writes dozens),
+  (also for a prompt that is only being measured, which 3.25.0-beta1
+  does more often, so one long summary writes dozens),
   `prompt: N message span(s) spelled a control token; tokenised them as
   plain text` when meeting text spelled one, and `reusing N cached prompt
   tokens of M`; from 3.24.0-beta1, on a phone without dot product running
@@ -3444,7 +3445,8 @@ says what it costs.
     than about half a second after Finish.
   - When the encoder is so slow to start that the file is not closed
     within 3 s of Finish, the audio is saved but its transcript has to be
-    started by hand.
+    started by hand. When it never starts and Finish comes before Recap
+    has noticed, the meeting is left without audio, and nothing says so.
   - An encoder or storage slower than the sound, or a media service that
     is away around Finish, can still drop some audio without a word;
     stopping the recording would lose more.
@@ -3479,8 +3481,9 @@ says what it costs.
   re-timing words do not, as before); with a 4,096-token window (every
   model of 3B and more, and Qwen 2.5 1.5B on a 4 GB phone) each section's
   notes are shorter from about ten sections on, and beyond about eight
-  hours of English, or in Ask beside very long notes or earlier answers,
-  the middle of them is still left out, which Recap does not say; and
+  hours of English, or beside very long notes of the user's own (and, in
+  Ask, long earlier answers), the middle of them is still left out, which
+  Recap does not say; and
   prompts put together before a model is loaded (Ask your library, the
   digest, the pre-meeting brief, speaker, topic and Catch me up windows)
   still go by an estimate that is too generous for scripts such as
@@ -3492,7 +3495,8 @@ says what it costs.
   (`services_storage_full_*`, `services_not_saved_*`,
   `services_nothing_saved_*`, `services_space_*`,
   `services_audio_lost_*` and `services_start_refused_*` in
-  `strings_services.xml`), the home screen's caption once a recording
+  `strings_services.xml`, with the notification's own lines under
+  `services_notif_*`), the home screen's caption once a recording
   has stopped, "Recording stopped — tap to return"
   (`orb_stopped_caption`), and the note under the clock, for the
   microphone (`audio_only_note`: "Recording audio, also while the screen
@@ -5287,8 +5291,8 @@ and fifth items below. DEVICE_TEST_PLAN.md section 6.E has the steps.
   meminfo com.recap.mobile` every second from tap to end). Flag a
   slowdown over 15% or a PSS rise over 10%. On a 3.25.0-beta1 build,
   Qwen 2.5 1.5B has about 105 MB more attention cache on purpose, and
-  prompts can be longer than before: compare the time per prompt token
-  (the `prompt:` lines give the sizes), not only the total. Time a Whisper
+  prompts can be longer than before: compare the time by prompt size (the
+  `prompt:` lines give bytes), not only the total. Time a Whisper
   Small Q import of a 10-minute file. Gemma 4 E4B on P2: no low-memory kill
   (`lowmemorykiller` or `am_kill` in logcat) during a 30-minute meeting's
   summary. On P3: a summary with each of Qwen 2.5 0.5B and Gemma 3 1B,
@@ -5624,9 +5628,10 @@ section 7.A has the steps.
   from the middle` line, no crash or low-memory kill, and the summary
   mentions something said around the middle of the meeting.
 - [ ] Gate: the same meeting on 3.24.0-beta1 and on this build. Time from
-  Summarise to the finished summary, with the sizes in the `prompt:`
-  lines: reading takes clearly less time per token here. The prompt can
-  be longer, so compare per token.
+  Summarise to the finished summary, with the prompt's size in bytes from
+  the `prompt:` lines: the same amount of prompt is read in clearly less
+  time here. The prompt can be longer, so compare by size, not only the
+  total.
 - [ ] Gate: three questions in a row on that meeting, reading each answer
   for about 2 minutes with the screen on: no new `local model loaded`
   line between them, `reusing N cached prompt tokens of M` with N close
@@ -5646,9 +5651,11 @@ section 7.A has the steps.
 - [ ] A 3B or larger model (a 4,096-token window): a 12-minute meeting
   gives a complete answer (note the time: the prompt is fuller than in
   3.24.0-beta1).
-- [ ] A Chinese, Japanese or Thai meeting of 40 minutes or more: the
-  progress counts sections, there is no "(section notes unavailable)",
-  and the summary covers beginning, middle and end.
+- [ ] A Chinese, Japanese or Thai meeting of an hour or more: the
+  progress counts sections (one that fits a single pass, up to about
+  12,000 characters of Chinese with the 8,192-token window, counts none),
+  there is no "(section notes unavailable)", and the summary covers
+  beginning, middle and end.
 - [ ] A failed question: make Ask fail (an endpoint address that does not
   answer, or the on-device model deleted), put it right and ask again.
   The first question keeps "Couldn't get an answer: …" under it, also

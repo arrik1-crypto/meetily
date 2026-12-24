@@ -31,8 +31,9 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
   more); and nudges, unused models and Follow-ups (7.L1 to 7.L4); and
   S1.3, S1.4 and S1.6 (installing over 3.24.0-beta1, and the
   leftover-file sweep on that updated phone), which sit in 1.1 because
-  they need the previous build installed first. Parts of 7.A2 and 7.L1
-  start on that build too.
+  they need the previous build installed first. Part of 7.A2 runs on that
+  build, and 7.L1 on the phone updated from it, before 1.2's clean
+  install.
 - **Release gates of 3.24.0-beta1, still open:** none of its changes has
   run on a phone either (CI has built them, the engines with the NDK),
   and 3.25.0-beta1 carries them all, so run them on its build. They block
@@ -61,16 +62,16 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
   build you finally upload.
 - **Budget:** about 6 to 7 hours for the core path, best split over two
   days, plus model downloads and making and restoring the large test
-  library: the gates of 3.24.0-beta1 and of 3.25.0-beta1 add about an
-  hour and a half each to the 3 hours before them. Items
-  marked **(+)** are extras: skip them first. With only 90 minutes, do
-  1.1 (it holds three release checks), 1.2 to 1.5 of Setup, P0-1 to
-  P0-5 (P0-4 is an engine gate), then 7.R1 to 7.R4 (with 7.S1), 7.S2 and
-  7.A1; then, in a second session, 6.M1, 6.M3, 6.M7 and 6.E4 and the rest
-  of section 7. The other gates of section 6 need a session of their own
-  (the model downloads of 6.E and the test library of 6.L), and so do
-  P0-12, P1-14 and P1-15. That order puts what decides the release first,
-  then the paths where a failure would lose data or stop a recording.
+  library: the gates of 3.24.0-beta1 and of 3.25.0-beta1 add about an hour
+  and a half each to the 3 hours before them. Items marked **(+)** are
+  extras: skip them first. With only 90 minutes, do 1.1 (it holds three
+  release checks) with 7.L1, 1.2 to 1.5 of Setup, P0-1 to P0-5 (P0-4 is an
+  engine gate), then 7.R1 to 7.R4 (with 7.S1), 7.S2 and 7.A1; then, in a
+  second session, 6.M1, 6.M3, 6.M7 and 6.E4 and the rest of section 7. The
+  other gates of section 6 need a session of their own (the model downloads
+  of 6.E and the test library of 6.L), and so do P0-12, P1-14 and P1-15.
+  That order puts what decides the release first, then the paths where a
+  failure would lose data or stop a recording.
 
 | Part | Core | With (+) |
 |---|---|---|
@@ -267,14 +268,14 @@ openssl x509 -in cert2.pem -noout -fingerprint -sha256
 socat -v OPENSSL-LISTEN:8443,reuseaddr,fork,cert=cert.pem,key=key.pem,verify=0 TCP:127.0.0.1:11434
 ```
 
-- [ ] **S0.5 Save the helpers for section 5.** `make_reminders.py` writes a
-  plain backup holding one meeting whose action items have reminders, at
-  times counted from the moment you run it (5.C runs it).
+- [ ] **S0.5 Save the helpers for sections 5 and 7.** `make_reminders.py`
+  writes a plain backup holding one meeting whose action items have
+  reminders, at times counted from the moment you run it (5.C runs it).
   `make_meetings.py` writes a plain backup of many meetings with one
   reminder each, or one meeting with a very long task (5.C6 to 5.C8 and
-  5.I8, (+) only). The caption files are for 5.A5 (+) only. All three were run
-  on a computer while this plan was written; no phone has read what they
-  make yet.
+  5.I8, (+) only, and 7.L4). The caption files are for 5.A5 (+) only. All
+  three were run on a computer while this plan was written; no phone has
+  read what they make yet.
 
 ```bash
 cd ~/recap-test
@@ -340,20 +341,19 @@ EOF
 ```
 
 - [ ] **S0.6 Make the large test library (for 6.L; about 10 minutes).**
-  From the repository root:
-  `python3 android/scripts/make_test_backup.py --hours 3000 --captions 20 ~/recap-test/library.zip`
-  writes a plain, unencrypted Recap backup of made-up meetings: 3,000
-  one-hour recorded meetings (about 220 KB each, every word timed,
-  eight hours apart going back from now) and 20 meetings the size of a
-  caption import at the share limits (about 6 MB each), about 800 MB
-  unpacked; `--hours 1000 --captions 0` makes a quicker one. It uses
-  Python's standard library only and sends nothing anywhere. **Restore
-  it only on a test phone or a test profile** (a separate Android user
-  with nothing of yours in it), never on a phone or profile with real
-  meetings: the only way back is deleting thousands of meetings. For
-  6.L11 and 6.L14 also make caption files at the share limits, just
-  under 4 MB and 200,000 lines each, to share one at a time later (one
-  share takes at most 200,000 lines in all):
+  From the repository root: `python3 android/scripts/make_test_backup.py
+  --hours 3000 --captions 20 ~/recap-test/library.zip` writes a plain,
+  unencrypted Recap backup of made-up meetings: 3,000 one-hour recorded
+  meetings (about 220 KB each, every word timed, eight hours apart going
+  back from now) and 20 meetings the size of a caption import at the share
+  limits (about 6 MB each), about 800 MB unpacked; `--hours 1000 --captions
+  0` makes a quicker one. It uses Python's standard library only and sends
+  nothing anywhere. **Restore it only on a test phone or a test profile**
+  (a separate Android user with nothing of yours in it), never on a phone
+  or profile with real meetings: the only way back is deleting thousands of
+  meetings. For 6.L11, 6.L14 and 7.L10 also make caption files at the share
+  limits, just under 4 MB and 200,000 lines each, to share one at a time
+  later (one share takes at most 200,000 lines in all):
 
 ```bash
 mkdir -p ~/recap-test/bigcaps && cd ~/recap-test/bigcaps
@@ -391,33 +391,33 @@ otherwise these release checks stay open.
   **Expect:** "Backup saved"; the picker suggests
   `recap-backup.recapbak`. This file is your way back in W4.
   Covers: setup.
-- [ ] **S1.2a Build a small library on 3.24.0-beta1.** Push the test
-  files first (1.3's command). `adb uninstall com.recap.mobile; adb
-  install old.apk`, open it, **Choose later**. Download Whisper Base in
-  Settings → Transcription; in Settings → Summaries turn "Use an LLM for
-  summaries" on, choose **On-device** → **Manage AI models** → Qwen 2.5
-  0.5B. Record 1 minute, let it transcribe, summarise it, and edit one
-  line's text. On that meeting add a photo (Photos → **Gallery**) and a
-  file (Files → **Attach file** → `notes.txt`), and make a clear-voice
-  copy (player → **Clear voice** → **Make copy**). Record a second short
-  meeting and delete it, so it sits in Recently deleted. Star the first
-  meeting and give it the tag `upgrade`. Settings → Data → **Export
-  backup** → **Encrypt** → save it as `old-short.recapbak`, with a
-  10-character passphrase (this build's minimum). Write down the home
-  list as it shows: each row's title, date, line count, speakers,
-  "Summary ready", tags and star, and the count line. For 7.L1, turn on
-  Settings → Meetings → "Suggest recording at meeting start", allow
-  calendar access and **Save settings**. For 7.A2, take this build's time
-  now (that step says how).
+- [ ] **S1.2a Build a small library on 3.24.0-beta1.** Push the test files
+  first (1.3's command). `adb uninstall com.recap.mobile; adb install
+  old.apk`, open it, **Choose later**. Download Whisper Base in Settings →
+  Transcription; in Settings → Summaries turn "Use an LLM for summaries"
+  on, choose **On-device** → **Manage AI models** → Qwen 2.5 0.5B. Record 1
+  minute, let it transcribe, summarise it, and edit one line's text. On
+  that meeting add a photo (Photos → **Gallery**) and a file (Files →
+  **Attach file** → `notes.txt`), and make a clear-voice copy (player →
+  **Clear voice** → **Make copy**). Record a second short meeting and
+  delete it, so it sits in Recently deleted. Star the first meeting and
+  give it the tag `upgrade`. Settings → Data → **Export backup** →
+  **Encrypt** → save it as `old-short.recapbak`, with a 10-character
+  passphrase (this build's minimum). For 7.A2, take this build's time now
+  (that step says how), then select Qwen 2.5 0.5B again, which S1.4
+  expects. Write down the home list as it shows: each row's title, date,
+  line count, speakers, "Summary ready", tags and star, and the count line.
+  For 7.L1, turn on Settings → Meetings → "Suggest recording at meeting
+  start", allow calendar access and **Save settings**.
   **Expect:** nothing new; this is the old build.
 - [ ] **S1.2b (+)** With the server of S0.4 running: switch Settings →
   Summaries to **Private endpoint**, address `http://<IP>:11434/v1`,
   model `llama3.2:1b`, **Save settings**, confirm the address and the
-  network when Save asks, summarise the first meeting once with another
-  style, and switch back to **On-device**. Rename the first meeting
-  "Weekly sync" and summarise it with **Standup (by person)**. For
-  7.A11, stop the server, ask that meeting a question ("Couldn't get an
-  answer: …" appears under it), and start the server again.
+  network when Save asks, and summarise the first meeting once with
+  another style. For 7.A11, stop the server, ask that meeting a question
+  ("Couldn't get an answer: …" appears under it), and start the server
+  again. Switch back to **On-device**, rename the first meeting "Weekly
+  sync" and summarise it with **Standup (by person)**.
 - [ ] **S1.2c** Long-press up to three of the first meeting's action items
   → **Remind me…**, at 5, 6 and 7 minutes from now. (+) Then **Import a
   recording** → `team_sync_long.m4a`, and run `adb shell am force-stop
@@ -497,6 +497,9 @@ otherwise these release checks stay open.
   same "Meeting audio" less the cut-off copy, if there was one. A real
   file gone here is lost meeting data: a blocker (PD: leftover files).
   Covers: SEC 14 (partial: the sweep on an updated phone).
+- **Before 1.2**, run 7.L1 (a gate) on this updated phone and, if you did
+  S1.2b, 7.A11: S2.1's clean install deletes this library and its
+  settings.
 
 ### 1.2 Clean install and first run (5 min, then downloads in the background)
 
@@ -694,8 +697,8 @@ on the phone with dot-product instructions, on llama.cpp v1.1.1. From
   runaway repetition, no visible think block, no `<|im_end|>`-style
   markers. Logcat (tag `meetily_llama`): `local model loaded (n_ctx=8192,
   …; F16 KV)` for Qwen 2.5 1.5B on a 6 GB or larger phone (4096 and `q8_0
-  KV` on a smaller one) and `prompt: … jinja=1`, several times, since
-  prompts are measured first (3.25.0-beta1).
+  KV` on a smaller one) and `prompt: … jinja=1`, several times, since a
+  prompt is measured before it runs.
   Covers: NATLIB 4 (partial: a 4-minute meeting), CTX 1 (partial: load
   line only), ENG 1 (partial: this one model), SEC 17 (partial: a fresh
   download of one model).
@@ -2844,7 +2847,8 @@ digests are recorded and confirmed (RELEASE_BLOCKERS.md D).
   that fails to load shows the same error as in 3.23.0-beta1, never a
   crash. Delete the models you do not need afterwards.
   Covers: ENGUP 2 (partial: one model per architecture), ENGUP 3
-  (partial: the `jinja=1` lines), ENG 1 (partial), LLMFIT 14 (full).
+  (partial: the `jinja=1` lines), ENG 1 (partial), LLMFIT 14 (partial:
+  the start times are not compared).
 - [ ] **6.E2b (+)** (1 hour or more, and the downloads) The rest of the
   15 catalogue models where RAM allows: Gemma 3 4B and MedGemma 4B,
   Gemma 4 E2B QAT, Qwen 3.5 4B; on P2 also Mistral 7B v0.3, Llama 3.1
@@ -2941,7 +2945,7 @@ digests are recorded and confirmed (RELEASE_BLOCKERS.md D).
   peak PSS within 15% (time) and 10% (PSS) of 3.23.0-beta1's; flag
   anything beyond. From 3.25.0-beta1 Qwen 2.5 1.5B keeps about 105 MB
   more attention cache on purpose, and its prompt can be longer: compare
-  the time per prompt token too (7.A2). No low-memory kill on P2.
+  the time by prompt size too (7.A2). No low-memory kill on P2.
   Covers: ENGUP 10 (full).
 
 ### 6.L Large library (30 min core, on a test phone or test profile only)
@@ -3468,11 +3472,12 @@ meetily_llama meetily_ggml` running. Gates: 7.A1 to 7.A4, with Qwen 2.5
   with `old.apk`) Import `team_sync_long.m4a`, download Qwen 2.5 1.5B and
   summarise the meeting with General minutes on both builds, in airplane
   mode, charged, with the screen on; note the time from the tap to the
-  finished summary and the token count in the last `prompt:` line.
-  **Expect:** clearly less time per prompt token on 3.25.0-beta1 (on a
-  desktop processor a long prompt was read 1.5 to 2 times as fast). Its
-  prompt may be longer, since nothing is cut any more, so compare per
-  token.
+  finished summary and the largest size in the `prompt:` lines, which is
+  in bytes.
+  **Expect:** clearly less time for the same amount of prompt on
+  3.25.0-beta1 (on a desktop processor a long prompt was read 1.5 to 2
+  times as fast). Its prompt may be longer, since nothing is cut any
+  more, so divide each time by the size.
   Covers: LLMFIT 2 (full).
 - [ ] **7.A3 Gate: three questions in a row** (7 min) On that meeting ask
   three questions, one after the other, leaving the answer on the screen
@@ -3525,17 +3530,18 @@ meetily_llama meetily_ggml` running. Gates: 7.A1 to 7.A4, with Qwen 2.5
   do not start again for it.
   Covers: LLMFIT 8 (full), LLMFIT 13 (full).
 - [ ] **7.A10 (+)** (15 min) Summarise a Chinese, Japanese or Thai meeting
-  of 40 minutes or more (a caption file imported as a transcript will
-  do).
-  **Expect:** the progress counts sections, there is no "(section notes
-  unavailable)", and the summary covers the beginning, the middle and the
-  end.
+  of an hour or more (a caption file imported as a transcript will do).
+  **Expect:** the progress counts sections (one that fits a single pass,
+  up to about 12,000 characters of Chinese with the 8,192-token window,
+  counts none), there is no "(section notes unavailable)", and the
+  summary covers the beginning, the middle and the end.
   Covers: LLMFIT 9 (full).
-- [ ] **7.A11 (+)** (2 min) On the meeting where a question failed on
-  3.24.0-beta1 (S1.2b), ask something.
+- [ ] **7.A11 (+)** (2 min; before 1.2's clean install) On the meeting
+  where a question failed on 3.24.0-beta1 (S1.2b), ask something.
   **Expect:** the old failure still shows under its question, and the new
-  answer does not refer to it. Where S0.4's server answered, the front's
-  log has no "Couldn't get an answer" in the request.
+  answer does not refer to it. Asked through S0.4's https front instead
+  (P1-15 sets it up), the request it prints has no "Couldn't get an
+  answer" in it.
   Covers: LLMFIT 11 (full), LLMFIT 10 (full, with 7.A6).
 - [ ] **7.A12 (+)** (with W1 and W3) After W3's restore, open a meeting
   with an answered and a failed question.
@@ -3549,21 +3555,22 @@ cards instead of every file, Follow-ups is a recycled list, and a change
 in the phone's calendar starts Recap only while meeting nudges are on.
 Gates: 7.L1 to 7.L4.
 
-- [ ] **7.L1 Gate: nudges on across the update** (8 min) With "Suggest
-  recording at meeting start" turned on in S1.2a and the update done
-  (S1.3, S1.4), run `adb shell dumpsys package com.recap.mobile | grep -A8
-  enabledComponents`. Close Recap from Recents (not Force stop), add an
-  event starting in 5 minutes in the calendar app, and leave Recap
-  closed.
+- [ ] **7.L1 Gate: nudges on across the update** (8 min; before 1.2's clean
+  install) With "Suggest recording at meeting start" turned on in S1.2a and
+  the update done (S1.3, S1.4), run `adb shell dumpsys package
+  com.recap.mobile | grep -A8 enabledComponents`. Close Recap from Recents
+  (not Force stop), add an event starting in 5 minutes in the calendar app,
+  and leave Recap closed.
   **Expect:** `com.meetily.mobile.reminders.CalendarChangedReceiver` is
   listed; the nudge arrives at about the event's start.
   Covers: LISTS 1 (full).
-- [ ] **7.L2 Gate: nudges off, then on** (8 min) Turn the setting off,
-  **Save settings**, and run the `dumpsys` command again. Press Home, run
-  `adb shell am kill com.recap.mobile`, add and delete two calendar
-  events, wait a minute, and run `adb shell pidof com.recap.mobile`. Turn
-  the setting on again, Save, close Recap and add another event 5 minutes
-  ahead.
+- [ ] **7.L2 Gate: nudges off, then on** (8 min) With the setting on (after
+  1.2's clean install, turn it on, allow calendar access and Save first),
+  turn it off, **Save settings**, and run the `dumpsys` command again.
+  Press Home, run `adb shell am kill com.recap.mobile`, add and delete two
+  calendar events, wait a minute, and run `adb shell pidof
+  com.recap.mobile`. Turn the setting on again, Save, close Recap and add
+  another event 5 minutes ahead.
   **Expect:** the receiver is no longer listed; `pidof` prints nothing;
   after turning the setting on, the nudge arrives.
   Covers: LISTS 2 (full).
@@ -3584,7 +3591,7 @@ Gates: 7.L1 to 7.L4.
   owner (if any), meeting, date and reminder; no row ticked that you did
   not tick; the ticked one still struck through with its box off, and
   done in its meeting; the last row clear of the navigation bar.
-  Covers: LISTS 4 (full).
+  Covers: LISTS 4 (partial: not compared with 3.24.0-beta1).
 - [ ] **7.L5** (2 min) In that list scroll half-way, long-press a row to
   open its meeting and go back. Then tick an item, long-press it, reopen
   the item in its meeting and go back.
@@ -3608,7 +3615,7 @@ Gates: 7.L1 to 7.L4.
   **Expect:** the same totals and largest recordings both times, and on
   the large library a clearly shorter wait the second time; the removed
   recording leaves the list at once.
-  Covers: LISTS 8 (full).
+  Covers: LISTS 8 (partial: not compared with 3.24.0-beta1).
 - [ ] **7.L9 (+)** (3 min) On a library with several meetings on one day
   and a repeating title, open the weekly digest and a pre-meeting brief,
   tick an open item in the brief, leave and reopen it, and generate the
