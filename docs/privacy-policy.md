@@ -74,19 +74,19 @@ All of this is kept in Recap's private storage, which other apps cannot read:
   starts once the date it was saved, by the phone's clock, is 30 days or
   more before or after the phone's clock, so one saved while the clock was
   set ahead can stay up to about 60 days.
-- A list of your meetings for the home screen, so that your library opens
-  quickly: for each meeting its title, date, star, tags, the name of its
-  audio file, where an unfinished transcription stopped, how many lines and
-  speakers it has and whether it has notes and a summary, with the name,
-  size and time of the meeting's file, to tell when it changed. It holds no
-  transcript, notes or summary. It is kept in Recap's private cache
-  storage, is never backed up or shared, and is made again from your
-  meetings whenever needed (after every app update, for example). A
-  meeting's entry is removed when the meeting is erased from Recently
-  deleted, when a recording is discarded, or when an import that failed
-  removes its meeting, and otherwise the next time your library list is
-  shown (after a meeting is moved to Recently deleted, or if the list was
-  loading at that moment). Restoring a backup deletes the whole list first.
+- A list of your meetings, so that the home screen, the Storage screen, the
+  weekly digest and the pre-meeting brief open quickly: for each meeting its
+  title, date, star, tags, the name of its audio file, where an unfinished
+  transcription stopped, how many lines and speakers it has and whether it has
+  notes and a summary, with the name, size and time of the meeting's file, to
+  tell when it changed. It holds no transcript, notes or summary. It is kept
+  in Recap's private cache storage, is never backed up or shared, and is made
+  again from your meetings whenever needed (after every app update, for
+  example). A meeting's entry is removed when the meeting is erased from
+  Recently deleted, when a recording is discarded, or when an import that
+  failed removes its meeting, and otherwise the next time one of those screens
+  opens (after a meeting is moved to Recently deleted, or if the list was
+  being read at that moment). Restoring a backup deletes the whole list first.
   Android may clear it at any time, and clearing Recap's cache in Android's
   settings, or uninstalling Recap, removes it.
 
