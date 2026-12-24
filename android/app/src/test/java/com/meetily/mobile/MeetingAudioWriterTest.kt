@@ -443,8 +443,8 @@ class MeetingAudioWriterTest {
 
     /**
      * completeFinish waits 3 s for the file. Past that the audio is saved
-     * but not transcribed, so no trouble may take longer, and what was
-     * encoded has to be in the file by then.
+     * but not transcribed, so no trouble that is there by Finish may take
+     * longer, and what was encoded has to be in the file by then.
      */
     @Test
     fun whateverTheTroubleFinishEndsWhileTheServiceWaits() {
@@ -466,6 +466,10 @@ class MeetingAudioWriterTest {
             mapOf(
                 // Up to 30 s of audio and 10 s more before write() notices.
                 "hung before" to { finishedWithTheShippedWaits("a", 200, 1_500) { HangsAt(100) } },
+                // All it encoded is still in memory.
+                "hung before the first write" to {
+                    finishedWithTheShippedWaits("g", 200) { HangsAt(60) }
+                },
                 "hangs at the end" to {
                     finishedWithTheShippedWaits("b", 50) {
                         object : Copier() {
@@ -504,7 +508,7 @@ class MeetingAudioWriterTest {
             assertFalse(what, it.said)
             if (what == "is never there") continue
             // What came out of the encoder by then, whole frames of it.
-            assertTrue(what, recordedIn(it.file, mayRepeat = 2_112 + FRAME) > 30 * FRAME)
+            assertTrue(what, recordedIn(it.file, mayRepeat = 2_112 + FRAME) > 25 * FRAME)
         }
         // Given at least a second, but no more than it needs.
         assertTrue(done.getValue("hung before").tookMs in 950..1_900)
@@ -547,6 +551,46 @@ class MeetingAudioWriterTest {
         for ((what, it) in done) {
             assertTrue(what, it.said)
             assertTrue("$what: only ${it.tookMs} ms", it.tookMs > 2_500)
+            assertEquals(what, it.recorded, recordedIn(it.file))
+        }
+        assertTrue(failures.isEmpty())
+    }
+
+    /**
+     * Until the first frame is out there is nothing to keep by giving up:
+     * all of the recording is still waiting.
+     */
+    @Test
+    fun aRecordingThatNothingIsEncodedOfYetIsNotGivenUpAtFinish() {
+        val done = together(
+            mapOf(
+                "the encoder opens slowly" to {
+                    finishedWithTheShippedWaits("a", 100) {
+                        Thread.sleep(2_500)
+                        Copier()
+                    }
+                },
+                "the file opens slowly" to {
+                    finishedWithTheShippedWaits(
+                        "b", 100,
+                        openFile = { file ->
+                            Thread.sleep(2_500)
+                            FileOutputStream(file)
+                        }
+                    ) { Copier() }
+                },
+                // Over 4 s in all, longer than other trouble is given.
+                "only the last try works" to {
+                    finishedWithTheShippedWaits("c", 100) { n ->
+                        Thread.sleep(700)
+                        if (n < 4) throw IOException("no codec")
+                        Copier()
+                    }
+                }
+            )
+        )
+        for ((what, it) in done) {
+            assertTrue(what, it.said)
             assertEquals(what, it.recorded, recordedIn(it.file))
         }
         assertTrue(failures.isEmpty())

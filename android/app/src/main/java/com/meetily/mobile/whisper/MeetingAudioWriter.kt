@@ -84,10 +84,12 @@ class MeetingAudioWriter internal constructor(
         /** ...but it is given at least this long after the tap. */
         val finishLeastMs: Long = 1_000L,
         /**
-         * An encoder that failed is retried until then after Finish. All of
-         * this ends within the time the service waits for the file
-         * (RecordingService.AUDIO_CLOSE_WAIT_MS, 3 s): past that, what was
-         * recorded is saved but its transcript is not started.
+         * An encoder that failed is retried until then after Finish. So
+         * trouble that began before Finish, or up to about half a second
+         * after it, ends within the time the service waits for the file
+         * (RecordingService.AUDIO_CLOSE_WAIT_MS, 3 s). Later trouble may
+         * not, nor may an encoder that has not given anything yet: what was
+         * recorded is saved then, but its transcript is not started.
          */
         val finishRetryMs: Long = 2_500L,
         val lookAtSpaceMs: Long = RecordingSpace.LOOK_EVERY_MS
@@ -168,10 +170,13 @@ class MeetingAudioWriter internal constructor(
      * thread. Returns true if the file was written successfully.
      *
      * A thread that hangs, or an encoder that cannot be replaced, is waited
-     * for less than 3 s ([Timing]), and what was encoded is in the file by
-     * then; [onFailed] is not called, as nothing is being recorded any more.
-     * One that is only slow, or works again, is waited for longer, and
-     * closes the file itself if that is not enough.
+     * for less than 3 s ([Timing]) when that began before Finish or right
+     * after it, and for longer when it began later; what was encoded is in
+     * the file by then. One that is only slow, works again, or has not
+     * encoded anything yet, is waited for longer too, and closes the file
+     * itself if that is not enough. [onFailed] may still be called, when the
+     * tries for an encoder run out: nothing is being recorded any more, so
+     * its owner has nothing to do.
      */
     fun finish(): Boolean {
         val askedNanos = System.nanoTime()
@@ -211,7 +216,11 @@ class MeetingAudioWriter internal constructor(
     private fun isStuck(now: Long, askedNanos: Long): Boolean {
         val waited = now - askedNanos
         if (waited < nanos(timing.finishLeastMs)) return false
-        if (failure.get() != null || now - movedNanos >= nanos(timing.hungMs)) return true
+        if (failure.get() != null) return true
+        // Nothing is encoded yet, for one because the first encoder is slow
+        // to open: giving up would keep nothing, and lose all that waits.
+        if (!file.holdsFrames && outFile.length() == 0L) return false
+        if (now - movedNanos >= nanos(timing.hungMs)) return true
         // Trouble that only began later has missed that time already, and
         // is left all its tries.
         val since = retryingSinceNanos
