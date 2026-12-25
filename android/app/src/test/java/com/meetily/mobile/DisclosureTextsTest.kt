@@ -6,6 +6,7 @@ import com.meetily.mobile.data.QaEntry
 import com.meetily.mobile.data.TranscriptSegment
 import com.meetily.mobile.summarize.LlmClient
 import com.meetily.mobile.summarize.WeeklyDigest
+import com.meetily.mobile.whisper.VoiceProfileStore
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
@@ -122,5 +123,20 @@ class DisclosureTextsTest {
             }
         )
         assertSays(said, "whose transcript is incomplete")
+    }
+
+    @Test
+    fun savingAVoiceSaysThatSpeechIsKeptWithIt() {
+        // 16 kHz, two bytes a sample: a minute of one person's speech at most.
+        assertEquals(60L, VoiceProfileStore.MAX_AUDIO_BYTES / (16_000L * 2))
+        for (name in listOf("voice_save_prompt", "setting_voices_desc", "enroll_read_hint")) {
+            val said = string(name)
+            assertSays(said, "up to a minute of")
+            assertSays(said, "speech")
+            assertSays(said, "backups")
+        }
+        assertSays(string("voice_save_prompt"), "Ask them first")
+        assertSays(string("setting_voices_desc"), "Ask people before saving their voice")
+        assertSays(string("voice_delete_confirm"), "any speech kept with it")
     }
 }
