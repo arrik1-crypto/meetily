@@ -3,10 +3,12 @@ package com.meetily.mobile.export
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
 import android.system.Os
 import androidx.annotation.WorkerThread
 import com.meetily.mobile.data.ImportIntake
 import java.io.Closeable
+import java.io.FilterOutputStream
 import java.io.OutputStream
 
 /**
@@ -89,6 +91,59 @@ object ExportFile {
         } catch (_: Exception) {
             false
         }
+
+    /**
+     * Whether the document at [uri] holds nothing. An export that was called
+     * off, or failed before it wrote anything, deletes the document only
+     * then: it is the one the picker has just made. One that holds something
+     * was there before, and stays; so does one that may.
+     */
+    @WorkerThread
+    fun isEmpty(context: Context, uri: Uri): Boolean {
+        if (!ImportIntake.isAcceptable(uri.scheme, uri.authority, context.packageName)) return false
+        val resolver = context.contentResolver
+        return isEmpty(
+            reported = {
+                resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { row ->
+                    val size = row.getColumnIndex(OpenableColumns.SIZE)
+                    if (size >= 0 && row.moveToFirst() && !row.isNull(size)) row.getLong(size) else null
+                }
+            },
+            firstByte = { resolver.openInputStream(uri)?.use { it.read() } }
+        )
+    }
+
+    /**
+     * The rule for [isEmpty]. [reported] is the size the provider states,
+     * null or below 0 for none. [firstByte] is a first read, -1 at the end
+     * of the document, null when it gave no stream. A size above 0 is taken
+     * as it is; otherwise the read has a say, because some providers state 0
+     * for a size they do not know. A document that cannot be read is empty
+     * only when its size is stated to be 0.
+     */
+    internal fun isEmpty(reported: () -> Long?, firstByte: () -> Int?): Boolean {
+        fun stated(): Long = ImportIntake.guarded(null, reported) ?: -1L
+        if (stated() > 0L) return false
+        val byte = ImportIntake.guarded(null, firstByte)
+        if (byte != null && byte >= 0) return false
+        // Asked again: a read from a cloud provider can take a while, and
+        // the user may have picked the same document once more meanwhile.
+        val size = stated()
+        return if (byte == null) size == 0L else size <= 0L
+    }
+
+    /** Passes on what is written to [out], and first says that writing has [begun]. */
+    class Watched(out: OutputStream, private val begun: () -> Unit) : FilterOutputStream(out) {
+        override fun write(b: Int) {
+            begun()
+            out.write(b)
+        }
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            if (len > 0) begun()
+            out.write(b, off, len)
+        }
+    }
 
     private class Descriptor(private val pfd: ParcelFileDescriptor) : Opened {
         override fun size(): Long = pfd.statSize

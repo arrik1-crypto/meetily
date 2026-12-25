@@ -1989,7 +1989,8 @@ class SettingsActivity : AppCompatActivity() {
         // Every way out of this question other than a backup written into
         // it removes that file (or says to), so an empty file is never left
         // looking like a backup, which is the failure this reordering
-        // exists to remove.
+        // exists to remove. A file that was there before, picked to be
+        // written over, is left as it is.
         val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.backup_encrypt_yes)
             .setView(container)
@@ -2020,20 +2021,19 @@ class SettingsActivity : AppCompatActivity() {
     /**
      * The encrypted backup's passphrase was not given: the empty file the
      * picker made for it is deleted, or, when its provider refuses, the
-     * user is told to delete it.
+     * user is told to delete it. A file that holds something was there
+     * before and is kept (ExportFile.isEmpty).
      */
     private fun abandonEncryptedBackup(destination: Uri) {
         pendingEncryptedBackup = null
         val app = applicationContext
         Thread {
-            val removed = deleteDocument(app, destination)
-            runOnUiThread {
-                Toast.makeText(
-                    app,
-                    if (removed) R.string.backup_cancelled else R.string.backup_cancelled_empty,
-                    Toast.LENGTH_LONG
-                ).show()
+            val message = when {
+                !ExportFile.isEmpty(app, destination) -> R.string.backup_cancelled_kept
+                deleteDocument(app, destination) -> R.string.backup_cancelled
+                else -> R.string.backup_cancelled_empty
             }
+            runOnUiThread { Toast.makeText(app, message, Toast.LENGTH_LONG).show() }
         }.start()
     }
 
@@ -2050,12 +2050,14 @@ class SettingsActivity : AppCompatActivity() {
         // still has to be cleared up) once this screen has closed.
         val app = applicationContext
         Thread {
+            var begun = false
             val error = try {
                 ExportFile.open(app, uri)?.use {
+                    val out = ExportFile.Watched(it) { begun = true }
                     if (passphrase != null) {
-                        BackupManager.exportEncrypted(app, it, passphrase)
+                        BackupManager.exportEncrypted(app, out, passphrase)
                     } else {
-                        BackupManager.export(app, it)
+                        BackupManager.export(app, out)
                     }
                 } ?: throw RuntimeException(app.getString(R.string.platform_error_no_destination))
                 null
@@ -2064,11 +2066,13 @@ class SettingsActivity : AppCompatActivity() {
             }
             // What a failed export wrote is not a backup, yet a plain zip cut
             // short can still restore as if it were whole: it goes, or the
-            // user is told it is incomplete.
-            val removed = error != null && deleteDocument(app, uri)
+            // user is told it is incomplete. When nothing was written, only
+            // an empty file goes: any other was there before.
+            val leftover = error != null && (begun || ExportFile.isEmpty(app, uri))
+            val removed = leftover && deleteDocument(app, uri)
             val message = when {
                 error == null -> app.getString(R.string.backup_done)
-                removed -> app.getString(R.string.backup_failed, error)
+                removed || !leftover -> app.getString(R.string.backup_failed, error)
                 else -> app.getString(R.string.backup_failed_partial, error)
             }
             runOnUiThread {

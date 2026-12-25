@@ -336,6 +336,8 @@ object LibraryExportRunner {
     /**
      * Creates [name] in [folder] and writes [text] into it. A file created
      * but not filled is deleted again, so a failure leaves nothing behind.
+     * One that could not be opened and holds something is not the one just
+     * created, whatever the provider said, and is kept.
      */
     @WorkerThread
     private fun writeFile(app: Context, folder: Uri, name: String, text: String): Boolean {
@@ -345,13 +347,17 @@ object LibraryExportRunner {
         } catch (_: Exception) {
             null
         } ?: return false
+        var opened = false
         return try {
             val out = ExportFile.open(app, document) ?: throw java.io.IOException("no stream")
+            opened = true
             out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
             true
         } catch (_: Exception) {
             try {
-                DocumentsContract.deleteDocument(resolver, document)
+                if (opened || ExportFile.isEmpty(app, document)) {
+                    DocumentsContract.deleteDocument(resolver, document)
+                }
             } catch (_: Exception) {
             }
             false

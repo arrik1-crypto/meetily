@@ -1,12 +1,14 @@
 package com.meetily.mobile
 
 import com.meetily.mobile.export.ExportFile
+import com.meetily.mobile.security.BackupCrypto
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.OutputStream
 import java.io.RandomAccessFile
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -19,6 +21,7 @@ import org.junit.rules.TemporaryFolder
 /**
  * An export written over a document that exists already is all that document
  * holds afterwards, whatever its provider makes of the mode it is opened in.
+ * And an export that was not written never takes that document with it.
  */
 class ExportFileTest {
 
@@ -178,7 +181,7 @@ class ExportFileTest {
         assertSame(pipe, opened)
         opened!!.stream().use { it.write(after.toByteArray()) }
         assertEquals(after, sent.toString("UTF-8"))
-        assertEquals(false, emptied)
+        assertFalse(emptied)
         assertEquals(listOf("wt", "rwt", "w"), asked)
     }
 
@@ -196,6 +199,135 @@ class ExportFileTest {
         // No document in any mode, or only a refusal before the last one.
         assertNull(ExportFile.openEmpty<Document> { null })
         assertNull(ExportFile.openEmpty<Document> { if (it == "w") null else throw IOException(it) })
+    }
+
+    // --- What may be deleted when no export was written -----------------------------
+
+    private fun isEmpty(size: Long?, firstByte: () -> Int?): Boolean =
+        ExportFile.isEmpty({ size }, firstByte)
+
+    @Test
+    fun onlyADocumentThatHoldsNothingIsEmpty() {
+        // The one the picker has just made: 0 bytes, or no size and nothing to read.
+        assertTrue(isEmpty(0L) { -1 })
+        assertTrue(isEmpty(null) { -1 })
+        assertTrue(isEmpty(-1L) { -1 })
+        // One that was there before, whether its size is stated or not.
+        assertFalse(isEmpty(null) { 0 })
+        assertFalse(isEmpty(-1L) { 'P'.code })
+        // A provider that states 0 for a size it does not know.
+        assertFalse(isEmpty(0L) { 'P'.code })
+    }
+
+    @Test
+    fun aStatedSizeSettlesItWithoutReading() {
+        for (size in listOf(1L, 22L, Long.MAX_VALUE)) {
+            assertFalse(isEmpty(size) { throw AssertionError("read a document of $size bytes") })
+        }
+    }
+
+    @Test
+    fun aDocumentThatCannotBeReadIsEmptyOnlyWhenItsSizeSaysSo() {
+        val unreadable = listOf<() -> Int?>(
+            { null },
+            { throw IOException("gone") },
+            { throw SecurityException("no longer allowed") },
+            { throw OutOfMemoryError("a made-up size") }
+        )
+        for (read in unreadable) {
+            assertTrue(isEmpty(0L, read))
+            assertFalse(isEmpty(null, read))
+            assertFalse(isEmpty(-1L, read))
+            assertFalse(ExportFile.isEmpty({ throw IllegalStateException("no answer") }, read))
+        }
+    }
+
+    @Test
+    fun aDocumentWrittenWhileItWasReadIsNotEmpty() {
+        var size = 0L
+        val slow = {
+            size = 4_096L
+            -1
+        }
+        assertFalse(ExportFile.isEmpty({ size }, slow))
+        size = 0L
+        assertFalse(ExportFile.isEmpty({ size }, { size = 4_096L; throw IOException("timed out") }))
+    }
+
+    @Test
+    fun writingHasBegunWithTheFirstByte() {
+        val file = java.io.ByteArrayOutputStream()
+        var begun = false
+        val out = ExportFile.Watched(file) { begun = true }
+        out.flush()
+        out.write(ByteArray(0))
+        out.write(ByteArray(8), 4, 0)
+        assertFalse(begun)
+        out.write("PK".toByteArray())
+        assertTrue(begun)
+        out.write('3'.code)
+        out.write("x45x".toByteArray(), 1, 2)
+        assertEquals("PK345", file.toString("UTF-8"))
+
+        // An encrypted backup turned down for its passphrase has written nothing.
+        begun = false
+        try {
+            BackupCrypto.encryptingStream("short".toCharArray(), ExportFile.Watched(file) { begun = true })
+            fail("taken")
+        } catch (_: IllegalArgumentException) {
+        }
+        assertFalse(begun)
+        BackupCrypto.encryptingStream("long enough for one".toCharArray(), ExportFile.Watched(file) { begun = true })
+        assertTrue(begun)
+    }
+
+    @Test
+    fun cancellingABackupKeepsAFileThatHoldsSomething() {
+        val cancel = body(source("SettingsActivity.kt"), "private fun abandonEncryptedBackup(")
+        val worker = cancel.indexOf("Thread {")
+        val kept = cancel.indexOf("!ExportFile.isEmpty(app, destination) -> R.string.backup_cancelled_kept")
+        val deleted = cancel.indexOf("deleteDocument(app, destination) -> R.string.backup_cancelled\n")
+        assertTrue(cancel, worker >= 0)
+        assertTrue(cancel, kept > worker)
+        assertTrue(cancel, deleted > kept)
+        // Cancel, and Back or a tap outside.
+        val prompt = body(source("SettingsActivity.kt"), "private fun promptExportPassphrase(")
+        assertEquals(2, prompt.split("abandonEncryptedBackup(destination)").size - 1)
+        assertFalse(prompt, "deleteDocument(" in prompt)
+    }
+
+    @Test
+    fun aFailedBackupDeletesOnlyWhatItBeganOrAnEmptyFile() {
+        val write = body(source("SettingsActivity.kt"), "private fun writeBackup(")
+        assertTrue(write, "val out = ExportFile.Watched(it) { begun = true }" in write)
+        assertTrue(write, "BackupManager.exportEncrypted(app, out, passphrase)" in write)
+        assertTrue(write, "BackupManager.export(app, out)" in write)
+        val rule = write.indexOf(
+            "val leftover = error != null && (begun || ExportFile.isEmpty(app, uri))"
+        )
+        val deleted = write.indexOf("leftover && deleteDocument(app, uri)")
+        assertTrue(write, rule >= 0)
+        assertTrue(write, deleted > rule)
+        // A file that was there before is not called incomplete.
+        assertTrue(write, "removed || !leftover -> app.getString(R.string.backup_failed, error)" in write)
+    }
+
+    @Test
+    fun noDocumentIsDeletedWithoutThatRule() {
+        val callers = sources().walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .filter { "deleteDocument(" in it.readText() }
+            .map { it.name }
+            .toSortedSet()
+        assertEquals(sortedSetOf("LibraryExportRunner.kt", "SettingsActivity.kt"), callers)
+        // Settings: its own function and the two calls tested above.
+        val settings = source("SettingsActivity.kt").replace("DocumentsContract.deleteDocument(", "")
+        assertEquals(3, settings.split("deleteDocument(").size - 1)
+        val write = body(source("LibraryExportRunner.kt"), "private fun writeFile(")
+        val rule = write.indexOf("if (opened || ExportFile.isEmpty(app, document))")
+        assertTrue(write, rule >= 0)
+        assertTrue(write, write.indexOf("DocumentsContract.deleteDocument(") > rule)
+        assertTrue(write, write.indexOf("opened = true") > write.indexOf("ExportFile.open("))
     }
 
     // --- Where exports open their file -----------------------------------------------
@@ -253,12 +385,16 @@ class ExportFileTest {
     }
 
     @Test
-    fun onlyAnotherAppsDocumentIsWrittenTo() {
+    fun onlyAnotherAppsDocumentIsWrittenToOrLookedInto() {
+        val refused = "if (!ImportIntake.isAcceptable(uri.scheme, uri.authority, context.packageName)) return "
         val open = body(source("export/ExportFile.kt"), "fun open(context: Context, uri: Uri)")
-        val check = open.indexOf(
-            "if (!ImportIntake.isAcceptable(uri.scheme, uri.authority, context.packageName)) return null"
-        )
-        assertTrue(open, check >= 0)
-        assertTrue(open, open.indexOf("openFileDescriptor(") > check)
+        val written = open.indexOf(refused + "null\n")
+        assertTrue(open, written >= 0)
+        assertTrue(open, open.indexOf("openFileDescriptor(") > written)
+        val isEmpty = body(source("export/ExportFile.kt"), "fun isEmpty(context: Context, uri: Uri)")
+        val looked = isEmpty.indexOf(refused + "false\n")
+        assertTrue(isEmpty, looked >= 0)
+        assertTrue(isEmpty, isEmpty.indexOf("resolver.query(") > looked)
+        assertTrue(isEmpty, isEmpty.indexOf("openInputStream(") > looked)
     }
 }
