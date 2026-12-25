@@ -1,0 +1,102 @@
+package com.meetily.mobile
+
+import com.meetily.mobile.data.ActionItem
+import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.data.QaEntry
+import com.meetily.mobile.data.TranscriptSegment
+import com.meetily.mobile.summarize.LlmClient
+import com.meetily.mobile.summarize.WeeklyDigest
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.w3c.dom.Element
+
+/**
+ * The texts that say what Recap sends, keeps and hands on, held against the
+ * code that does it: a kind of content the code sends or keeps has a word in
+ * the text the user decides by.
+ */
+class DisclosureTextsTest {
+
+    /** The string [name] as the screen shows it. Unit tests run from the module directory. */
+    private fun string(name: String, file: String = "strings.xml"): String {
+        val path = "src/main/res/values/$file"
+        val source = listOf(path, "app/$path", "android/app/$path").map(::File).first { it.isFile }
+        val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(source).getElementsByTagName("string")
+        return (0 until nodes.length).map { nodes.item(it) as Element }
+            .single { it.getAttribute("name") == name }
+            .textContent.replace("\\n", "\n").replace("\\'", "'").replace("\\\"", "\"")
+    }
+
+    private fun assertSays(said: String, words: String) =
+        assertTrue("\"$words\" is not in: $said", said.contains(words, ignoreCase = true))
+
+    /** Each content is in [sent], and the words for it are in [said]. */
+    private fun assertNamed(said: String, sent: String, words: Map<String, String>) {
+        for ((content, word) in words) {
+            assertTrue("$content is not sent: $sent", content in sent)
+            assertSays(said, word)
+        }
+    }
+
+    @Test
+    fun theAiSwitchNamesWhatAQuestionSends() {
+        val sent = LlmClient.askMessages(
+            onDevice = false, body = "SPOKEN", notes = "NOTED", summary = "SUMMED",
+            attendees = listOf("ATTENDEE"), history = listOf(QaEntry("ASKED", "ANSWERED")),
+            question = "ASKING", languageClause = ""
+        ).toString()
+        assertNamed(
+            string("setting_use_llm_desc"), sent,
+            mapOf(
+                "SPOKEN" to "transcript",
+                "NOTED" to "notes",
+                "SUMMED" to "summaries",
+                "ATTENDEE" to "attendee names",
+                "ASKING" to "your questions",
+                "ASKED" to "your questions",
+                "ANSWERED" to "earlier answers"
+            )
+        )
+    }
+
+    @Test
+    fun theAiSwitchNamesWhatADigestSends() {
+        val meeting = Meeting(id = "m", title = "TITLED", createdAtMs = 0L).apply {
+            attendees.add("ATTENDEE")
+            tags.add("TAGGED")
+            summary = "SUMMED"
+            actionItems.add(ActionItem(task = "TO DO", owner = "OWNER"))
+            segments.add(
+                TranscriptSegment(timestampMs = 0L, text = "STARRED", audioMs = 0L, highlighted = true)
+            )
+        }
+        assertNamed(
+            string("setting_use_llm_desc"),
+            WeeklyDigest.contextBlocks(listOf(meeting), { "DATED" }).toString(),
+            mapOf(
+                "TITLED" to "titles and dates",
+                "DATED" to "titles and dates",
+                "ATTENDEE" to "attendee names",
+                "TAGGED" to "tags",
+                "SUMMED" to "summaries",
+                "TO DO" to "open action items",
+                "OWNER" to "with their owners",
+                "STARRED" to "highlights"
+            )
+        )
+    }
+
+    @Test
+    fun theAiSwitchNamesPhotosAndSeveralMeetingsAndKeepsItsExamples() {
+        val said = string("setting_use_llm_desc")
+        // Text read from a meeting's photos goes out with its notes (SummaryService).
+        assertSays(said, "text read from photos")
+        assertSays(said, "from several meetings")
+        for (kept in listOf("http://YOUR_PC_IP:11434/v1", "Groq", "OpenRouter", "When off, a fully offline")) {
+            assertSays(said, kept)
+        }
+    }
+}

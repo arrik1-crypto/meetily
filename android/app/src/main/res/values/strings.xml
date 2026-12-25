@@ -872,7 +872,7 @@
     <string name="setting_mute_sounds">Mute recognizer chime while recording</string>
     <string name="setting_mute_sounds_desc">Silences the speech recognizer\'s repeating start/stop chime by muting media, notification, and system sounds during recording (restored when you pause or finish). Turn this off if you need to hear audio from the phone while recording, e.g. a call on speaker.</string>
     <string name="setting_use_llm">Use an LLM for summaries</string>
-    <string name="setting_use_llm_desc">Sends the transcript to an OpenAI-compatible endpoint you control — e.g. Ollama on your computer (http://YOUR_PC_IP:11434/v1), Groq, or OpenRouter. When off, a fully offline on-device summarizer is used.</string>
+    <string name="setting_use_llm_desc">Sends the transcript to an OpenAI-compatible endpoint you control — e.g. Ollama on your computer (http://YOUR_PC_IP:11434/v1), Groq, or OpenRouter. As far as the feature you use needs them, it also sends your notes, text read from photos, highlights, summaries, open action items with their owners, attendee names, tags, titles and dates, and your questions with earlier answers. Ask your library, the pre-meeting brief and the weekly digest send these from several meetings. When off, a fully offline on-device summarizer is used.</string>
     <string name="setting_llm_url_hint">Base URL (e.g. http://192.168.1.100:11434/v1)</string>
     <string name="setting_llm_model_hint">Model (e.g. llama3.1)</string>
     <string name="setting_llm_key_hint">API key (leave empty for Ollama)</string>
