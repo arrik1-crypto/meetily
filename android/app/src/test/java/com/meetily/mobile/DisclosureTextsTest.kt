@@ -8,6 +8,7 @@ import com.meetily.mobile.summarize.LlmClient
 import com.meetily.mobile.summarize.WeeklyDigest
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.w3c.dom.Element
@@ -98,5 +99,28 @@ class DisclosureTextsTest {
         for (kept in listOf("http://YOUR_PC_IP:11434/v1", "Groq", "OpenRouter", "When off, a fully offline")) {
             assertSays(said, kept)
         }
+    }
+
+    @Test
+    fun keepMeetingAudioNamesTheRecordingsThatStayWhenItIsOff() {
+        val line = TranscriptSegment(timestampMs = 0L, text = "hello", audioMs = 0L)
+        fun outcome(change: Meeting.() -> Unit) = UnkeptAudio.decide(
+            keepAudioNow = false,
+            meeting = Meeting(id = "m", title = "Meeting", createdAtMs = 0L, audioFile = "rec.aac")
+                .apply(change)
+        )
+        val said = string("setting_save_audio_desc")
+        assertEquals(UnkeptAudio.Outcome.REMOVE, outcome { segments.add(line) })
+        assertSays(said, "are still kept until you delete them")
+        assertEquals(UnkeptAudio.Outcome.LEAVE, outcome { })
+        assertSays(said, "no words were recognised")
+        assertEquals(
+            UnkeptAudio.Outcome.LEAVE,
+            outcome {
+                segments.add(line)
+                transcriptResumeMs = 60_000L
+            }
+        )
+        assertSays(said, "whose transcript is incomplete")
     }
 }
