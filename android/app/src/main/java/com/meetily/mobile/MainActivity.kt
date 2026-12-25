@@ -492,24 +492,32 @@ class MainActivity : AppCompatActivity() {
     private val pickAudio =
         registerForActivityResult(PickImports()) { uris ->
             val picked = uris.distinct()
-            if (picked.size == 1) {
-                startActivity(
-                    Intent(this, ImportActivity::class.java)
-                        .setData(picked.first())
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                )
-            } else if (picked.isNotEmpty()) {
-                // As a share of several would arrive; the clip data carries
-                // the read grant for each of them.
-                val clip = android.content.ClipData.newRawUri("", picked.first())
-                for (uri in picked.drop(1)) clip.addItem(android.content.ClipData.Item(uri))
-                startActivity(
-                    Intent(this, ImportActivity::class.java)
-                        .setAction(Intent.ACTION_SEND_MULTIPLE)
-                        .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(picked))
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        .also { it.clipData = clip }
-                )
+            try {
+                if (picked.size == 1) {
+                    startActivity(
+                        Intent(this, ImportActivity::class.java)
+                            .setData(picked.first())
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    )
+                } else if (picked.isNotEmpty()) {
+                    // As a share of several would arrive; the clip data carries
+                    // the read grant for each of them.
+                    val clip = android.content.ClipData.newRawUri("", picked.first())
+                    for (uri in picked.drop(1)) clip.addItem(android.content.ClipData.Item(uri))
+                    startActivity(
+                        Intent(this, ImportActivity::class.java)
+                            .setAction(Intent.ACTION_SEND_MULTIPLE)
+                            .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(picked))
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            .also { it.clipData = clip }
+                    )
+                }
+            } catch (_: RuntimeException) {
+                // Android refuses the start when the app the files were
+                // picked in gave Recap no access to one of them, or named
+                // more than one start can carry. Left to go on, that ended
+                // the app and a recording running in it.
+                Toast.makeText(this, R.string.import_no_audio, Toast.LENGTH_LONG).show()
             }
         }
 

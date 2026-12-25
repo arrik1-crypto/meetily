@@ -2,6 +2,7 @@ package com.meetily.mobile.data
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.annotation.WorkerThread
 import java.io.InputStream
 
@@ -28,4 +29,26 @@ object PickedFile {
         } else {
             null
         }
+
+    /**
+     * What the file at [uri] is called, as its provider says: one line, of
+     * bounded length, with nothing in it that hides or reorders text
+     * (ImportBatch.cleanName). Failing that the end of the address, which is
+     * often the name, cleaned the same way; empty when that is none either.
+     * The provider answers when it likes, so never on the main thread, and
+     * whatever it throws, the file just has no name from it.
+     */
+    @WorkerThread
+    fun displayName(context: Context, uri: Uri): String =
+        nameFrom(uri.lastPathSegment) {
+            context.contentResolver.query(uri, null, null, null, null)?.use { row ->
+                val name = row.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (name >= 0 && row.moveToFirst()) row.getString(name) else null
+            }
+        }
+
+    /** The rule for [displayName]; [segment] is the last part of the address. */
+    internal fun nameFrom(segment: String?, reported: () -> String?): String =
+        ImportIntake.guarded("") { ImportBatch.cleanName(reported().orEmpty()) }
+            .ifEmpty { ImportBatch.cleanName(segment.orEmpty().substringAfterLast('/')) }
 }
