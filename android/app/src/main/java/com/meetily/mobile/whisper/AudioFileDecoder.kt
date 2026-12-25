@@ -6,6 +6,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import com.meetily.mobile.data.ForeignSource
 import java.nio.ByteOrder
 
 /**
@@ -34,7 +35,8 @@ object AudioFileDecoder {
      * when a seek was asked for.
      *
      * One read of one file; a [Reader] reads several places of one file
-     * from a single open.
+     * from a single open. For a file that is still another app's, [step] is
+     * the one this runs in (SourceFile.decode).
      */
     fun decode(
         context: Context,
@@ -43,8 +45,9 @@ object AudioFileDecoder {
         onProgress: (Int) -> Unit,
         cancelled: () -> Boolean,
         startUs: Long = 0L,
-        onStartUs: ((Long) -> Unit)? = null
-    ): Long = Reader(context, uri).use { reader ->
+        onStartUs: ((Long) -> Unit)? = null,
+        step: ForeignSource.Step<*>? = null
+    ): Long = Reader(context, uri, step).use { reader ->
         reader.decode(onPcm, onProgress, cancelled, startUs, onStartUs)
         if (reader.durationUs > 0) reader.durationUs / 1000 else -1L
     }
@@ -64,7 +67,11 @@ object AudioFileDecoder {
      * then, and open another for further reads. One thread at a time;
      * always [close] it.
      */
-    class Reader(context: Context, uri: Uri) : java.io.Closeable {
+    class Reader(
+        context: Context,
+        uri: Uri,
+        step: ForeignSource.Step<*>? = null
+    ) : java.io.Closeable {
         private val extractor = MediaExtractor()
         private var codec: MediaCodec? = null
         private var format: MediaFormat? = null
@@ -90,7 +97,7 @@ object AudioFileDecoder {
 
         init {
             try {
-                MediaOpen.into(extractor, context, uri)
+                MediaOpen.into(extractor, context, uri, step)
                 var trackIndex = -1
                 var found: MediaFormat? = null
                 for (i in 0 until extractor.trackCount) {

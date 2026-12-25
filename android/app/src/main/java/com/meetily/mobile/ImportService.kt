@@ -549,12 +549,19 @@ class ImportService : Service() {
      * (VideoAudioExtractor), the name of that file; null when [uri] is not a
      * video, or its sound cannot be remuxed, and the importer copies the
      * file as before. Throws for a file with no sound to transcribe, when
-     * cancelled, and when the phone has too little free space for the sound
-     * (ImportSpace), before anything is loaded or saved.
+     * cancelled, when the phone has too little free space for the sound
+     * (ImportSpace), and when the app that has the file stopped answering
+     * (ForeignSource), before anything is loaded or saved.
      */
     private fun extractSound(uri: Uri): String? {
         val extractor = com.meetily.mobile.whisper.VideoAudioExtractor
-        val keep = extractor.planFor(this, uri)
+        val keep = extractor.planFor(this, uri) { cancelled }
+        if (cancelled) {
+            throw AudioFileImporter.ImportException(getString(R.string.import_cancelled_nothing_kept))
+        }
+        if (keep == null) {
+            throw AudioFileImporter.ImportException(getString(R.string.import_sub_unreadable))
+        }
         if (keep == com.meetily.mobile.whisper.VideoAudio.Keep.NO_SOUND) {
             throw AudioFileImporter.ImportException(getString(R.string.import_video_no_sound))
         }
@@ -572,6 +579,9 @@ class ImportService : Service() {
         // The whole file would need more room still: no copy is tried.
         if (kept == com.meetily.mobile.whisper.VideoAudioExtractor.Extract.NO_SPACE) {
             throw AudioFileImporter.ImportException(getString(R.string.import_no_space))
+        }
+        if (kept == com.meetily.mobile.whisper.VideoAudioExtractor.Extract.SILENT) {
+            throw AudioFileImporter.ImportException(getString(R.string.import_sub_unreadable))
         }
         return if (kept == com.meetily.mobile.whisper.VideoAudioExtractor.Extract.DONE) {
             out.name

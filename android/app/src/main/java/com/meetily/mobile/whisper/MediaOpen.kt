@@ -1,9 +1,13 @@
 package com.meetily.mobile.whisper
 
 import android.content.Context
+import android.content.res.AssetFileDescriptor
 import android.media.MediaExtractor
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.CancellationSignal
+import com.meetily.mobile.data.ForeignSource
+import com.meetily.mobile.data.ImportIntake
 import java.io.Closeable
 import java.io.File
 import java.io.FileInputStream
@@ -21,6 +25,10 @@ import java.io.InputStream
  * exception, which every caller already turns into "that file could not be
  * read". A test scans the sources so that no other call hands a reader an
  * address (MediaOpenTest).
+ *
+ * Another app answers for a file of its own ([isForeign]), or does not: an
+ * import opens one only in a step of ForeignSource, and passes that step on
+ * here (SourceFile).
  */
 object MediaOpen {
 
@@ -62,16 +70,44 @@ object MediaOpen {
     /** Where Recap keeps the files its own code hands to a reader. */
     fun ownRoots(context: Context): List<File> = listOf(context.filesDir, context.cacheDir)
 
+    /** Whether [uri] is a file of another app, and not one of Recap's own. */
+    fun isForeign(context: Context, uri: Uri): Boolean =
+        ImportIntake.isAcceptable(uri.scheme, uri.authority, context.packageName)
+
+    /**
+     * What the provider of [uri] opens. When [step] is given up while the
+     * provider is busy with it (fetching the file, say), it is told to stop;
+     * and what it opens after that is closed again.
+     */
+    private fun open(context: Context, uri: Uri, step: ForeignSource.Step<*>?): AssetFileDescriptor {
+        val signal = step?.let { CancellationSignal() }
+        step?.ifStuck { signal?.cancel() }
+        val opened = context.contentResolver.openAssetFileDescriptor(uri, "r", signal)
+            ?: throw FileNotFoundException(MSG_NOT_OPENED)
+        try {
+            step?.check()
+        } catch (t: Throwable) {
+            try {
+                opened.close()
+            } catch (_: Throwable) {
+            }
+            throw t
+        }
+        return opened
+    }
+
     /** Gives [extractor] the sound or video at [uri]; throws when it cannot be opened. */
     @Throws(IOException::class)
-    fun into(extractor: MediaExtractor, context: Context, uri: Uri) {
+    fun into(
+        extractor: MediaExtractor,
+        context: Context,
+        uri: Uri,
+        step: ForeignSource.Step<*>? = null
+    ) {
         when (sourceOf(uri.scheme, uri.path, ownRoots(context))) {
             // The reader keeps its own copy of the descriptor, so ours is
             // closed straight after, as the platform does on this path.
-            Source.CONTENT ->
-                context.contentResolver.openAssetFileDescriptor(uri, "r")
-                    ?.use { extractor.setDataSource(it) }
-                    ?: throw FileNotFoundException(MSG_NOT_OPENED)
+            Source.CONTENT -> open(context, uri, step).use { extractor.setDataSource(it) }
             Source.OWN_FILE ->
                 FileInputStream(File(uri.path.orEmpty())).use { extractor.setDataSource(it.fd) }
             Source.REFUSED -> throw IOException(MSG_REFUSED)
@@ -80,10 +116,15 @@ object MediaOpen {
 
     /** The same for [retriever], which reads a file's length. */
     @Throws(IOException::class)
-    fun into(retriever: MediaMetadataRetriever, context: Context, uri: Uri) {
+    fun into(
+        retriever: MediaMetadataRetriever,
+        context: Context,
+        uri: Uri,
+        step: ForeignSource.Step<*>? = null
+    ) {
         when (sourceOf(uri.scheme, uri.path, ownRoots(context))) {
             Source.CONTENT ->
-                context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+                open(context, uri, step).use { afd ->
                     // The declared length, as the platform does: a provider
                     // may serve one part of a larger file.
                     if (afd.declaredLength < 0) {
@@ -93,7 +134,7 @@ object MediaOpen {
                             afd.fileDescriptor, afd.startOffset, afd.declaredLength
                         )
                     }
-                } ?: throw FileNotFoundException(MSG_NOT_OPENED)
+                }
             Source.OWN_FILE ->
                 FileInputStream(File(uri.path.orEmpty())).use { retriever.setDataSource(it.fd) }
             Source.REFUSED -> throw IOException(MSG_REFUSED)
@@ -108,16 +149,20 @@ object MediaOpen {
         override fun close() = stream.close()
     }
 
-    /** Opens [uri] for copying; throws when it cannot be opened. */
+    /**
+     * Opens [uri] for copying; throws when it cannot be opened. With a
+     * [step], every read belongs to it ([ForeignSource.Step.watch]).
+     */
     @Throws(IOException::class)
-    fun stream(context: Context, uri: Uri): Opened =
+    fun stream(context: Context, uri: Uri, step: ForeignSource.Step<*>? = null): Opened =
         when (sourceOf(uri.scheme, uri.path, ownRoots(context))) {
             Source.CONTENT -> {
-                val afd = context.contentResolver.openAssetFileDescriptor(uri, "r")
-                    ?: throw FileNotFoundException(MSG_NOT_OPENED)
+                val afd = open(context, uri, step)
                 try {
+                    val length = afd.length
                     // The stream owns the descriptor from here on.
-                    Opened(afd.createInputStream(), afd.length)
+                    val input = afd.createInputStream()
+                    Opened(step?.watch(input) ?: input, length)
                 } catch (t: Throwable) {
                     try {
                         afd.close()
