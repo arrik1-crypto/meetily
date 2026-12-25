@@ -4,6 +4,7 @@ import com.meetily.mobile.data.ActionItem
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.QaEntry
 import com.meetily.mobile.data.TranscriptSegment
+import com.meetily.mobile.diag.CrashLog
 import com.meetily.mobile.summarize.LlmClient
 import com.meetily.mobile.summarize.WeeklyDigest
 import com.meetily.mobile.whisper.VoiceProfileStore
@@ -138,5 +139,16 @@ class DisclosureTextsTest {
         assertSays(string("voice_save_prompt"), "Ask them first")
         assertSays(string("setting_voices_desc"), "Ask people before saving their voice")
         assertSays(string("voice_delete_confirm"), "any speech kept with it")
+    }
+
+    @Test
+    fun everyCrashReportQuestionSaysWhatTheReportCanHold() {
+        // An error's own words go into the report as they are.
+        assertTrue("PIECE OF WORK" in CrashLog.render("App: Recap", "Thread: main", "Error: PIECE OF WORK"))
+        val holds = "It holds the app and Android versions, the phone model and the technical error, " +
+            "and can include fragments of what the app was working on."
+        assertSays(string("bug_report_attach_message"), holds)
+        assertSays(string("crash_prompt_body"), holds)
+        assertSays(string("exitinfo_prompt_body", "strings_exitinfo.xml"), holds)
     }
 }
