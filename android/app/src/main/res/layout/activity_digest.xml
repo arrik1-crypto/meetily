@@ -30,14 +30,56 @@
         android:layout_height="match_parent"
         android:fillViewport="true">
 
-        <TextView
-            android:id="@+id/digestText"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:lineSpacingExtra="3dp"
-            android:padding="20dp"
-            android:textAppearance="?attr/textAppearanceBodyMedium"
-            android:textColor="?attr/colorOnSurface"
-            android:textIsSelectable="true" />
+            android:orientation="vertical">
+
+            <!-- The private endpoint only: nothing is sent before a tap. A
+                 screen reader reads where it sends before the button. -->
+            <LinearLayout
+                android:id="@+id/digestWriteOffer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingHorizontal="20dp"
+                android:paddingTop="8dp"
+                android:visibility="gone">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/digestWriteButton"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:insetBottom="6dp"
+                    android:insetTop="6dp"
+                    android:minHeight="48dp"
+                    android:text="@string/digest_write_ai"
+                    android:textColor="?attr/colorOnSurface"
+                    app:cornerRadius="22dp"
+                    app:icon="@drawable/ic_sparkle"
+                    app:iconTint="?attr/colorPrimary"
+                    app:strokeColor="?attr/colorOutline" />
+
+                <TextView
+                    android:id="@+id/digestWriteSends"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:accessibilityTraversalBefore="@id/digestWriteButton"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/digestText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingExtra="3dp"
+                android:padding="20dp"
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:textColor="?attr/colorOnSurface"
+                android:textIsSelectable="true" />
+        </LinearLayout>
     </ScrollView>
 </LinearLayout>

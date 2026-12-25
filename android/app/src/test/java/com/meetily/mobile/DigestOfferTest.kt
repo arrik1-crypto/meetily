@@ -1,0 +1,145 @@
+package com.meetily.mobile
+
+import com.meetily.mobile.summarize.DigestOffer
+import com.meetily.mobile.summarize.DigestOffer.Step
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The weekly digest and AI: with the private endpoint nothing is sent
+ * before a tap beside a line that names the host. The rule ([DigestOffer])
+ * and its wiring in DigestActivity.
+ */
+class DigestOfferTest {
+
+    private val host = "ai.example"
+
+    private fun step(
+        useLlm: Boolean = true,
+        known: Boolean = false,
+        onDevice: Boolean = false,
+        host: String? = this.host,
+        tappedFor: String? = null,
+        failed: Boolean = false
+    ) = DigestOffer.step(useLlm, known, onDevice, host, tappedFor, failed)
+
+    @Test
+    fun withTheEndpointTheDigestWaitsForATap() {
+        assertEquals(Step.OFFER, step())
+        assertEquals(Step.WRITE, step(tappedFor = host))
+        // It failed: the button is there again, and nothing starts by itself.
+        assertEquals(Step.OFFER, step(failed = true))
+    }
+
+    @Test
+    fun aTapSendsOnlyToTheHostItsLineNamed() {
+        // The address was changed while the line was on screen: first the
+        // line says the new one.
+        assertEquals(Step.OFFER, step(host = "other.example", tappedFor = host))
+        assertEquals(Step.UNAVAILABLE, step(host = null, tappedFor = host))
+        // The device was chosen meanwhile: it writes, and sends nothing.
+        assertEquals(Step.WRITE, step(onDevice = true, tappedFor = host))
+    }
+
+    @Test
+    fun theDeviceWritesByItselfOnce() {
+        assertEquals(Step.WRITE, step(onDevice = true))
+        assertEquals(Step.WRITE, step(onDevice = true, host = null))
+        assertEquals(Step.NOTHING, step(onDevice = true, failed = true))
+    }
+
+    @Test
+    fun anAddressWithNoHostIsSaidOnce() {
+        assertEquals(Step.UNAVAILABLE, step(host = null))
+        assertEquals(Step.NOTHING, step(host = null, failed = true))
+    }
+
+    /** Every combination there is, against the two things that must hold. */
+    @Test
+    fun aNewDigestGoesToTheEndpointOnlyAfterATapForItsHost() {
+        val yesNo = listOf(false, true)
+        val hosts = listOf(null, host, "other.example")
+        var written = 0
+        for (useLlm in yesNo) for (known in yesNo) for (onDevice in yesNo) for (failed in yesNo) {
+            for (now in hosts) for (tapped in hosts) {
+                val step = step(useLlm, known, onDevice, now, tapped, failed)
+                val case = "$useLlm $known $onDevice $failed $now $tapped"
+                if (!useLlm) assertEquals(case, Step.NOTHING, step)
+                // What is written, or being written, is shown and not asked for again.
+                if (useLlm && known) assertEquals(case, Step.SHOW, step)
+                if (step == Step.WRITE && !onDevice) {
+                    written++
+                    assertTrue(case, tapped != null && tapped == now)
+                }
+                // A line is shown only with a host to name.
+                if (step == Step.OFFER) assertTrue(case, now != null && !onDevice)
+            }
+        }
+        assertEquals(4, written)
+    }
+
+    // --- Wiring ------------------------------------------------------------------
+
+    private fun file(path: String): String =
+        listOf("src/main/$path", "app/src/main/$path").map(::File).firstOrNull { it.exists() }?.readText()
+            ?: throw IllegalStateException("$path not found from ${File(".").absolutePath}")
+
+    private fun String.count(part: String) = split(part).size - 1
+
+    private fun String.function(name: String) =
+        substringAfter("    private fun $name(").substringBefore("\n    }\n")
+
+    @Test
+    fun theScreenAsksTheModelOnlyWhereTheRuleSaysWrite() {
+        val code = file("java/com/meetily/mobile/DigestActivity.kt")
+        // One request, in write(), and one way there.
+        assertEquals(1, code.count("LlmClient.digest("))
+        assertTrue(code.function("write").contains("LlmClient.digest(baseUrl, "))
+        val follow = code.function("followEngine")
+        assertTrue(follow.contains("DigestOffer.Step.WRITE -> write(blocks, settings, baseUrl, engine)"))
+        assertEquals("declared, and called once", 2, Regex("""\bwrite\(""").findAll(code).count())
+        // The address the line names is the one the request goes to.
+        assertEquals(1, code.count("llmBaseUrl"))
+        assertTrue(follow.contains("val host = LocalNetworkUi.hostOf(baseUrl)"))
+        assertTrue(follow.contains("getString(R.string.digest_write_ai_sends, host)"))
+        // Only the button says there was a tap, and for the host shown then.
+        assertEquals(1, code.count("tappedFor = it"))
+        assertTrue(
+            code.contains(
+                "R.id.digestWriteButton).setOnClickListener {\n" +
+                    "            offeredHost?.let { followEngine(tappedFor = it) }\n"
+            )
+        )
+        // Back from Settings, the line follows what is chosen now.
+        assertTrue(
+            code.substringAfter("override fun onResume()").substringBefore("\n    }\n")
+                .contains("if (offeredHost != null) followEngine()")
+        )
+    }
+
+    @Test
+    fun aRunUnderWayOrFinishedIsFoundAgainAndDoesNotHoldTheScreen() {
+        val code = file("java/com/meetily/mobile/DigestActivity.kt")
+        assertTrue(code.contains("private val runs = RetainedRun<List<Pair<String, String>>, Written>()"))
+        assertTrue(code.contains("runs.existing(blocks)?.takeUnless { it.isDone && digestOf(it) == null }"))
+        assertTrue(code.function("followEngine").contains("known = known != null,"))
+        assertTrue(
+            code.substringAfter("override fun onDestroy()").substringBefore("\n    }\n")
+                .contains("detachRun?.invoke()")
+        )
+    }
+
+    @Test
+    fun theOfferNamesTheHostAndIsHiddenUntilItIsMade() {
+        val strings = file("res/values/strings.xml")
+        val line = strings.substringAfter("<string name=\"digest_write_ai_sends\">").substringBefore("</string>")
+        assertTrue(line.contains("%1\$s"))
+        val layout = file("res/layout/activity_digest.xml")
+        val offer = layout.substringAfter("android:id=\"@+id/digestWriteOffer\"").substringBefore(">")
+        assertTrue(offer.contains("android:visibility=\"gone\""))
+        assertFalse(line.contains("\n"))
+    }
+}

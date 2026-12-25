@@ -475,6 +475,11 @@
     <string name="digest_title">Weekly digest</string>
     <string name="digest_empty">No meetings in the last 7 days — the digest will fill in as you record.</string>
     <string name="digest_unassigned">Unassigned</string>
+    <!-- With the private endpoint as the AI engine, the button that writes
+         the digest, and the line under it. Nothing is sent before the tap.
+         %1$s is the endpoint's host, such as "api.example.com". -->
+    <string name="digest_write_ai">Write with AI</string>
+    <string name="digest_write_ai_sends">Sends excerpts of this week\'s meetings to %1$s.</string>
     <string name="digest_llm_failed">AI digest unavailable — showing the offline version.</string>
     <string name="share_digest">Share digest</string>
     <string name="digest_llm_busy">Showing the offline digest — the AI digest can run once the current recording, import or summary finishes.</string>
