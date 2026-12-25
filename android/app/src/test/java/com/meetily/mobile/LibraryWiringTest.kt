@@ -49,6 +49,26 @@ class LibraryWiringTest {
     }
 
     @Test
+    fun theStoreGivesOutOnlyTheMeetingAFileIsNamedFor() {
+        // What reads a file itself, not through MeetingFiles, which checks (LibraryReadTest).
+        val readers = source("data/MeetingStore.kt").substringBefore("\n    companion object {\n")
+        val parsed = Regex("(Meeting\\.fromJson|fromFields|fromHeader)\\(")
+        val lines = readers.lines().filter { parsed.containsMatchIn(it) }
+        // list, load, loadFields, loadHeader, deleteReturning, and loadStaged's header and whole.
+        assertTrue(lines.toString(), lines.size >= 7)
+        for (line in lines) assertTrue(line, "MeetingFiles.own(file, " in line)
+    }
+
+    @Test
+    fun recentlyDeletedPutsBackOnlyTheMeetingAFileIsNamedFor() {
+        val restore = body(source("data/MeetingTrash.kt"), "fun restore(entry: Trash.Entry): Restore")
+        val read = restore.indexOf("val stated = folder.read(entry, emptySet())?.id")
+        val refused = restore.indexOf("if (stated != null && stated != entry.id) return Restore.FAILED")
+        val moved = restore.indexOf("store.moveIn(file, entry.id)")
+        assertTrue(restore, read >= 0 && refused > read && moved > refused)
+    }
+
+    @Test
     fun aSearchOnAnyHomeScreenStopsEveryPrefill() {
         // The prefill's stop turn is the process's, like the search thread,
         // not one home screen's: a search on a second home screen must stop

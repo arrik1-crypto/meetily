@@ -161,7 +161,10 @@ class MeetingTrash(private val context: Context) {
 
     /**
      * Puts [entry]'s meeting back in the library, with its files as they
-     * were. Its queued work stays dropped; [undo] is the exception.
+     * were. Its queued work stays dropped; [undo] is the exception. A file
+     * that states another meeting's id is not put back ([Restore.FAILED]):
+     * the library would not show it (MeetingFiles.own), and here it can
+     * still be erased.
      */
     @WorkerThread
     fun restore(entry: Trash.Entry): Restore {
@@ -170,6 +173,9 @@ class MeetingTrash(private val context: Context) {
             if (!file.isFile) return Restore.GONE
             val store = MeetingStore(context)
             if (store.exists(entry.id)) return Restore.IN_LIBRARY
+            // Only its id is read. One that cannot be read goes back as it is.
+            val stated = folder.read(entry, emptySet())?.id
+            if (stated != null && stated != entry.id) return Restore.FAILED
             if (!store.moveIn(file, entry.id)) return Restore.FAILED
             changes++
             return Restore.RESTORED

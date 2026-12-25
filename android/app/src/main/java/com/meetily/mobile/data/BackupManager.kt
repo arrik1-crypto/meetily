@@ -3,6 +3,7 @@ package com.meetily.mobile.data
 import android.content.Context
 import com.meetily.mobile.security.BackupCrypto
 import com.meetily.mobile.whisper.VoiceProfileStore
+import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -424,9 +425,10 @@ object BackupManager {
      * entry sits in the archive:
      *  - A meeting is restored when it is not on this phone, or is one of
      *    [replace]; never one in Recently deleted ([trash]). It must be at
-     *    most [maxMeetingBytes], parse whole, pass [isRestorable], name no
-     *    more files than a meeting can ([mayName]), and name no file that
-     *    another meeting on this phone names ([Library],
+     *    most [maxMeetingBytes], parse whole, pass [isRestorable], be the
+     *    same meeting with the same files however it is read ([opensAs]),
+     *    name no more files than a meeting can ([mayName]), and name no file
+     *    that another meeting on this phone names ([Library],
      *    Trash.RestoreGuard.holdsAny). Such a file is that meeting's: it
      *    would be written over now, or deleted with the restored meeting
      *    whenever that one is deleted.
@@ -465,7 +467,9 @@ object BackupManager {
         private val mergeVoices: (profiles: File, audio: File) -> Int = { _, _ -> 0 },
         private val maxEntries: Int = MAX_ENTRIES,
         private val maxMeetingBytes: Long = MAX_MEETING_BYTES,
-        private val maxHeldChars: Long = MAX_HELD_CHARS
+        private val maxHeldChars: Long = MAX_HELD_CHARS,
+        /** The meeting in a file as MeetingStore.load reads it; see [opensAs]. */
+        private val open: (File) -> Meeting = { Meeting.fromJson(JSONObject(it.readText())) }
     ) {
         private val meetingsDir = File(filesDir, "meetings")
         private val staging = File(filesDir, STAGING_DIR)
@@ -674,24 +678,30 @@ object BackupManager {
          * is handed to [beforeMove] once it is known to be restorable.
          * Returns false when nothing was moved.
          *
-         * The file is moved as it is, and most later readers leave members
-         * out (the library, Recently deleted, erasing, backups, the next
-         * restore: [readNames]). So it must name the same files read that
-         * way as read whole, or it could pass the checks below with names
-         * that those readers never see, and the other way round.
+         * The file is moved as it is, and is read in more than one way
+         * after that: the library, Recently deleted, erasing, backups and
+         * the next restore leave members out ([readNames]), and the store
+         * opens and saves it with Android's own JSONObject ([opensAs]). So
+         * its id and the files it names, all that the checks below go by,
+         * must be the same read each way as read whole here, or it could
+         * pass them as one meeting and be opened as another. LightJson is
+         * written to refuse what it would read differently; this compares
+         * all the same, and MeetingStore looks at the id once more each
+         * time it reads the file (MeetingFiles.own).
          */
         private fun restoreMeeting(part: File, plain: String): Boolean {
             // First, so that only a few names are held while the whole
-            // file is parsed.
+            // file is parsed, twice.
             val names = readNames(part)?.takeIf { mayNameAll(it) } ?: return false
+            val files = Trash.heldBy(names)
+            if (!opensAs(part, plain, files)) return false
             // Parsed, not merely non-empty: a truncated JSON object is
             // perfectly plausible as bytes and useless as a meeting.
             val meeting = LightJson.orNull {
                 Meeting.fromJson(LightJson.parse(part.readText(), null, emptySet()))
             } ?: return false
             if (!mayNameAll(meeting) || !isRestorable(meeting, plain)) return false
-            val files = Trash.heldBy(meeting)
-            if (names.id != meeting.id || Trash.heldBy(names) != files) return false
+            if (names.id != meeting.id || Trash.heldBy(meeting) != files) return false
             if (!mayName(files) || !mayHold(costOf(files))) return false
             if (library.othersName(meeting.id, files) || trash.holdsAny(files)) return false
             try {
@@ -710,6 +720,28 @@ object BackupManager {
             named.getValue(Kind.PHOTO).addAll(files.photos)
             named.getValue(Kind.ATTACHMENT).addAll(files.attachments)
             return true
+        }
+
+        /**
+         * Whether [part], read as MeetingStore will open it ([open]), may be
+         * restored as [plain] ([isRestorable], so its id is that file's) and
+         * names exactly [files]. Only for a file LightJson has read, if with
+         * members left out, and so held to LightJson.MAX_DEPTH: JSONObject
+         * has no limit of its own.
+         *
+         * True as well when there is not the memory for this reading, which
+         * holds the whole file as a tree: LightJson's reading then stands,
+         * so that a very long meeting is still restored on a small phone.
+         */
+        private fun opensAs(part: File, plain: String, files: Trash.Held): Boolean = try {
+            val opened = open(part)
+            mayNameAll(opened) && isRestorable(opened, plain) && Trash.heldBy(opened) == files
+        } catch (_: OutOfMemoryError) {
+            true
+        } catch (_: StackOverflowError) {
+            false
+        } catch (_: Exception) {
+            false
         }
 
         private fun file(zip: InputStream, kind: Kind, plain: String) {

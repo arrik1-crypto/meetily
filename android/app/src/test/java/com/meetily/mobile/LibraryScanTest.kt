@@ -78,19 +78,24 @@ class LibraryScanTest {
     /** A mixed library of [count] meetings in [dir], with files that cannot be read, or only in part. */
     private fun library(dir: File, count: Int, rnd: Random) {
         for (i in 0 until count) {
-            val text = meeting("m$i", rnd).toJson().toString()
+            val written = meeting("m$i", rnd)
+            val text = written.toJson().toString()
             assertTrue(AtomicJson.write(dir, "m$i.json", text))
             when (rnd.nextInt(12)) {
                 // Cut off, as by a full disk.
                 0 -> File(dir, "cut$i.json").writeText(text.substring(0, rnd.nextInt(text.length)))
                 // Whole reads refuse it, a read without its transcript or items does not.
-                1 -> File(dir, "part$i.json")
-                    .writeText(text.replaceFirst("\"segments\":[", "\"segments\":[7,").replaceFirst("[7,]", "[7]"))
-                2 -> File(dir, "items$i.json")
-                    .writeText(text.replaceFirst("\"actionItems\":[", "\"actionItems\":[7,").replaceFirst("[7,]", "[7]"))
+                1 -> File(dir, "part$i.json").writeText(
+                    written.copy(id = "part$i").toJson().toString()
+                        .replaceFirst("\"segments\":[", "\"segments\":[7,").replaceFirst("[7,]", "[7]")
+                )
+                2 -> File(dir, "items$i.json").writeText(
+                    written.copy(id = "items$i").toJson().toString()
+                        .replaceFirst("\"actionItems\":[", "\"actionItems\":[7,").replaceFirst("[7,]", "[7]")
+                )
                 // Nested deeper than any read goes.
                 3 -> File(dir, "deep$i.json").writeText("{\"id\":\"deep$i\",\"x\":" + "[".repeat(500) + "]".repeat(500) + "}")
-                // A second file with the same id and other content.
+                // A second file with the same id and other content, which no reader gives out.
                 4 -> File(dir, "copy$i.json").writeText(meeting("m$i", rnd).toJson().toString())
                 // Without title and date, a resume point before the start.
                 5 -> File(dir, "bare$i.json")

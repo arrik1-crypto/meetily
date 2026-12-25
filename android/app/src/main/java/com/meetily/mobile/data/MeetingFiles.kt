@@ -1,5 +1,6 @@
 package com.meetily.mobile.data
 
+import org.json.JSONException
 import java.io.File
 
 /**
@@ -45,11 +46,28 @@ internal object MeetingFiles {
         dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }
 
     /**
+     * [meeting], just read from [file], when it is the meeting that file is
+     * named for; otherwise throws, so that the file counts as one that
+     * cannot be read. A meeting is only ever stored as `<id>.json`
+     * (MeetingStore.save), and whatever is done with one that was read goes
+     * by its id: saving it, deleting it, removing its audio. One that states
+     * another id would be shown as itself and changed as that other
+     * meeting, so no reader of the library gives it out. Where files are
+     * only looked at for the names they hold (OrphanFiles, a restore's
+     * Library), such a file still counts, and what it names is kept.
+     */
+    fun own(file: File, meeting: Meeting): Meeting {
+        // Not an IOException, which a list takes for no verdict and tries again.
+        if (file.name != "${meeting.id}.json") throw JSONException("Not the meeting its file is named for")
+        return meeting
+    }
+
+    /**
      * The meeting in [file] with only [keepTop] read (every member when
      * null) and no word timings. Display-only ([Meeting.loadedPartially]).
      * A file longer than [gateAbove] waits for any other such read to end
-     * first ([largeReads]). Throws as LightJson.parse does; see [forEach]
-     * for the catching.
+     * first ([largeReads]). Throws as LightJson.parse does, and for a file
+     * that holds another meeting ([own]); see [forEach] for the catching.
      */
     fun read(file: File, keepTop: Set<String>?, gateAbove: Long = LARGE_READ_BYTES): Meeting {
         if (file.length() <= gateAbove) return parse(file, keepTop)
@@ -63,10 +81,10 @@ internal object MeetingFiles {
     }
 
     /**
-     * The file in [dir] a home-list card was read from (Meeting.Listed),
-     * so that what is read for it is that file even when two files carry
-     * the same id; `<id>.json` for a copy that is not a card. Null for a
-     * name that is not a plain file name (SafeFiles). Pure; unit-tested.
+     * The file in [dir] a home-list card was read from (Meeting.Listed);
+     * `<id>.json` for a copy that is not a card, which is the same name
+     * ([own]). Null for a name that is not a plain file name (SafeFiles).
+     * Pure; unit-tested.
      */
     fun fileOf(dir: File, meeting: Meeting): File? {
         val name = meeting.listed?.fileName ?: "${meeting.id}.json"
@@ -85,7 +103,7 @@ internal object MeetingFiles {
     }
 
     private fun parse(file: File, keepTop: Set<String>?): Meeting =
-        Meeting.fromJson(LightJson.parse(file.readText(), keepTop, WORD_TIMINGS))
+        own(file, Meeting.fromJson(LightJson.parse(file.readText(), keepTop, WORD_TIMINGS)))
             .also { it.loadedPartially = true }
 
     /**

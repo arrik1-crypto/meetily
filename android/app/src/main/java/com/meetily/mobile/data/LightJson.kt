@@ -55,7 +55,8 @@ internal object LightJson {
      * [text] as a JSONObject without any member named in [drop], at any depth,
      * and — when [keepTop] is non-null — without top-level members outside it.
      * Throws org.json.JSONException on malformed input, as JSONObject(text)
-     * does, and on input nested deeper than [MAX_DEPTH].
+     * does, on input nested deeper than [MAX_DEPTH], and on input that
+     * JSONObject(text) reads as something else ([readObject], [skipValue]).
      */
     fun parse(text: String, keepTop: Set<String>?, drop: Set<String>): JSONObject =
         readObject(JSONTokener(text), keepTop, drop)
@@ -71,6 +72,18 @@ internal object LightJson {
     fun parseLeading(text: String, keys: Set<String>): JSONObject =
         readObject(JSONTokener(text), keys, emptySet(), stopWhenKept = true)
 
+    /**
+     * The object at the tokenizer. Two things Android's org.json accepts
+     * are refused here, because they would be read as something else than
+     * the store reads, which opens and saves with JSONObject(text):
+     *  - a '>' straight after a member's ':', which Android steps over and
+     *    [readValue] would take for the start of the value;
+     *  - a member that comes twice, of which a full parse keeps the last
+     *    and [parseLeading] would return the first.
+     * It is stricter than Android otherwise too: a key is in double quotes,
+     * and members are separated by ':' and ',' only. Nothing org.json
+     * writes has any of this.
+     */
     private fun readObject(
         t: JSONTokener,
         keep: Set<String>?,
@@ -87,9 +100,17 @@ internal object LightJson {
             if (t.nextClean() != '"') throw t.syntaxError("Expected a key")
             val key = t.nextString('"')
             if (t.nextClean() != ':') throw t.syntaxError("Expected :")
+            // Only straight after it: with white space between the two,
+            // Android too reads the '>' as part of the value. At the end of
+            // the text there is nothing to take back.
+            if (t.more()) {
+                if (t.next() == '>') throw t.syntaxError("Not plain JSON")
+                t.back()
+            }
             if (key in drop || (keep != null && key !in keep)) {
                 skipValue(t, depth)
             } else {
+                if (out.has(key)) throw t.syntaxError("Member comes twice")
                 out.put(key, readValue(t, drop, depth))
                 if (stopWhenKept && keep != null && out.length() == keep.size) return out
             }
@@ -144,7 +165,14 @@ internal object LightJson {
      * one set of files to [parse] with every member and another to a
      * caller that leaves members out. So such a member makes the file
      * unreadable here instead: a comment or single quote outside a string,
-     * or a '"' that does not open a value or key.
+     * a '"' that does not open a value or key, or a '>' after a ':', which
+     * is refused wherever it is ([readObject]).
+     *
+     * Nothing else is checked: a member damaged inside (a wrong bracket, a
+     * missing comma) is passed over here and refused by a full parse, so
+     * such a meeting is still listed, but neither opened nor restored. Of
+     * a file that a full parse accepts, what is read here is what the full
+     * parse reads; LightJsonAgreementTest compares the two.
      */
     private fun skipValue(t: JSONTokener, depth: Int) {
         when (t.nextClean()) {
@@ -166,6 +194,7 @@ internal object LightJson {
                         }
                         '{', '[' -> if (++level > MAX_DEPTH) throw t.syntaxError("Nested too deeply")
                         '}', ']' -> level--
+                        '>' -> if (last == ':') throw t.syntaxError("Not plain JSON")
                         '/', '#', '\'' -> throw t.syntaxError("Not plain JSON")
                         // next() answers NUL at the end of input; a real NUL
                         // cannot appear here, org.json escapes it.

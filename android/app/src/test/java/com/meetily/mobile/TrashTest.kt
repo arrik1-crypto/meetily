@@ -357,6 +357,21 @@ class TrashTest {
         val broken = Trash.Entry("m3", now)
         File(dir, broken.fileName).writeText("{\"id\":\"m3\",\"title\":")
         assertNull(trash.read(broken))
+        assertNull(trash.read(broken, emptySet()))
+    }
+
+    @Test
+    fun folder_readOfNoMembersStillSaysWhichMeetingItIs() {
+        // What MeetingTrash.restore asks before it puts a file back under its entry's id.
+        val dir = folder.newFolder("trash")
+        val trash = Trash.Folder(dir)
+        val own = Trash.Entry(id, now)
+        put(dir, own, meeting())
+        assertEquals(id, trash.read(own, emptySet())!!.id)
+        val another = Trash.Entry("m3", now)
+        put(dir, another, meeting())
+        assertEquals(id, trash.read(another, emptySet())!!.id)
+        assertNull(trash.read(another, emptySet())!!.audioFile)
     }
 
     @Test

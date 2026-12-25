@@ -16,6 +16,9 @@ internal typealias LibraryScan =
 /**
  * Simple file-backed store: one JSON file per meeting under filesDir/meetings.
  * Everything stays on-device, matching Meetily's privacy-first design.
+ *
+ * Every reader here gives out only the meeting a file is named for
+ * (MeetingFiles.own): a file that states another id reads as missing.
  */
 class MeetingStore(context: Context) {
 
@@ -33,7 +36,7 @@ class MeetingStore(context: Context) {
     fun list(): List<Meeting> {
         val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return emptyList()
         return files.mapNotNull { file ->
-            LightJson.orNull { Meeting.fromJson(JSONObject(file.readText())) }
+            LightJson.orNull { MeetingFiles.own(file, Meeting.fromJson(JSONObject(file.readText()))) }
         }.sortedByDescending { it.createdAtMs }
     }
 
@@ -164,7 +167,7 @@ class MeetingStore(context: Context) {
         val file = fileFor(id) ?: return null
         if (!file.exists()) return null
         return try {
-            Meeting.fromJson(JSONObject(file.readText()))
+            MeetingFiles.own(file, Meeting.fromJson(JSONObject(file.readText())))
         } catch (_: Exception) {
             null
         }
@@ -181,7 +184,7 @@ class MeetingStore(context: Context) {
         val file = fileFor(id) ?: return null
         if (!file.exists()) return null
         return try {
-            fromFields(file.readText(), fields)
+            MeetingFiles.own(file, fromFields(file.readText(), fields))
         } catch (_: Exception) {
             null
         }
@@ -195,7 +198,7 @@ class MeetingStore(context: Context) {
         val file = fileFor(id) ?: return null
         if (!file.exists()) return null
         return try {
-            fromHeader(file.readText())
+            MeetingFiles.own(file, fromHeader(file.readText()))
         } catch (_: Exception) {
             null
         }
@@ -228,8 +231,7 @@ class MeetingStore(context: Context) {
         if (cancelled()) return null
         if (onHeader != null) {
             val header = try {
-                Meeting.fromJson(LightJson.parseLeading(text, HEADER_FIELDS))
-                    .also { it.loadedPartially = true }
+                MeetingFiles.own(file, fromHeader(text))
             } catch (_: Exception) {
                 null
             }
@@ -245,7 +247,7 @@ class MeetingStore(context: Context) {
         }
         if (cancelled()) return null
         return try {
-            Meeting.fromJson(json)
+            MeetingFiles.own(file, Meeting.fromJson(json))
         } catch (_: Exception) {
             null
         }
@@ -536,13 +538,14 @@ class MeetingStore(context: Context) {
      * [delete], returning the meeting as it stood with only [fields] read
      * (no word timings): read and deleted under the write lock, so nothing
      * can be saved onto it in between. Null when it was missing or could not
-     * be read; the file is deleted and the id remembered either way.
+     * be read, or states another meeting's id, whose files are not this
+     * one's to delete; the file is deleted and the id remembered either way.
      */
     fun deleteReturning(id: String, fields: Set<String>): Meeting? {
         val file = fileFor(id) ?: return null
         val meeting = AtomicJson.exclusive {
             val stored = try {
-                if (file.isFile) fromFields(file.readText(), fields) else null
+                if (file.isFile) MeetingFiles.own(file, fromFields(file.readText(), fields)) else null
             } catch (_: Throwable) {
                 null
             }

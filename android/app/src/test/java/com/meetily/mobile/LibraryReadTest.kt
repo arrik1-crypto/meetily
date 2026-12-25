@@ -23,6 +23,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume
 import org.junit.Rule
@@ -219,6 +220,49 @@ class LibraryReadTest {
             assertEquals("${a.id}.json", b.listed!!.fileName)
             assertTrue(b.segments.isEmpty())
             assertTrue(b.loadedPartially)
+        }
+    }
+
+    @Test
+    fun aFileThatHoldsAnotherMeetingCountsAsUnreadable() {
+        val dir = folder.newFolder("meetings")
+        val meetings = library(dir, 3, 15)
+        val other = File(dir, "other.json")
+        other.writeText(File(dir, "m1.json").readText())
+        for (fields in listOf(null, setOf("id"), MeetingStore.HEADER_FIELDS)) {
+            assertEquals("m1", MeetingFiles.read(File(dir, "m1.json"), fields).id)
+            assertThrows(org.json.JSONException::class.java) { MeetingFiles.read(other, fields) }
+        }
+        val all = listOf("m0", "m1", "m2")
+        val seen = ArrayList<String>()
+        MeetingFiles.forEach(MeetingFiles.list(dir), null) { m, _ -> seen.add(m.id) }
+        assertEquals(all, seen.sorted())
+        // No card, which is a verdict: the next list, and one made from the
+        // cache file, do not read it again.
+        val cache = LibraryCards.CacheFile(File(folder.root, "cards"), 1L)
+        val cards = cards { now * 2 }
+        assertEquals(all, cards.list(dir, cache, unlimited).map { it.id }.sorted())
+        assertEquals(4, cards.lastRead)
+        assertNull(LibraryCards.decode(cache.file.readBytes(), 1L)!!.getValue("other.json").card)
+        for (again in listOf(cards, cards { now * 2 })) {
+            assertEquals(all, again.list(dir, cache, unlimited).map { it.id }.sorted())
+            assertEquals(0, again.lastRead)
+        }
+        // Nor does a reader that asks for the files themselves get it.
+        seen.clear()
+        cards.forEach(dir, cache, unlimited, setOf("id"), { true }) { m, _ -> seen.add(m.id) }
+        assertEquals(all, seen.sorted())
+        // It is listed once it holds its own meeting.
+        assertTrue(AtomicJson.write(dir, "other.json", meetings[1].copy(id = "other").toJson().toString()))
+        assertEquals(all + "other", cards.list(dir, cache, unlimited).map { it.id }.sorted())
+    }
+
+    @Test
+    fun aMeetingIsItsFilesWhenTheNameIsItsIdExactly() {
+        val meeting = Meeting(id = "m1", title = "t", createdAtMs = now)
+        assertSame(meeting, MeetingFiles.own(File("meetings/m1.json"), meeting))
+        for (name in listOf("m1", "M1.json", "m1.JSON", "m1.json.tmp", "m1 .json", ".json", "m2.json", "1-m1.json")) {
+            assertThrows(name, org.json.JSONException::class.java) { MeetingFiles.own(File("meetings/$name"), meeting) }
         }
     }
 
@@ -776,7 +820,7 @@ class LibraryReadTest {
 
     @Test
     fun homeSearchKeepsTextByTheFileItsCardCameFrom() {
-        // Two files carrying one id (only a crafted library has that).
+        // Two cards with one id: no list gives them (MeetingFiles.own), and neither text would answer for the other.
         val a = Meeting(id = "x", title = "alpha", createdAtMs = now)
         val b = Meeting(id = "x", title = "beta", createdAtMs = now)
         val cards = listOf(card(a, 1L, "a.json"), card(b, 2L, "b.json"))
