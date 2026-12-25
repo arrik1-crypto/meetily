@@ -26,6 +26,7 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.BackupManager
 import com.meetily.mobile.data.DeviceProbe
+import com.meetily.mobile.export.ExportFile
 import com.meetily.mobile.licences.ModelTerms
 import com.meetily.mobile.llm.LocalLlm
 import com.meetily.mobile.llm.LocalLlmModels
@@ -2050,7 +2051,7 @@ class SettingsActivity : AppCompatActivity() {
         val app = applicationContext
         Thread {
             val error = try {
-                app.contentResolver.openOutputStream(uri)?.use {
+                ExportFile.open(app, uri)?.use {
                     if (passphrase != null) {
                         BackupManager.exportEncrypted(app, it, passphrase)
                     } else {

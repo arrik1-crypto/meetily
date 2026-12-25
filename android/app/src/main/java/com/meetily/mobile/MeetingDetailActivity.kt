@@ -44,6 +44,7 @@ import com.meetily.mobile.data.PhotoStore
 import com.meetily.mobile.data.QaEntry
 import com.meetily.mobile.data.TranscriptSplitter
 import com.meetily.mobile.export.DocxExport
+import com.meetily.mobile.export.ExportFile
 import com.meetily.mobile.export.MeetingExporter
 import com.meetily.mobile.export.SubtitleExport
 import com.meetily.mobile.llm.IdleHold
@@ -2463,7 +2464,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             com.meetily.mobile.export.ExportTextResources.load(this)
         )
         runExport {
-            contentResolver.openOutputStream(uri)?.use { out ->
+            ExportFile.open(this, uri)?.use { out ->
                 out.write(ics.toByteArray(Charsets.UTF_8))
             } ?: throw RuntimeException(getString(R.string.platform_error_no_destination))
         }
@@ -2531,7 +2532,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         val notices = meetingNotices(m)
         val text = com.meetily.mobile.export.ExportTextResources.load(this)
         runExport {
-            contentResolver.openOutputStream(uri)?.use { out ->
+            ExportFile.open(this, uri)?.use { out ->
                 if (isPdf) {
                     MeetingExporter.writePdf(m, out, notices, text)
                 } else {
@@ -2547,7 +2548,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         val notices = meetingNotices(m)
         val text = com.meetily.mobile.export.ExportTextResources.load(this)
         runExport {
-            contentResolver.openOutputStream(uri)?.use { out ->
+            ExportFile.open(this, uri)?.use { out ->
                 DocxExport.write(m, out, notices, text = text)
             } ?: throw RuntimeException(getString(R.string.platform_error_no_destination))
         }
@@ -2573,7 +2574,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         runExport(done) {
             val cues = SubtitleExport.cues(m.segments)
             val text = if (vtt) SubtitleExport.vtt(cues) else SubtitleExport.srt(cues)
-            contentResolver.openOutputStream(uri)?.use { out ->
+            ExportFile.open(this, uri)?.use { out ->
                 out.write(text.toByteArray(Charsets.UTF_8))
             } ?: throw RuntimeException(getString(R.string.platform_error_no_destination))
         }
