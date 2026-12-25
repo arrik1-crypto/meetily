@@ -4,11 +4,12 @@ package com.meetily.mobile.llm
  * Whether a chat call is served on this device, as a pure function of the
  * engine setting.
  *
- * Extracted so it can be tested. The decision otherwise lives inside a
- * SharedPreferences-backed `isSelected()` that a JVM unit test cannot reach,
- * and it is the predicate six places in the app lean on to mean "nothing
- * leaves the phone" — the privacy indicator, llmConfigured, the unattended
- * summary gate and the endpoint-consent prompt among them.
+ * Extracted so it can be tested. The setting itself is in SharedPreferences,
+ * which a JVM unit test cannot reach, and this is the predicate six places
+ * in the app lean on to mean "nothing leaves the phone" — the privacy
+ * indicator, llmConfigured, the unattended summary gate and the
+ * endpoint-consent prompt among them. An AI run asks once, as it begins
+ * ([EngineRun]).
  *
  * This briefly returned a three-valued Target, while LiteRT-LM was a second
  * on-device runtime and "who answers" and "does it stay here" were genuinely

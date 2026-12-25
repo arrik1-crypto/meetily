@@ -12,7 +12,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.MeetingStore
-import com.meetily.mobile.llm.LocalLlm
+import com.meetily.mobile.llm.EngineRun
 import com.meetily.mobile.summarize.AiDisclaimers
 import com.meetily.mobile.summarize.LlmClient
 import com.meetily.mobile.summarize.QuotedAiText
@@ -65,6 +65,7 @@ class DigestActivity : AppCompatActivity() {
         val progress = findViewById<LinearProgressIndicator>(R.id.digestProgress)
         val settings = AppSettings(this)
         val useLlm = settings.useLlm && settings.llmConfigured
+        val engine = EngineRun.begin(this)
         val dateFormat = DateFormat.getDateInstance(DateFormat.MEDIUM)
         val formatDate: (Long) -> String = { dateFormat.format(Date(it)) }
 
@@ -130,10 +131,10 @@ class DigestActivity : AppCompatActivity() {
             val apiKey = settings.llmApiKey
             val model = settings.llmModel
             val localOnly = settings.localOnlyLlm
-            val modelKey = AiReport.currentModelKey(this)
-            val pending = digestRun(blocks) {
+            val modelKey = AiReport.modelKey(this, engine)
+            val pending = digestRun(blocks, engine) {
                 try {
-                    LlmClient.digest(baseUrl, apiKey, model, localOnly, blocks)
+                    LlmClient.digest(baseUrl, apiKey, model, localOnly, engine, blocks)
                 } catch (_: Exception) {
                     null
                 }
@@ -191,6 +192,7 @@ class DigestActivity : AppCompatActivity() {
          */
         private fun digestRun(
             blocks: List<Pair<String, String>>,
+            engine: EngineRun,
             compute: () -> String?
         ): FutureTask<String?>? {
             synchronized(runLock) {
@@ -202,7 +204,7 @@ class DigestActivity : AppCompatActivity() {
                         (try { existing.get() } catch (_: Exception) { null }) == null
                     if (!failed) return existing
                 }
-                if (LocalLlm.isSelected() && !JobGate.canStartBatch()) return null
+                if (engine.onDevice && !JobGate.canStartBatch()) return null
                 val task = FutureTask<String?>(Callable { compute() })
                 run = task
                 runBlocks = blocks

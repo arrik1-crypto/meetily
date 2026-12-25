@@ -3,6 +3,7 @@ package com.meetily.mobile.summarize
 import com.meetily.mobile.R
 import com.meetily.mobile.data.PlainLine
 import com.meetily.mobile.data.QaEntry
+import com.meetily.mobile.llm.EngineRun
 import com.meetily.mobile.llm.LocalLlm
 import com.meetily.mobile.llm.PromptShaping
 import com.meetily.mobile.security.EndpointApproval
@@ -24,6 +25,10 @@ import java.security.cert.X509Certificate
  * Minimal OpenAI-compatible chat-completions client. Works with the same
  * providers the desktop app supports: Ollama (http://<host>:11434/v1),
  * Groq, OpenRouter, or any other /v1/chat/completions endpoint.
+ *
+ * Whoever calls decides once which engine answers and passes that on (an
+ * [EngineRun]). Nothing in here asks the setting: a run of many requests
+ * cannot move to another engine halfway.
  */
 object LlmClient {
 
@@ -32,6 +37,7 @@ object LlmClient {
         apiKey: String,
         model: String,
         localOnly: Boolean,
+        engine: EngineRun,
         transcript: String,
         notes: String,
         attendees: List<String> = emptyList(),
@@ -45,7 +51,7 @@ object LlmClient {
             " Be factual; incorporate the user's own notes and highlighted " +
             "moments where relevant." + ActionItems.LLM_INSTRUCTIONS
 
-        val body = transcriptFor(transcript, NETWORK_TRANSCRIPT_CHARS)
+        val body = transcriptFor(transcript, NETWORK_TRANSCRIPT_CHARS, engine)
         val userContent = buildString {
             if (attendees.isNotEmpty()) {
                 append("Meeting attendees: ")
@@ -71,7 +77,7 @@ object LlmClient {
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
             .put(JSONObject().put("role", "user").put("content", userContent))
 
-        return chat(baseUrl, apiKey, model, messages, localOnly, payload = body)
+        return chat(baseUrl, apiKey, model, messages, localOnly, engine, payload = body)
     }
 
     /**
@@ -84,8 +90,8 @@ object LlmClient {
      * over about fifty minutes — the wrap-up, where decisions and owners
      * usually are.
      */
-    private fun transcriptFor(transcript: String, networkChars: Int): String =
-        if (LocalLlm.isSelected()) transcript
+    private fun transcriptFor(transcript: String, networkChars: Int, engine: EngineRun): String =
+        if (engine.onDevice) transcript
         else PromptShaping.excerpt(transcript, networkChars)
 
     private const val NETWORK_TRANSCRIPT_CHARS = 48_000
@@ -103,6 +109,7 @@ object LlmClient {
         apiKey: String,
         model: String,
         localOnly: Boolean,
+        engine: EngineRun,
         transcript: String,
         notes: String,
         /** OutputLanguage.clause for a title; "" leaves the prompt as it was. */
@@ -122,12 +129,12 @@ object LlmClient {
                     "content",
                     "Transcript:\n" + PromptShaping.excerpt(
                         transcript,
-                        if (LocalLlm.isSelected()) TITLE_LOCAL_CHARS else TITLE_NETWORK_CHARS
+                        if (engine.onDevice) TITLE_LOCAL_CHARS else TITLE_NETWORK_CHARS
                     ) +
                         if (notes.isNotBlank()) "\n\nNotes:\n" + notes.take(3_000) else ""
                 )
             )
-        return titleFrom(chat(baseUrl, apiKey, model, messages, localOnly, allowMapReduce = false))
+        return titleFrom(chat(baseUrl, apiKey, model, messages, localOnly, engine, allowMapReduce = false))
     }
 
     /**
@@ -167,6 +174,7 @@ object LlmClient {
         apiKey: String,
         model: String,
         localOnly: Boolean,
+        engine: EngineRun,
         lines: List<Pair<String, String?>>,
         attendees: List<String>,
         onWindow: ((Int, Int) -> Unit)? = null
@@ -181,14 +189,14 @@ object LlmClient {
             },
             windowBudget(
                 speakerSystemPrompt(attendees).length,
-                if (LocalLlm.isSelected()) speakerCharBudget(LocalLlm.charBudget()) else null
+                if (engine.onDevice) speakerCharBudget(LocalLlm.charBudget()) else null
             )
         )
         val collected = mutableListOf<Pair<Int, String>>()
         for ((index, range) in windows.withIndex()) {
             onWindow?.invoke(index + 1, windows.size)
             val slice = lines.subList(range.first, range.last + 1)
-            val part = suggestSpeakers(baseUrl, apiKey, model, localOnly, slice, attendees)
+            val part = suggestSpeakers(baseUrl, apiKey, model, localOnly, engine, slice, attendees)
             for ((line, name) in part) {
                 // Checked against the WINDOW: the prompt numbered it from 0,
                 // so a line past its end is a model error, and shifting it
@@ -205,6 +213,7 @@ object LlmClient {
         apiKey: String,
         model: String,
         localOnly: Boolean,
+        engine: EngineRun,
         lines: List<Pair<String, String?>>,
         attendees: List<String>
     ): List<Pair<Int, String>> {
@@ -225,7 +234,7 @@ object LlmClient {
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
             .put(JSONObject().put("role", "user").put("content", transcript))
 
-        val response = chat(baseUrl, apiKey, model, messages, localOnly, allowMapReduce = false)
+        val response = chat(baseUrl, apiKey, model, messages, localOnly, engine, allowMapReduce = false)
         val arr = parseJsonArray(response) ?: return emptyList()
         return try {
             val out = mutableListOf<Pair<Int, String>>()
@@ -299,8 +308,8 @@ object LlmClient {
      * models get chapter windows about twice as long; speaker windows stay
      * at the 4K size, see [speakerCharBudget]); an endpoint's never moves.
      */
-    private fun windowBudget(fixedChars: Int): Int =
-        windowBudget(fixedChars, if (LocalLlm.isSelected()) LocalLlm.charBudget() else null)
+    private fun windowBudget(fixedChars: Int, engine: EngineRun): Int =
+        windowBudget(fixedChars, if (engine.onDevice) LocalLlm.charBudget() else null)
 
     /**
      * The on-device prompt budget a speaker window may use, given the
@@ -412,17 +421,18 @@ object LlmClient {
         apiKey: String,
         model: String,
         localOnly: Boolean,
+        engine: EngineRun,
         lines: List<String>,
         onWindow: ((Int, Int) -> Unit)? = null
     ): List<Pair<Int, String>> {
         val windows = chapterWindows(
-            lines.map { it.length }, windowBudget(CHAPTERS_PROMPT.length)
+            lines.map { it.length }, windowBudget(CHAPTERS_PROMPT.length, engine)
         )
         val collected = mutableListOf<Pair<Int, String>>()
         for ((index, range) in windows.withIndex()) {
             onWindow?.invoke(index + 1, windows.size)
             val slice = lines.subList(range.first, range.last + 1)
-            val part = chapters(baseUrl, apiKey, model, localOnly, slice)
+            val part = chapters(baseUrl, apiKey, model, localOnly, engine, slice)
             for ((line, title) in part) {
                 // Window-relative, as in suggestSpeakersWindowed.
                 if (line in slice.indices) collected.add(range.first + line to title)
@@ -441,6 +451,7 @@ object LlmClient {
         apiKey: String,
         model: String,
         localOnly: Boolean,
+        engine: EngineRun,
         lines: List<String>
     ): List<Pair<Int, String>> {
         val systemPrompt = CHAPTERS_PROMPT
@@ -455,7 +466,7 @@ object LlmClient {
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
             .put(JSONObject().put("role", "user").put("content", transcript))
 
-        val response = chat(baseUrl, apiKey, model, messages, localOnly, allowMapReduce = false)
+        val response = chat(baseUrl, apiKey, model, messages, localOnly, engine, allowMapReduce = false)
         val arr = parseJsonArray(response) ?: return emptyList()
         return try {
             val out = mutableListOf<Pair<Int, String>>()
@@ -486,6 +497,7 @@ object LlmClient {
         apiKey: String,
         model: String,
         localOnly: Boolean,
+        engine: EngineRun,
         transcript: String,
         notes: String,
         summary: String,
@@ -500,11 +512,11 @@ object LlmClient {
     ): String {
         // On-device the whole transcript is the map-reduce payload (cached per
         // transcript, so follow-up questions skip the condensing).
-        val body = transcriptFor(transcript, 40_000)
+        val body = transcriptFor(transcript, 40_000, engine)
         val messages = askMessages(
-            LocalLlm.isSelected(), body, notes, summary, attendees, history, question, languageClause
+            engine.onDevice, body, notes, summary, attendees, history, question, languageClause
         )
-        return chat(baseUrl, apiKey, model, messages, localOnly, payload = body, reader = reader)
+        return chat(baseUrl, apiKey, model, messages, localOnly, engine, payload = body, reader = reader)
     }
 
     /**
@@ -564,6 +576,7 @@ object LlmClient {
         apiKey: String,
         model: String,
         localOnly: Boolean,
+        engine: EngineRun,
         contextBlocks: List<Pair<String, String>>,
         question: String,
         /** The screen that asks; see LocalLlm.chat. */
@@ -575,13 +588,13 @@ object LlmClient {
                 "e.g. (Team sync, Jul 3). If the records don't contain the " +
                 "answer, say so briefly. Be concise.\n"
         val perBlock = perBlockChars(
-            contextBlocks, instructions.length + question.length, 30_000, 4_000
+            contextBlocks, instructions.length + question.length, 30_000, 4_000, engine
         )
-        val systemPrompt = instructions + records(contextBlocks) { blockText(it, perBlock) }
+        val systemPrompt = instructions + records(contextBlocks) { blockText(it, perBlock, engine) }
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
             .put(JSONObject().put("role", "user").put("content", question))
-        return chat(baseUrl, apiKey, model, messages, localOnly, reader = reader)
+        return chat(baseUrl, apiKey, model, messages, localOnly, engine, reader = reader)
     }
 
     /**
@@ -638,6 +651,7 @@ object LlmClient {
         apiKey: String,
         model: String,
         localOnly: Boolean,
+        engine: EngineRun,
         notes: String,
         transcript: String,
         /** OutputLanguage.clause for notes; "" leaves the prompt as it was. */
@@ -656,7 +670,7 @@ object LlmClient {
                 "Reply with ONLY the enhanced notes." + languageClause
         // Only the transcript is condensable: the user's notes are what is
         // being enhanced, and must reach the final pass verbatim.
-        val body = transcriptFor(transcript, NETWORK_TRANSCRIPT_CHARS)
+        val body = transcriptFor(transcript, NETWORK_TRANSCRIPT_CHARS, engine)
         val userContent = buildString {
             append("My rough notes:\n")
             append(notes.take(8_000))
@@ -666,7 +680,7 @@ object LlmClient {
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
             .put(JSONObject().put("role", "user").put("content", userContent))
-        return chat(baseUrl, apiKey, model, messages, localOnly, payload = body)
+        return chat(baseUrl, apiKey, model, messages, localOnly, engine, payload = body)
     }
 
     /**
@@ -680,6 +694,7 @@ object LlmClient {
         apiKey: String,
         model: String,
         localOnly: Boolean,
+        engine: EngineRun,
         transcript: String
     ): String {
         val systemPrompt =
@@ -695,7 +710,7 @@ object LlmClient {
                     "Transcript so far (most recent last):\n" + transcript.takeLast(9_000)
                 )
             )
-        return chat(baseUrl, apiKey, model, messages, localOnly, allowMapReduce = false)
+        return chat(baseUrl, apiKey, model, messages, localOnly, engine, allowMapReduce = false)
     }
 
     /**
@@ -707,6 +722,7 @@ object LlmClient {
         apiKey: String,
         model: String,
         localOnly: Boolean,
+        engine: EngineRun,
         seriesName: String,
         contextBlocks: List<Pair<String, String>>
     ): String {
@@ -719,15 +735,15 @@ object LlmClient {
                 "OPEN ITEMS — unresolved action items and questions, grouped by owner.\n" +
                 "SUGGESTED AGENDA — 3-5 concrete items to raise today.\n" +
                 "Use only the records; be specific and concise.\n"
-        val perBlock = perBlockChars(contextBlocks, instructions.length + 40, 28_000, 3_000)
-        val systemPrompt = instructions + records(contextBlocks) { blockText(it, perBlock) }
+        val perBlock = perBlockChars(contextBlocks, instructions.length + 40, 28_000, 3_000, engine)
+        val systemPrompt = instructions + records(contextBlocks) { blockText(it, perBlock, engine) }
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
             .put(
                 JSONObject().put("role", "user")
                     .put("content", "Write my pre-meeting brief.")
             )
-        return chat(baseUrl, apiKey, model, messages, localOnly)
+        return chat(baseUrl, apiKey, model, messages, localOnly, engine)
     }
 
     /** Weekly digest across several meetings; blocks as in [askLibrary]. */
@@ -736,6 +752,7 @@ object LlmClient {
         apiKey: String,
         model: String,
         localOnly: Boolean,
+        engine: EngineRun,
         contextBlocks: List<Pair<String, String>>
     ): String {
         val instructions =
@@ -746,15 +763,15 @@ object LlmClient {
                 "OPEN ACTION ITEMS — grouped by owner.\n" +
                 "WORTH REVISITING — unresolved questions or follow-ups to schedule.\n" +
                 "Use only the records; be specific and skip empty sections.\n"
-        val perBlock = perBlockChars(contextBlocks, instructions.length + 40, 28_000, 3_000)
-        val systemPrompt = instructions + records(contextBlocks) { blockText(it, perBlock) }
+        val perBlock = perBlockChars(contextBlocks, instructions.length + 40, 28_000, 3_000, engine)
+        val systemPrompt = instructions + records(contextBlocks) { blockText(it, perBlock, engine) }
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
             .put(
                 JSONObject().put("role", "user")
                     .put("content", "Write my weekly meeting digest.")
             )
-        return chat(baseUrl, apiKey, model, messages, localOnly)
+        return chat(baseUrl, apiKey, model, messages, localOnly, engine)
     }
 
     /**
@@ -774,10 +791,11 @@ object LlmClient {
         blocks: List<Pair<String, String>>,
         fixedChars: Int,
         networkTotal: Int,
-        networkFloor: Int
+        networkFloor: Int,
+        engine: EngineRun
     ): Int = perBlockChars(
         blocks, fixedChars, networkTotal, networkFloor,
-        if (LocalLlm.isSelected()) LocalLlm.charBudget() else null
+        if (engine.onDevice) LocalLlm.charBudget() else null
     )
 
     /**
@@ -807,8 +825,8 @@ object LlmClient {
      * head AND tail: the head carries the summary, the tail the open action
      * items and highlights that a head-only cut would drop first.
      */
-    private fun blockText(content: String, perBlock: Int): String =
-        if (LocalLlm.isSelected()) PromptShaping.excerpt(content, perBlock)
+    private fun blockText(content: String, perBlock: Int, engine: EngineRun): String =
+        if (engine.onDevice) PromptShaping.excerpt(content, perBlock)
         else content.take(perBlock)
 
     private fun chat(
@@ -817,6 +835,7 @@ object LlmClient {
         model: String,
         messages: JSONArray,
         localOnly: Boolean,
+        engine: EngineRun,
         allowMapReduce: Boolean = true,
         /** The transcript text inside [messages]; see LocalLlm.chat. */
         payload: String? = null,
@@ -824,10 +843,20 @@ object LlmClient {
     ): String {
         // On-device: no endpoint, no socket. Returns before EndpointGuard
         // because llama.cpp answers over JNI and never opens one.
-        if (com.meetily.mobile.llm.LocalLlm.isSelected()) {
-            return com.meetily.mobile.llm.LocalLlm.chat(messages, allowMapReduce, payload, reader)
+        if (engine.onDevice) {
+            return LocalLlm.chat(messages, allowMapReduce, payload, reader)
         }
-        return endpointChat(baseUrl, apiKey, model, messages, localOnly)
+        return endpointChat(baseUrl, apiKey, model, messages, localOnly, engine)
+    }
+
+    /**
+     * Stops a run whose endpoint is no longer the one chosen in Settings
+     * (EngineRun.maySend), with a sentence that may be saved.
+     */
+    private fun requireStillChosen(engine: EngineRun, baseUrl: String) {
+        if (engine.maySend(baseUrl)) return
+        val text = EndpointTrust.text(R.string.endpoint_failed_changed)
+        throw LlmEndpointException(text, text)
     }
 
     /**
@@ -844,8 +873,11 @@ object LlmClient {
         apiKey: String,
         model: String,
         messages: JSONArray,
-        localOnly: Boolean
+        localOnly: Boolean,
+        engine: EngineRun
     ): String {
+        // Before anything else, a lookup of the host included.
+        requireStillChosen(engine, baseUrl)
         val vetted = EndpointGuard.vet(baseUrl, localOnly)
         val host = vetted.host
         // What the handlers below need is declared here, before the try.
@@ -886,7 +918,9 @@ object LlmClient {
                 .put("model", model)
                 .put("messages", messages)
                 .put("temperature", 0.3)
-            return exchange(endpoint, body, bearer, constrained, pinned, approved, vetted, admission, progress)
+            return exchange(
+                endpoint, body, bearer, constrained, pinned, approved, vetted, admission, progress
+            ) { requireStillChosen(engine, baseUrl) }
         } catch (e: Exception) {
             val expired = progress.expired
             val refused = if (expired || progress.verified) {
@@ -930,6 +964,8 @@ object LlmClient {
      * answer. The connection exists only in this frame and is disconnected
      * here, whatever happens, so once a failure has left nothing still
      * reaches the platform's buffers for it, the reply's included.
+     * [beforeSending] is the last thing done before the body is written, and
+     * throws when it must not be.
      */
     private fun exchange(
         endpoint: String,
@@ -940,7 +976,8 @@ object LlmClient {
         approved: X509Certificate?,
         vetted: EndpointGuard.Vetted,
         admission: EndpointTrust.Admission,
-        progress: Progress
+        progress: Progress,
+        beforeSending: () -> Unit
     ): String {
         // A constrained endpoint (http, or https with Local-only on) was
         // vetted as private, so it is connected to DIRECTLY. Through the
@@ -1029,6 +1066,8 @@ object LlmClient {
             approved?.let {
                 EndpointCertificate.requireApproved(conn as javax.net.ssl.HttpsURLConnection, it)
             }
+            // Connecting can take a while; nothing of the request is written yet.
+            beforeSending()
             progress.verified = true
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             return readAnswer(conn, vetted.host, admission, watch)

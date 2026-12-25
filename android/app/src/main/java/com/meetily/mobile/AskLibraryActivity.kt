@@ -12,6 +12,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.MeetingStore
+import com.meetily.mobile.llm.EngineRun
 import com.meetily.mobile.llm.IdleHold
 import com.meetily.mobile.llm.LocalLlm
 import com.meetily.mobile.search.LibrarySearch
@@ -120,9 +121,10 @@ class AskLibraryActivity : AppCompatActivity() {
         val apiKey = settings.llmApiKey
         val model = settings.llmModel
         val localOnly = settings.localOnlyLlm
-        val modelKey = AiReport.currentModelKey(this)
+        val engine = EngineRun.begin(this)
+        val modelKey = AiReport.modelKey(this, engine)
         val run = runs.start(question, "ask-library") {
-            answer(app, question, useLlm, baseUrl, apiKey, model, localOnly, modelKey)
+            answer(app, question, useLlm, baseUrl, apiKey, model, localOnly, engine, modelKey)
         }
         attach(question, run)
     }
@@ -299,6 +301,7 @@ class AskLibraryActivity : AppCompatActivity() {
             apiKey: String,
             model: String,
             localOnly: Boolean,
+            engine: EngineRun,
             modelKey: String
         ): Answer {
             // Every meeting read as the light listing read it: everything
@@ -338,7 +341,7 @@ class AskLibraryActivity : AppCompatActivity() {
                         label to content
                     }
                     answer = LlmClient.askLibrary(
-                        baseUrl, apiKey, model, localOnly, blocks, question,
+                        baseUrl, apiKey, model, localOnly, engine, blocks, question,
                         reader = IdleHold.LIBRARY
                     )
                 } catch (e: Exception) {

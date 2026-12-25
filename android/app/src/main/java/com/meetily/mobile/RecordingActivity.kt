@@ -911,12 +911,13 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
             lp.weight = 1f
             scroll.layoutParams = lp
         }
+        val engine = com.meetily.mobile.llm.EngineRun.begin(this)
         Thread {
-            var modelKey = AiReport.currentModelKey(this)
+            var modelKey = AiReport.modelKey(this, engine)
             val result = try {
                 com.meetily.mobile.summarize.LlmClient.catchUp(
                     settings.llmBaseUrl, settings.llmApiKey, settings.llmModel,
-                    settings.localOnlyLlm, transcript
+                    settings.localOnlyLlm, engine, transcript
                 )
             } catch (_: Exception) {
                 modelKey = com.meetily.mobile.summarize.AiProvenance.EXTRACTIVE

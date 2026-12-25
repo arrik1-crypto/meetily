@@ -21,7 +21,7 @@ import androidx.appcompat.app.AlertDialog
 import com.google.android.material.button.MaterialButton
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.diag.AiReportFormat
-import com.meetily.mobile.llm.EngineRouting
+import com.meetily.mobile.llm.EngineRun
 import com.meetily.mobile.summarize.AiProvenance
 
 /**
@@ -73,16 +73,23 @@ object AiReport {
         return button
     }
 
-    /** The current engine and model as AiProvenance records them, for live generations. */
-    fun currentModelKey(context: Context): String {
+    /**
+     * The engine and model of a live generation as AiProvenance records
+     * them: [engine] is its run's, the model the one selected now, so this
+     * is asked as the run begins.
+     */
+    fun modelKey(context: Context, engine: EngineRun): String {
         val settings = AppSettings(context)
         return AiProvenance.modelKey(
             useLlm = true,
-            onDevice = EngineRouting.staysOnDevice(settings.llmEngine),
+            onDevice = engine.onDevice,
             localModel = settings.localLlmModel,
             endpointModel = settings.llmModel
         )
     }
+
+    /** [modelKey] for the engine chosen now. */
+    private fun currentModelKey(context: Context): String = modelKey(context, EngineRun.begin(context))
 
     /** Asks which of [subjects] to report, or goes straight on when there is one. */
     fun choose(activity: Activity, subjects: List<Subject>) {
