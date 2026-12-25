@@ -352,12 +352,16 @@ class ExportFileTest {
 
     @Test
     fun noDocumentIsOpenedForWritingAnywhereElse() {
+        val descriptor = Regex("open(Asset|TypedAsset)?FileDescriptor\\(")
         val offenders = sources().walkTopDown()
             .filter { it.isFile && (it.extension == "kt" || it.extension == "java") }
             .filter { file ->
                 val text = file.readText()
-                "openOutputStream(" in text ||
-                    "openFileDescriptor(" in text && file.name != "ExportFile.kt"
+                // Elsewhere a descriptor is only ever asked for to read.
+                val toWrite = descriptor.findAll(text).any { call ->
+                    "\"r\"" !in text.substring(call.range.last, minOf(text.length, call.range.last + 120))
+                }
+                "openOutputStream(" in text || toWrite && file.name != "ExportFile.kt"
             }
             .map { it.name }
             .toList()
@@ -395,6 +399,6 @@ class ExportFileTest {
         val looked = isEmpty.indexOf(refused + "false\n")
         assertTrue(isEmpty, looked >= 0)
         assertTrue(isEmpty, isEmpty.indexOf("resolver.query(") > looked)
-        assertTrue(isEmpty, isEmpty.indexOf("openInputStream(") > looked)
+        assertTrue(isEmpty, isEmpty.indexOf("PickedFile.open(context, uri)") > looked)
     }
 }

@@ -26,6 +26,7 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.BackupManager
 import com.meetily.mobile.data.DeviceProbe
+import com.meetily.mobile.data.PickedFile
 import com.meetily.mobile.export.ExportFile
 import com.meetily.mobile.licences.ModelTerms
 import com.meetily.mobile.llm.LocalLlm
@@ -2092,8 +2093,8 @@ class SettingsActivity : AppCompatActivity() {
         Thread {
             var error: String? = null
             val encrypted = try {
-                contentResolver.openInputStream(uri)?.use { BackupManager.sniffEncrypted(it) }
-                    ?: false
+                PickedFile.open(this, uri)?.use { BackupManager.sniffEncrypted(it) }
+                    ?: throw RuntimeException(getString(R.string.platform_error_read_failed))
             } catch (e: Exception) {
                 // A file that cannot even be opened is a failure to report,
                 // not a hint that it is unencrypted.
@@ -2150,7 +2151,7 @@ class SettingsActivity : AppCompatActivity() {
         Thread {
             var found: BackupManager.Found? = null
             val error = try {
-                found = contentResolver.openInputStream(uri)?.use {
+                found = PickedFile.open(this, uri)?.use {
                     BackupManager.inspect(this, it, passphrase)
                 } ?: throw RuntimeException(getString(R.string.platform_error_read_failed))
                 null
@@ -2233,7 +2234,7 @@ class SettingsActivity : AppCompatActivity() {
         Thread {
             var result = BackupManager.Restored(0, 0)
             val error = try {
-                result = contentResolver.openInputStream(uri)?.use {
+                result = PickedFile.open(this, uri)?.use {
                     BackupManager.import(this, it, passphrase, found, replaceExisting)
                 } ?: throw RuntimeException(getString(R.string.platform_error_read_failed))
                 // Restored reminders have no alarm armed yet. Those already

@@ -41,6 +41,7 @@ import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.PhotoOcr
 import com.meetily.mobile.data.PhotoStore
+import com.meetily.mobile.data.PickedFile
 import com.meetily.mobile.data.QaEntry
 import com.meetily.mobile.data.TranscriptSplitter
 import com.meetily.mobile.export.DocxExport
@@ -2303,7 +2304,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         // long as that took.
         runCopy(
             copy = { target ->
-                contentResolver.openInputStream(uri)?.use { input ->
+                PickedFile.open(this, uri)?.use { input ->
                     target.outputStream().use { output -> input.copyTo(output) }
                 } ?: throw RuntimeException("cannot open image")
             },
@@ -4922,7 +4923,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         // whole copy.
         runCopy(
             copy = { target ->
-                contentResolver.openInputStream(uri)?.use { input ->
+                PickedFile.open(this, uri)?.use { input ->
                     target.outputStream().use { output -> input.copyTo(output) }
                 } ?: throw RuntimeException("cannot open file")
                 if (target.length() <= 0) throw RuntimeException("empty file")

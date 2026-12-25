@@ -5,7 +5,8 @@ package com.meetily.mobile.data
  * launches are Recap's own, which file addresses it takes, when a launch is
  * refused whole, when the user may be asked and which extras of a launch are
  * dropped. Pure, so it is unit-tested; ImportActivity acts on it, and
- * MainActivity on the last.
+ * MainActivity on the last. The rule for addresses holds for every other
+ * file a picker hands back as well (PickedFile, ExportFile).
  */
 object ImportIntake {
 

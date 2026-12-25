@@ -7,6 +7,7 @@ import android.provider.OpenableColumns
 import android.system.Os
 import androidx.annotation.WorkerThread
 import com.meetily.mobile.data.ImportIntake
+import com.meetily.mobile.data.PickedFile
 import java.io.Closeable
 import java.io.FilterOutputStream
 import java.io.OutputStream
@@ -109,7 +110,7 @@ object ExportFile {
                     if (size >= 0 && row.moveToFirst() && !row.isNull(size)) row.getLong(size) else null
                 }
             },
-            firstByte = { resolver.openInputStream(uri)?.use { it.read() } }
+            firstByte = { PickedFile.open(context, uri)?.use { it.read() } }
         )
     }
 
