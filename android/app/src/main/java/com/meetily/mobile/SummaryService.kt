@@ -511,9 +511,9 @@ class SummaryService : Service() {
                      * alarm and ReminderReceiver both key on the exact string, so a
                      * re-cased task from the model would orphan its alarm.
                      */
-                    val previous = target.actionItems.associateBy { it.task.trim().lowercase() }
+                    val previous = target.actionItems.associateBy { ActionItems.matchKey(it.task) }
                     val merged = finalItems.map { fresh ->
-                        val old = previous[fresh.task.trim().lowercase()]
+                        val old = previous[ActionItems.matchKey(fresh.task)]
                         if (old == null) {
                             fresh
                         } else {
@@ -524,9 +524,9 @@ class SummaryService : Service() {
                     }
                     // Anything the new summary dropped takes its alarm with it,
                     // cancelled after the write so the lock stays short.
-                    val keptKeys = merged.map { it.task.trim().lowercase() }.toSet()
+                    val keptKeys = merged.map { ActionItems.matchKey(it.task) }.toSet()
                     for (gone in target.actionItems) {
-                        if (gone.task.trim().lowercase() !in keptKeys && gone.remindAtMs != null) {
+                        if (ActionItems.matchKey(gone.task) !in keptKeys && gone.remindAtMs != null) {
                             droppedReminders.add(gone.task)
                         }
                     }

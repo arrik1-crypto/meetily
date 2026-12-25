@@ -1,6 +1,8 @@
 package com.meetily.mobile.summarize
 
 import com.meetily.mobile.data.ActionItem
+import com.meetily.mobile.data.NameCleaner
+import com.meetily.mobile.data.PlainLine
 import com.meetily.mobile.data.TranscriptSegment
 import org.json.JSONArray
 
@@ -88,6 +90,16 @@ object ActionItems {
         "brak"
     )
 
+    /**
+     * Most items taken from one reply, in its order: more than a meeting
+     * gives. Each is a row of its own on the meeting's page, and a model
+     * caught in a loop fills a reply with thousands.
+     */
+    internal const val MAX_ITEMS = 100
+
+    /** Longest task kept from a reply, its "…" included. */
+    internal const val MAX_TASK_CHARS = 500
+
     /** Longest phrase [NONE_WORDS] can open and still be a placeholder. */
     private const val MAX_NONE_PHRASE_WORDS = 3
 
@@ -150,25 +162,33 @@ object ActionItems {
      * middle of their meeting summary is not.
      */
     fun splitLlmOutput(text: String): Pair<String, List<ActionItem>?> {
-        val marker = MARKER_PATTERN.findAll(text).lastOrNull()
+        val marker = lastMarker(text)
         if (marker != null) {
             // Cut from the START of the marker's line, so a "## " or "4. "
             // heading prefix goes with it instead of being left dangling.
-            val lineStart = text.lastIndexOf('\n', marker.range.first).let {
+            val lineStart = text.lastIndexOf('\n', marker.first).let {
                 if (it < 0) 0 else it + 1
             }
             val body = tidy(text.substring(0, lineStart))
-            val items = parseItems(unfence(text.substring(marker.range.last + 1)))
+            val items = parseItems(unfence(text.substring(marker.last + 1)))
             return body to items
         }
         // No marker at all. The array may still be sitting in a fenced block
         // the model produced under a heading of its own invention.
-        val fenced = FENCED_BLOCK.findAll(text).lastOrNull { looksLikeTaskArray(it.groupValues[1]) }
-        if (fenced != null) {
-            val items = parseItems(unfence(fenced.groupValues[1]))
-            return tidy(stripTaskArrays(text)) to items
-        }
-        return tidy(stripTaskArrays(text)) to null
+        val (rest, array) = stripTaskArrays(text)
+        return tidy(rest) to array?.let { parseItems(unfence(it)) }
+    }
+
+    /**
+     * Where the last marker in [text] is, or null. With one matcher, here
+     * and in [stripTaskArrays]: Regex.findAll makes another for every match,
+     * and on Android each of them copies the whole text.
+     */
+    private fun lastMarker(text: String): IntRange? {
+        val markers = MARKER_PATTERN.toPattern().matcher(text)
+        var last: IntRange? = null
+        while (markers.find()) last = markers.start() until markers.end()
+        return last
     }
 
     /**
@@ -187,10 +207,14 @@ object ActionItems {
     }
 
     /**
-     * The tasks in [json], or null when it is not a usable array. Nesting
-     * deeper than JsonNesting allows is refused before parsing, and a
-     * StackOverflowError caught as well: the platform's parser takes a call
-     * per level, and an Error passes every caller's catch.
+     * The tasks in [json], at most [MAX_ITEMS], or null when it is not a
+     * usable array. Nesting deeper than JsonNesting allows is refused before
+     * parsing, and a StackOverflowError caught as well: the platform's parser
+     * takes a call per level, and an Error passes every caller's catch.
+     *
+     * A task and an owner are kept as plain lines (PlainLine): a line break
+     * in a task read as one more task in a shared list. An owner longer than
+     * a name may be (NameCleaner) is no owner.
      */
     private fun parseItems(json: String): List<ActionItem>? = if (!JsonNesting.within(json)) {
         null
@@ -198,14 +222,16 @@ object ActionItems {
         val arr = JSONArray(json)
         val items = mutableListOf<ActionItem>()
         for (i in 0 until arr.length()) {
+            if (items.size == MAX_ITEMS) break
             val obj = arr.optJSONObject(i) ?: continue
-            val task = obj.optString("task", "").trim()
+            val task = PlainLine.clean(obj.optString("task", ""))
             if (task.isBlank() || isPlaceholderTask(task)) continue
-            val owner = obj.optString("owner", "").trim()
+            val owner = PlainLine.clean(obj.optString("owner", ""))
             val cleanOwner = owner.takeIf {
-                it.isNotBlank() && !it.equals("null", true) && !it.equals("unknown", true)
+                it.isNotBlank() && it.length <= NameCleaner.MAX_CHARS &&
+                    !it.equals("null", true) && !it.equals("unknown", true)
             }
-            items.add(ActionItem(task, cleanOwner))
+            items.add(ActionItem(shortened(task), cleanOwner))
         }
         items
     } catch (_: Exception) {
@@ -213,6 +239,18 @@ object ActionItems {
     } catch (_: StackOverflowError) {
         null
     }
+
+    /** [task] whole, or as much of it as [MAX_TASK_CHARS] allows, with "…" for the rest. */
+    private fun shortened(task: String): String =
+        if (task.length <= MAX_TASK_CHARS) task else PlainLine.of(task, MAX_TASK_CHARS - 1) + "…"
+
+    /**
+     * What a run's tasks are matched to the meeting's by: [task] as a reply's
+     * is kept, whatever its case. A version before those limits kept a task
+     * as the model wrote it, and the same task must still find its tick and
+     * its reminder.
+     */
+    fun matchKey(task: String): String = shortened(PlainLine.clean(task)).lowercase()
 
     /** True when a fenced block's body is the task array rather than real content. */
     private fun looksLikeTaskArray(body: String): Boolean {
@@ -233,20 +271,31 @@ object ActionItems {
         }
     }
 
-    /** Removes any fenced task array, and the heading immediately above it. */
-    private fun stripTaskArrays(text: String): String {
-        var out = text
-        for (match in FENCED_BLOCK.findAll(text).toList().asReversed()) {
-            if (!looksLikeTaskArray(match.groupValues[1])) continue
-            val lineStart = out.lastIndexOf('\n', match.range.first).let {
-                if (it < 0) 0 else it + 1
+    /**
+     * [text] without its fenced task arrays and the heading immediately above
+     * each, and the last of those arrays, null when there is none.
+     */
+    private fun stripTaskArrays(text: String): Pair<String, String?> {
+        val out = StringBuilder()
+        var array: String? = null
+        // The text before this is in out already, or was removed.
+        var done = 0
+        val blocks = FENCED_BLOCK.toPattern().matcher(text)
+        while (blocks.find()) {
+            val body = blocks.group(1).orEmpty()
+            if (!looksLikeTaskArray(body)) continue
+            array = body
+            var lineStart = blocks.start()
+            while (lineStart > done && text[lineStart - 1] != '\n') lineStart--
+            if (lineStart > done) {
+                // Drop a lone heading line directly above the block — otherwise
+                // removing the JSON leaves "Action Items JSON" pointing at nothing.
+                val headingStart = headingLineStartAbove(text, lineStart)
+                if (headingStart > done) out.append(text, done, headingStart)
             }
-            // Drop a lone heading line directly above the block — otherwise
-            // removing the JSON leaves "Action Items JSON" pointing at nothing.
-            val headingStart = headingLineStartAbove(out, lineStart)
-            out = out.removeRange(headingStart, minOf(match.range.last + 1, out.length))
+            done = blocks.end()
         }
-        return out
+        return out.append(text, done, text.length).toString() to array
     }
 
     private fun headingLineStartAbove(text: String, blockStart: Int): Int {
