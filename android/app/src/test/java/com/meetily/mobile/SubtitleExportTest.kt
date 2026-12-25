@@ -3,6 +3,7 @@ package com.meetily.mobile
 import com.meetily.mobile.data.TranscriptSegment
 import com.meetily.mobile.data.WordStamp
 import com.meetily.mobile.export.SubtitleExport
+import java.util.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -236,6 +237,53 @@ class SubtitleExportTest {
         assertTrue(
             SubtitleExport.srt(listOf(SubtitleExport.Cue(0L, 5_000L, "a -> b", null))).contains("\r\na -> b\r\n")
         )
+    }
+
+    @Test
+    fun srt_findsEveryArrowThePlainPatternFound() {
+        val random = Random(11)
+        repeat(20_000) {
+            val text = String(CharArray(1 + random.nextInt(12)) { "-->a "[random.nextInt(5)] }).trim()
+            if (text.isEmpty()) return@repeat
+            val row = text.replace(Regex("\\s+"), " ").replace(Regex("-{2,}>"), "->")
+            assertEquals(
+                "1\r\n00:00:00,000 --> 00:00:01,000\r\n$row\r\n\r\n",
+                SubtitleExport.srt(listOf(SubtitleExport.Cue(0L, 1_000L, text, null)))
+            )
+        }
+    }
+
+    @Test(timeout = 20_000)
+    fun srt_readsAVeryLongRunOfDashesOnce() {
+        val dashes = "-".repeat(100_000)
+        for (cue in listOf(
+            SubtitleExport.Cue(0L, 1_000L, dashes, null),
+            SubtitleExport.Cue(0L, 1_000L, "word", dashes),
+            SubtitleExport.Cue(0L, 1_000L, "$dashes>", dashes)
+        )) {
+            assertTrue(SubtitleExport.srt(listOf(cue)).contains(if (cue.text.endsWith(">")) "->" else "-".repeat(50_000)))
+        }
+    }
+
+    @Test(timeout = 20_000)
+    fun aNameTooLongForARow_costsItsLengthOnceNotOncePerWord() {
+        // Only a file from elsewhere holds such a name; its lines still come out, a word to a cue.
+        val name = "a".repeat(100_000)
+        val cues = SubtitleExport.cues(listOf(line(0L, "word ".repeat(2_000).trim(), speaker = name)))
+        assertEquals(2_000, cues.size)
+        assertOrdered(cues)
+        assertTrue(cues.all { it.text == "word" && it.speaker == name })
+    }
+
+    @Test(timeout = 20_000)
+    fun wrap_looksUpWhereARunEndsOnce() {
+        val run = "a".repeat(1_500_000)
+        assertEquals(listOf(750_000, 750_000), SubtitleExport.wrap(run).map { it.length })
+        // Where runs and spaces mix each run's own length still decides, before a space and after one.
+        val link = "https://example.com/" + "x".repeat(40)
+        assertEquals(listOf(32, 32), SubtitleExport.wrap("see $link").map { it.length })
+        assertEquals(listOf(31, 32), SubtitleExport.wrap("$link ok").map { it.length })
+        assertEquals(listOf("a".repeat(20), "b".repeat(42)), SubtitleExport.wrap("a".repeat(20) + " " + "b".repeat(42)))
     }
 
     @Test

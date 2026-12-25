@@ -180,6 +180,7 @@ object SubtitleExport {
             // Pass 2: anywhere in a run too long for a row.
             for (pass in 1..2) {
                 var runStart = 0
+                var runEnd = -1
                 for (i in 1 until text.length) {
                     if (text[i - 1] == ' ') runStart = i
                     if (text[i] == ' ' || text[i - 1] == ' ') continue
@@ -187,8 +188,11 @@ object SubtitleExport {
                     val allowed = if (pass == 1) {
                         joinsUnspaced(text, i)
                     } else {
-                        var runEnd = text.indexOf(' ', i)
-                        if (runEnd < 0) runEnd = text.length
+                        // Looked up once for each run, however long it is.
+                        if (runEnd < i) {
+                            runEnd = text.indexOf(' ', i)
+                            if (runEnd < 0) runEnd = text.length
+                        }
                         runEnd - runStart > maxLine
                     }
                     if (!allowed) continue
@@ -431,7 +435,12 @@ object SubtitleExport {
         // The piece as the line has it: tokens cut from one word stay joined.
         fun pieceText(first: Int, last: Int): String =
             text.substring(tokens[first].start, tokens[last].end).replace(WHITESPACE, " ")
-        fun fits(first: Int, last: Int): Boolean = fitsTwoRows(prefix + pieceText(first, last))
+        // Two full rows and the space dropped between them are the most there
+        // is room for; past that the text is not even put together, which
+        // under a very long name would cost its length for every word.
+        fun fits(first: Int, last: Int): Boolean =
+            prefix.length + width(first, last) <= MAX_CUE_CHARS + 1 &&
+                fitsTwoRows(prefix + pieceText(first, last))
 
         val cues = ArrayList<Cue>()
         var first = 0
@@ -536,6 +545,10 @@ object SubtitleExport {
     private const val CRLF = "\r\n"
     private val WHITESPACE = Regex("\\s+")
 
-    /** Two or more dashes and ">": the timing arrow, however long its shaft. */
-    private val ARROW = Regex("-{2,}>")
+    /**
+     * Two or more dashes and ">": the timing arrow, however long its shaft.
+     * Looked for once in each run of dashes, from its start, so a very long
+     * one with no ">" after it does not hold the export up.
+     */
+    private val ARROW = Regex("(?<!-)-{2,}+>")
 }

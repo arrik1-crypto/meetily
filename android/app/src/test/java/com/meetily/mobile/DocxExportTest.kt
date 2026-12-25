@@ -9,6 +9,7 @@ import com.meetily.mobile.export.ExportFacts
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.Locale
+import java.util.Random
 import java.util.TimeZone
 import java.util.zip.ZipInputStream
 import javax.xml.parsers.DocumentBuilderFactory
@@ -185,6 +186,79 @@ class DocxExportTest {
                 DocxExport.Block.Para("#notaheading")
             ),
             blocks
+        )
+    }
+
+    /**
+     * One line as [DocxExport.blocks] read it while the patterns themselves
+     * looked for a heading's closing "#"s and handed spaces back.
+     */
+    private fun readByTheOldPatterns(raw: String): List<DocxExport.Block> {
+        if (raw.isBlank()) return emptyList()
+        val lead = raw.takeWhile { it == ' ' || it == '\t' }
+        val depth = if (lead.length + 3 * lead.count { it == '\t' } >= 2) 1 else 0
+        val line = raw.trim()
+        Regex("^[-*+]\\s+\\[([ xX])]\\s?(.*)$").matchEntire(line)?.let {
+            return listOf(DocxExport.Block.Check(it.groupValues[2], it.groupValues[1].isNotBlank()))
+        }
+        Regex("^(#{1,6})\\s+(.*?)\\s*#*$").matchEntire(line)?.let {
+            if (it.groupValues[2].isNotBlank()) {
+                return listOf(DocxExport.Block.Heading(it.groupValues[2], it.groupValues[1].length))
+            }
+        }
+        Regex("^(\\d{1,4})[.)]\\s+(.*)$").matchEntire(line)?.let {
+            return listOf(DocxExport.Block.Numbered(it.groupValues[2], it.groupValues[1].toInt(), depth))
+        }
+        Regex("^[-*+•]\\s+(.*)$").matchEntire(line)?.let {
+            return listOf(DocxExport.Block.Bullet(it.groupValues[1], depth))
+        }
+        return listOf(DocxExport.Block.Para(line))
+    }
+
+    @Test
+    fun blocks_readALineAsTheOldPatternsDid() {
+        val lines = listOf(
+            "# Head", "## Head ##", "# Head # #", "### a # b ###", "# C#", "# C #", "#", "# #", "# ##", "## ## ##",
+            "#  spaced  out  #", "####### seven", "###### six ######", "#\ttab\t#", "-", "- ", "- a", "-  a  ",
+            "1.", "1. a", "12) b #", "12345. c", "- [ ]", "- [x]", "- [ ] a", "-   [X]  a", "- [y] a", "# - a #"
+        )
+        val random = Random(7)
+        val made = List(20_000) {
+            val alphabet = if (it % 2 == 0) "## a" else "##  \tab1.)-*+•[x]"
+            String(CharArray(random.nextInt(14)) { alphabet[random.nextInt(alphabet.length)] })
+        }
+        var headings = 0
+        for (line in lines + made) {
+            val read = DocxExport.blocks(line)
+            assertEquals("\"$line\"", readByTheOldPatterns(line), read)
+            if (read.firstOrNull() is DocxExport.Block.Heading) headings++
+        }
+        assertTrue("the lines hold headings: $headings", headings > 1_000)
+    }
+
+    @Test(timeout = 20_000)
+    fun aVeryLongLineIsReadOnce() {
+        val n = 100_000
+        val lines = listOf(
+            "# " + "#".repeat(n) + "x",
+            "# a" + " ".repeat(n) + "x",
+            "# " + "# ".repeat(n / 2) + "x",
+            "#" + " ".repeat(n) + "a\u2028b",
+            "-" + " ".repeat(n) + "a\u2028b",
+            "-" + " ".repeat(n) + "[ ] a\u2028b",
+            "1." + " ".repeat(n) + "a\u2028b",
+            "*".repeat(n),
+            "`a".repeat(n / 2),
+            "**a ".repeat(n / 4)
+        )
+        for (line in lines) {
+            val meeting = Meeting("m", "Long", 1L).apply { summary = line; notes = line }
+            assertEquals(1, DocxExport.blocks(line).size)
+            assertTrue(DocxExport.parts(meeting, emptyList(), "d").getValue("word/document.xml").length > n / 2)
+        }
+        assertEquals(
+            listOf(DocxExport.Block.Heading("#".repeat(n) + "x", 1)),
+            DocxExport.blocks("# " + "#".repeat(n) + "x ##")
         )
     }
 

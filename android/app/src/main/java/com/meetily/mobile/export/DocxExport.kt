@@ -192,10 +192,12 @@ object DocxExport {
         data class Para(val text: String) : Block()
     }
 
+    // "\\s++" gives none of its spaces back, so a line is read once whether it
+    // matches or not, however long it is.
     private val CHECK = Regex("^[-*+]\\s+\\[([ xX])]\\s?(.*)$")
-    private val BULLET = Regex("^[-*+•]\\s+(.*)$")
-    private val NUMBERED = Regex("^(\\d{1,4})[.)]\\s+(.*)$")
-    private val HEADING = Regex("^(#{1,6})\\s+(.*?)\\s*#*$")
+    private val BULLET = Regex("^[-*+•]\\s++(.*)$")
+    private val NUMBERED = Regex("^(\\d{1,4})[.)]\\s++(.*)$")
+    private val HEADING = Regex("^(#{1,6})\\s++(.*)$")
 
     /**
      * The app's Markdown subset, line by line. Blank lines only separate;
@@ -211,7 +213,10 @@ object DocxExport {
             val depth = if (indent >= 2) 1 else 0
             val line = raw.trim()
             val check = CHECK.matchEntire(line)
-            val heading = HEADING.matchEntire(line)
+            // The "#"s that close a heading are not part of it, nor the spaces
+            // before them. Taken off here and not by the pattern, which would
+            // look for them from every place in the line.
+            val heading = HEADING.matchEntire(line.trimEnd('#').trimEnd())
             val numbered = NUMBERED.matchEntire(line)
             val bullet = BULLET.matchEntire(line)
             when {
