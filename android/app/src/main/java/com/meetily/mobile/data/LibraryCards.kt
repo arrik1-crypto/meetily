@@ -62,13 +62,26 @@ internal class LibraryCards(
     /** What a file looked like when its card was read; [generation] is [writesStarted]. */
     data class Stamp(val generation: Long, val length: Long, val modifiedMs: Long)
 
-    /** What the home list shows of one meeting. Immutable: each listing hands out new Meetings. */
+    /**
+     * What the home list shows of one meeting. Immutable: each listing hands
+     * out new Meetings.
+     *
+     * Its title and tags are for display only and kept to what a list can
+     * show, read from a meeting file or from the cache file: a title of at
+     * most [MAX_TITLE_CHARS] characters and [MAX_TAGS] tags of at most
+     * [MAX_TAG_CHARS]. A meeting restored from a backup can hold any number
+     * of tags of any length, and the home screen holds those of every
+     * meeting at once and makes a line and filter chips of them. The
+     * meeting's own file keeps them as they are, and is read for whatever
+     * changes them (MeetingStore.mutateIf) or needs them whole ([forEach],
+     * [mayBeShortened]).
+     */
     class Card(
         val id: String,
-        val title: String,
+        title: String,
         val createdAtMs: Long,
         val starred: Boolean,
-        val tags: List<String>,
+        tags: List<String>,
         val audioFile: String?,
         val transcriptResumeMs: Long?,
         val lines: Int,
@@ -76,6 +89,14 @@ internal class LibraryCards(
         val hasNotes: Boolean,
         val hasSummary: Boolean
     ) {
+        val title: String = if (title.length <= MAX_TITLE_CHARS) title else cut(title, MAX_TITLE_CHARS - 1) + "…"
+        val tags: List<String> = tags.take(MAX_TAGS).map { cut(it, MAX_TAG_CHARS) }
+
+        /** Whether the file may say more than [title] and [tags] do; also true of some that just fit. */
+        val mayBeShortened: Boolean
+            get() = title.length >= MAX_TITLE_CHARS - 1 || tags.size >= MAX_TAGS ||
+                tags.any { it.length >= MAX_TAG_CHARS - 1 }
+
         /** A display-only copy with this card's fields, read from [fileName]; see Meeting.listed. */
         fun toMeeting(readNumber: Long, fileName: String): Meeting =
             Meeting(id = id, title = title, createdAtMs = createdAtMs).also {
@@ -90,7 +111,7 @@ internal class LibraryCards(
         companion object {
             /** The card of [m], a copy read with every member but word timings. */
             fun of(m: Meeting): Card = Card(
-                m.id, m.title, m.createdAtMs, m.starred, m.tags.toList(), m.audioFile, m.transcriptResumeMs,
+                m.id, m.title, m.createdAtMs, m.starred, m.tags, m.audioFile, m.transcriptResumeMs,
                 m.segments.size, m.speakerCount(), m.notes.isNotBlank(), m.summary.isNotBlank()
             )
         }
@@ -165,10 +186,11 @@ internal class LibraryCards(
      * its file's place in the listing (MeetingFiles.listingOrder), in no
      * particular order: as its card, the copy [list] gives, or read from
      * its file now with only [fields] (MeetingFiles.read), when [needsFile]
-     * says its card is not enough, or when the file has no card: longer
-     * than [maxFileBytes], or not readable whole. So a reader that asks for
-     * [fields] meets the meetings a pass over every file would give it, at
-     * the price of the few files it needs. Worker threads only.
+     * says its card is not enough, when the card may show the title or the
+     * tags shortened ([Card.mayBeShortened]), or when the file has no card:
+     * longer than [maxFileBytes], or not readable whole. So a reader that
+     * asks for [fields] meets the meetings a pass over every file would
+     * give it, at the price of the few files it needs. Worker threads only.
      */
     fun forEach(
         dir: File,
@@ -181,7 +203,8 @@ internal class LibraryCards(
         val listing = listing(dir, cache, maxFileBytes) { _, _ -> }
         for (index in listing.files.indices) {
             val card = listing.card(index)
-            val meeting = if (card != null && !needsFile(card)) {
+            val whole = listing.entries[index]?.card?.mayBeShortened == false
+            val meeting = if (card != null && whole && !needsFile(card)) {
                 card
             } else {
                 // One unreadable file costs that file only (MeetingFiles.forEach).
@@ -429,6 +452,15 @@ internal class LibraryCards(
         /** The write count of a card read in an earlier process: unknown. */
         const val FROM_DISK = -1L
 
+        /**
+         * What a [Card] keeps of a title and of the tags: more than the app
+         * itself writes (a new name has at most 120 characters, a tag added
+         * from the list 40), and little enough for a card of every meeting.
+         */
+        const val MAX_TITLE_CHARS = 300
+        const val MAX_TAGS = 100
+        const val MAX_TAG_CHARS = 100
+
         private const val MAGIC = 0x52434331 // "RCC1"
         private const val VERSION = 1
 
@@ -443,6 +475,12 @@ internal class LibraryCards(
 
         /** Where a save of [cacheFile] writes before it renames. */
         fun tmpOf(cacheFile: File): File = File(cacheFile.path + ".tmp")
+
+        /** The first [max] characters of [text], one fewer where that would split a character in two. */
+        private fun cut(text: String, max: Int): String {
+            if (text.length <= max) return text
+            return text.substring(0, if (Character.isHighSurrogate(text[max - 1])) max - 1 else max)
+        }
 
         /** Whether [entry] still describes its file, which has [now]. Pure; unit-tested. */
         fun valid(entry: Entry, now: Stamp): Boolean {

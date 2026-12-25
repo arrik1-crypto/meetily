@@ -25,6 +25,7 @@ import com.meetily.mobile.data.FirstRunSetup
 import com.meetily.mobile.data.LibraryCards
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
+import com.meetily.mobile.search.FilterChips
 import com.meetily.mobile.search.HomeSearch
 import com.meetily.mobile.search.MeetingGroups
 import com.meetily.mobile.search.SearchTexts
@@ -1056,13 +1057,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** One chip per tag (#tag) and per recurring series (title ×N). */
+    /** One chip per tag (#tag) and per recurring series (title ×N), as many as [FilterChips] offers. */
     private fun rebuildFilterChips() {
-        val tags = allMeetings.flatMap { it.tags }
-            .groupBy { it.lowercase() }
-            .map { (_, variants) -> variants.first() }
-            .sortedBy { it.lowercase() }
-        val series = librarySeries
+        val tags = try {
+            FilterChips.tags(allMeetings, selectedTag)
+        } catch (_: OutOfMemoryError) {
+            // Thousands of meetings with a hundred tags each: the list without their chips.
+            emptyList()
+        }
+        val series = FilterChips.series(librarySeries, selectedSeriesKey)
         // Drop a stale selection (tag removed, series dissolved).
         if (selectedTag != null && tags.none { it.equals(selectedTag, true) }) {
             selectedTag = null

@@ -62,9 +62,10 @@ class MeetingStore(context: Context) {
      * single transcript, and reading only the files that changed since the
      * last call (LibraryCards), or, first in a process, since the cards were
      * last kept in the cache file ([cardsCache]). A file longer than
-     * [maxListedBytes] is left out. [onRead] is given each card read from
-     * its file now, with the light copy it was made from (see
-     * LibraryCards.list). Worker threads only.
+     * [maxListedBytes] is left out, and a title or tags longer than a list
+     * can show are shortened, for display only (LibraryCards.Card). [onRead]
+     * is given each card read from its file now, with the light copy it was
+     * made from (see LibraryCards.list). Worker threads only.
      */
     fun listCards(onRead: (card: Meeting, read: Meeting) -> Unit = { _, _ -> }): List<Meeting> =
         LibraryCards.shared.list(dir, cardsCache, maxListedBytes(), onRead)
@@ -73,8 +74,9 @@ class MeetingStore(context: Context) {
      * [forEachPartial] from the home list's cards ([listCards]), for work
      * that needs little more of a meeting than its card says: [visit] gets
      * the card, or the meeting read from its file with [fields] (plus "id")
-     * where [needsFile] says the card is not enough and where the file has
-     * no card (longer than [maxListedBytes], or not readable whole). See
+     * where [needsFile] says the card is not enough, where it may show the
+     * title or the tags shortened, and where the file has no card (longer
+     * than [maxListedBytes], or not readable whole). See
      * LibraryCards.forEach. Display-only copies. Worker threads only.
      */
     internal fun forEachCard(

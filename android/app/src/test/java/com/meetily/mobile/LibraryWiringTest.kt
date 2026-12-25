@@ -1,5 +1,6 @@
 package com.meetily.mobile
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -57,6 +58,16 @@ class LibraryWiringTest {
         // list, load, loadFields, loadHeader, deleteReturning, and loadStaged's header and whole.
         assertTrue(lines.toString(), lines.size >= 7)
         for (line in lines) assertTrue(line, "MeetingFiles.own(file, " in line)
+    }
+
+    @Test
+    fun theHomeScreenMakesViewsOnlyOfTheTagsAndSeriesOffered() {
+        val chips = body(source("MainActivity.kt"), "private fun rebuildFilterChips()")
+        assertTrue(chips.trimStart(' ', '{', '\n').startsWith("val tags = try {\n            FilterChips.tags(allMeetings, selectedTag)\n"))
+        assertTrue("val series = FilterChips.series(librarySeries, selectedSeriesKey)" in chips)
+        val loops = Regex("for \\(.*\\) \\{").findAll(chips).map { it.value }.toList()
+        assertEquals(listOf("for (tag in tags) {", "for (s in series) {"), loops)
+        assertTrue("parts.add(FilterChips.tagLine(meeting.tags))" in source("MeetingAdapter.kt"))
     }
 
     @Test

@@ -266,6 +266,90 @@ class LibraryReadTest {
         }
     }
 
+    private fun shown(title: String, tags: List<String> = emptyList()) =
+        LibraryCards.Card("a", title, 5L, true, tags, null, null, 3, 2, true, false)
+
+    @Test
+    fun aCardKeepsNoMoreOfATitleAndTagsThanAListCanShow() {
+        val title = "t".repeat(LibraryCards.MAX_TITLE_CHARS)
+        val tag = "g".repeat(LibraryCards.MAX_TAG_CHARS)
+        val tags = List(LibraryCards.MAX_TAGS) { tag }
+        assertEquals(title, shown(title).title)
+        assertEquals(tags, shown("", tags).tags)
+        assertEquals("t".repeat(299) + "…", shown(title + "t").title)
+        assertEquals(tags, shown("", tags + "one more").tags)
+        assertEquals(listOf(tag), shown("", listOf(tag + "g")).tags)
+        // Never half of a character.
+        val face = "\uD83D\uDE00"
+        assertEquals("t".repeat(297) + face + "…", shown("t".repeat(297) + face + "and more").title)
+        assertEquals("t".repeat(298) + "…", shown("t".repeat(298) + face + "and more").title)
+        assertEquals(listOf("g".repeat(98) + face), shown("", listOf("g".repeat(98) + face + "g")).tags)
+        assertEquals(listOf("g".repeat(99)), shown("", listOf("g".repeat(99) + face)).tags)
+        // A scan is told when the file may say more.
+        for (cut in listOf(
+            shown(title + "t"), shown("t".repeat(298) + face + "and more"), shown("", tags + "one more"),
+            shown("", listOf("a", tag + "g")), shown("", listOf("g".repeat(99) + face))
+        )) {
+            assertTrue(cut.mayBeShortened)
+        }
+        assertFalse(shown("Weekly sync", listOf("budget", "hiring")).mayBeShortened)
+    }
+
+    @Test
+    fun aMeetingWithVeryManyTagsIsListedShortAndKeptWhole() {
+        val dir = folder.newFolder("meetings")
+        library(dir, 3, 21)
+        val big = Meeting(id = "big", title = "Quarterly planning ".repeat(60) + "aardvark", createdAtMs = now).apply {
+            repeat(100_000) { tags.add("tag number $it") }
+        }
+        val file = File(dir, "big.json")
+        assertTrue(AtomicJson.write(dir, "big.json", big.toJson().toString()))
+        val before = file.readText()
+        val cache = LibraryCards.CacheFile(File(folder.root, "cards"), 1L)
+        val texts = SearchTexts(unlimited)
+        val cards = cards { now * 2 }
+        val listed = cards.list(dir, cache, unlimited) { card, read -> texts.offer(card, read) }
+        // The same read from its file and, in a new process, from the cache file, which stays small.
+        assertTrue("${cache.file.length()}", cache.file.length() < 10_000L)
+        val again = cards { now * 2 }
+        for (list in listOf(listed, again.list(dir, cache, unlimited))) {
+            val card = list.single { it.id == "big" }
+            assertEquals(big.title.take(LibraryCards.MAX_TITLE_CHARS - 1) + "…", card.title)
+            assertEquals(big.tags.take(LibraryCards.MAX_TAGS), card.tags)
+        }
+        assertEquals(0, again.lastRead)
+        // The search reads the file's own words.
+        for (typed in listOf("aardvark", "tag number 99999")) {
+            assertEquals(listOf("big"), texts.search(listed, typed, { null }) { false }!!.matched.map { it.id })
+        }
+        // And so does a scan, for this meeting only.
+        val seen = HashMap<String, Meeting>()
+        cards.forEach(dir, cache, unlimited, MeetingStore.HEADER_FIELDS + "tags", { false }) { m, _ -> seen[m.id] = m }
+        assertEquals(setOf("m0", "m1", "m2", "big"), seen.keys)
+        assertEquals(big.title, seen.getValue("big").title)
+        assertEquals(big.tags, seen.getValue("big").tags)
+        assertEquals(listOf("big"), seen.values.filter { it.listed == null }.map { it.id })
+        assertEquals(before, file.readText())
+    }
+
+    @Test
+    fun aSeriesWithALongNameIsStillFoundForTheBrief() {
+        val dir = folder.newFolder("meetings")
+        library(dir, 5, 22)
+        // Alike in all that a card shows of them.
+        val name = "Quarterly planning ".repeat(40)
+        for ((id, title) in listOf("a" to "$name north 1", "b" to "$name north 2", "c" to "$name south")) {
+            val m = Meeting(id = id, title = title, createdAtMs = now)
+            assertTrue(AtomicJson.write(dir, "$id.json", m.toJson().toString()))
+        }
+        val cards = cards()
+        val untitled = MeetingGroups.Untitled({ "Recording $it" })
+        val found = PreMeetingBriefActivity.seriesIn(MeetingGroups.normalizeTitle("$name north"), untitled) { fields, needsFile, visit ->
+            cards.forEach(dir, null, unlimited, fields + "id", needsFile, visit)
+        }
+        assertEquals(setOf("a", "b"), found.map { it.id }.toSet())
+    }
+
     @Test
     fun aFileLargerThanTheLimitIsLeftOutAndCounted() {
         val dir = folder.newFolder("meetings")
