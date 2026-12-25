@@ -80,7 +80,9 @@ object BackupManager {
             backsUpAudio(it) && it !in deleted.audio
         }
         addDir(zip, File(context.filesDir, "attachments"), ATTACHMENTS) { it !in deleted.attachments }
-        addDir(zip, File(context.filesDir, "voiceprint-audio"), VOICE_AUDIO) { true }
+        // Nothing left there by a voice that was deleted or never saved.
+        val voiced = VoiceProfileStore.ownedAudio(context)
+        addDir(zip, File(context.filesDir, "voiceprint-audio"), VOICE_AUDIO) { it in voiced }
         zip.setLevel(Deflater.DEFAULT_COMPRESSION)
         val voices = File(context.filesDir, VOICES)
         if (voices.isFile) addFile(zip, voices, VOICES)
