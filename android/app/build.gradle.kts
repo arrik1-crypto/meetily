@@ -199,7 +199,9 @@ dependencies {
     implementation(project(":native-v82"))
 
     testImplementation("junit:junit:4.13.2")
-    // Real org.json for JVM unit tests — the android.jar mockable stubs
-    // throw "Stub!" for JSONObject/JSONArray otherwise.
-    testImplementation("org.json:json:20240303")
+    // Android's own org.json code for JVM unit tests: the android.jar
+    // mockable stubs throw "Stub!" for JSONObject/JSONArray otherwise, and
+    // the library published as org.json:json reads and refuses other text
+    // than a phone does (JsonLibraryTest).
+    testImplementation("com.vaadin.external.google:android-json:0.0.20131108.vaadin1")
 }

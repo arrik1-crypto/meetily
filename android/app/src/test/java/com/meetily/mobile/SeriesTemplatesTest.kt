@@ -61,7 +61,7 @@ class SeriesTemplatesTest {
         val again = SeriesTemplates.with(stored, "standup", "brief")
         assertEquals("brief", SeriesTemplates.lookup(again, "standup"))
         assertEquals(2, JSONObject(again).length())
-        assertTrue(JSONObject(again).keys().asSequence().all { it.startsWith("d|") })
+        assertTrue(JSONObject(again).keys().asSequence().all { (it as String).startsWith("d|") })
     }
 
     @Test

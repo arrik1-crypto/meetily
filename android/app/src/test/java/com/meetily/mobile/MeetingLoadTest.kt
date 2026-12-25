@@ -342,7 +342,7 @@ class MeetingLoadTest {
         // Whatever order the members come in, only the header is taken.
         val text = meeting.toJson().toString()
         val parsed = LightJson.parseLeading(text, headerKeys)
-        assertEquals(headerKeys, parsed.keySet())
+        assertEquals(headerKeys, parsed.keys().asSequence().toSet())
         val header = Meeting.fromJson(parsed)
         assertEquals("Standup", header.title)
         assertEquals(7L, header.createdAtMs)
@@ -351,7 +351,7 @@ class MeetingLoadTest {
     @Test
     fun parseLeading_aMissingKey_readsToTheEnd() {
         val parsed = LightJson.parseLeading("{\"id\":\"m1\",\"notes\":\"n\"}", headerKeys)
-        assertEquals(setOf("id"), parsed.keySet())
+        assertEquals(setOf("id"), parsed.keys().asSequence().toSet())
     }
 
     @Test(expected = JSONException::class)

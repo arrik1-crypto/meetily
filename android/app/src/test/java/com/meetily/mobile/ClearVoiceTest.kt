@@ -117,7 +117,7 @@ class ClearVoiceTest {
             "\"id\":\"m1\",\"title\":\"Standup\",\"createdAtMs\":1}"
         for (text in listOf(written, copyFirst)) {
             val parsed = LightJson.parseLeading(text, MeetingStore.HEADER_FIELDS)
-            assertEquals(MeetingStore.HEADER_FIELDS, parsed.keySet())
+            assertEquals(MeetingStore.HEADER_FIELDS, parsed.keys().asSequence().toSet())
             val header = Meeting.fromJson(parsed)
             assertEquals("Standup", header.title)
             assertEquals(1L, header.createdAtMs)
