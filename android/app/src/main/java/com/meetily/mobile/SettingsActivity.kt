@@ -27,6 +27,7 @@ import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.BackupManager
 import com.meetily.mobile.data.DeviceProbe
 import com.meetily.mobile.licences.ModelTerms
+import com.meetily.mobile.llm.EngineChoice
 import com.meetily.mobile.llm.LocalLlm
 import com.meetily.mobile.llm.LocalLlmModels
 import com.meetily.mobile.security.AppLock
@@ -97,9 +98,17 @@ class SettingsActivity : AppCompatActivity() {
      * The saved state is being put back, which runs the switches' listeners.
      * That is not the user turning "Prefer on-device transcription" off, and
      * the engine switch below it is restored later, so what it says at that
-     * moment is the stored engine rather than the one on screen.
+     * moment is the stored engine rather than the one on screen. Nor is it a
+     * tap on an AI engine ([engineChoice]).
      */
     private var restoringSwitches = false
+
+    /**
+     * The AI engine as this screen shows it: wherever this screen asks which
+     * one is chosen, it asks here. The private endpoint waits for Save, so
+     * its choice is kept across recreation.
+     */
+    private lateinit var engineChoice: EngineChoice
 
     /**
      * The voiceprint capture this screen started and still owns. Ended, with
@@ -420,6 +429,10 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         settings = AppSettings(this)
+        engineChoice = EngineChoice(
+            { settings.llmEngine }, { settings.llmEngine = it },
+            pending = savedInstanceState?.getBoolean(KEY_ENDPOINT_PENDING, false) ?: false
+        )
         if (!ModelDownloadService.isRunning) {
             // Never sweep .part files while the download service is mid-write.
             WhisperModels.cleanPartials(this)
@@ -651,7 +664,7 @@ class SettingsActivity : AppCompatActivity() {
         if (saveInProgress) return
         val url = urlInput.text.toString().trim()
         val key = keyInput.text.toString().trim()
-        val keyVisible = useLlmSwitch.isChecked && settings.llmEngine != "local"
+        val keyVisible = useLlmSwitch.isChecked && !engineChoice.onDevice
         if (keyVisible && !EndpointApproval.isValidKey(key)) {
             AlertDialog.Builder(this)
                 .setMessage(R.string.endpoint_key_invalid)
@@ -721,7 +734,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun checkPlainHttp(plan: SavePlan) {
         if (isFinishing || isDestroyed) return
         val origin = plan.origin
-        if (!useLlmSwitch.isChecked || settings.llmEngine == "local" ||
+        if (!useLlmSwitch.isChecked || engineChoice.onDevice ||
             origin == null || origin.scheme != "http"
         ) {
             checkCertificate(plan)
@@ -826,7 +839,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun checkCertificate(plan: SavePlan) {
         if (isFinishing || isDestroyed) return
         val origin = plan.origin
-        val inUse = useLlmSwitch.isChecked && settings.llmEngine != "local"
+        val inUse = useLlmSwitch.isChecked && !engineChoice.onDevice
         if (origin == null || !EndpointApproval.shouldCheckCertificate(
                 inUse, origin, settings.endpointTrust(), ::certificateReadable
             )
@@ -980,18 +993,18 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     /**
-     * Step 4: "send automatically" is valid for one address. When a switch
-     * is on and there is no consent for the address being saved, ask, naming
-     * it (EndpointApproval.autoSendQuestion). Declining withdraws any
-     * consent in the same write.
+     * Step 4: "send automatically" is valid for one address and one engine.
+     * When a switch is on and there is no consent for what is being saved,
+     * ask, naming the address (EngineChoice.autoSendQuestion). Declining
+     * withdraws any consent in the same write.
      */
     private fun askAutoSend(plan: SavePlan) {
         if (isFinishing || isDestroyed) return
         val origin = plan.origin
         val summaries = findViewById<MaterialSwitch>(R.id.autoSummarySwitch)
         val titles = findViewById<MaterialSwitch>(R.id.autoTitleSwitch)
-        val question = EndpointApproval.autoSendQuestion(
-            summaries.isChecked, titles.isChecked, useLlmSwitch.isChecked, settings.llmEngine,
+        val question = engineChoice.autoSendQuestion(
+            summaries.isChecked, titles.isChecked, useLlmSwitch.isChecked,
             settings.autoSendGranted, settings.autoSendOrigin, origin?.key
         )
         if (question == EndpointApproval.AutoSendQuestion.NONE || origin == null) {
@@ -1141,7 +1154,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun askLocalNetworkAfterSave(): Boolean {
         if (localNetworkAsking) return true
         if (!LocalNetworkUi.applies(this) || LocalNetworkUi.granted(this)) return false
-        if (!settings.useLlm || settings.llmEngine == "local") return false
+        if (!settings.useLlm || engineChoice.onDevice) return false
         val url = settings.llmBaseUrl
         if (LocalNetworkUi.hostOf(url) == null) return false
         localNetworkAsking = true
@@ -1422,12 +1435,13 @@ class SettingsActivity : AppCompatActivity() {
      * every meeting to it with the user never pressing anything. That needs
      * saying out loud once for each address, naming it, and re-saying if
      * the engine or the address changes. Asked here only for the saved
-     * address (EndpointApproval.switchAsks): with no usable address in the
-     * field, or one not saved yet, nothing is asked or granted, and the Save
-     * that stores the address asks (askAutoSend).
+     * address (EndpointApproval.switchAsks) and engine: with no usable
+     * address in the field, one not saved yet, or the endpoint only chosen
+     * and not saved ([engineChoice]), nothing is asked or granted, and the
+     * Save that stores them asks (askAutoSend).
      */
     private fun confirmEndpointSummaries(): Boolean {
-        if (settings.llmEngine == "local") return true
+        if (engineChoice.onDevice || engineChoice.pending) return true
         val origin = fieldOrigin() ?: return true
         if (!EndpointApproval.switchAsks(
                 origin.key, settings.llmOriginKey, settings.autoSendConsentFor(origin.key)
@@ -1451,12 +1465,12 @@ class SettingsActivity : AppCompatActivity() {
     /**
      * The endpoint half of "name meetings from the transcript": it sends the
      * transcript to the endpoint unprompted, so it asks like the
-     * auto-summary does, and only for the saved address. Declining keeps
+     * auto-summary does, and only for what is saved. Declining keeps
      * the switch on — titles are then taken on the device only — and is
      * remembered for that address, so Save does not ask again.
      */
     private fun confirmEndpointTitles() {
-        if (settings.llmEngine == "local") return
+        if (engineChoice.onDevice || engineChoice.pending) return
         val origin = fieldOrigin() ?: return
         if (!EndpointApproval.switchAsks(
                 origin.key, settings.llmOriginKey, settings.autoSendConsentFor(origin.key)
@@ -1537,6 +1551,9 @@ class SettingsActivity : AppCompatActivity() {
         restoringSwitches = true
         try {
             super.onRestoreInstanceState(savedInstanceState)
+            // The toggle comes back as it was left; the engine may have been
+            // stored by the first-run setup since (OnDeviceAiSetup).
+            showEngine()
         } finally {
             restoringSwitches = false
         }
@@ -1559,6 +1576,7 @@ class SettingsActivity : AppCompatActivity() {
         outState.putBoolean(KEY_SYSTEM_ENGINE_OK, systemEngineConfirmed)
         outState.putBoolean(KEY_OFFLINE_OFF_ASKING, offlineOffAsking)
         outState.putBoolean(KEY_LOCK_OFF_OK, appLockOffConfirmed)
+        outState.putBoolean(KEY_ENDPOINT_PENDING, engineChoice.pending)
         pendingEncryptedBackup?.let { outState.putString(KEY_PENDING_BACKUP, it.toString()) }
     }
 
@@ -1587,6 +1605,9 @@ class SettingsActivity : AppCompatActivity() {
         settings.userName =
             findViewById<android.widget.EditText>(R.id.userNameInput).text.toString().trim()
         settings.saveAudio = findViewById<MaterialSwitch>(R.id.saveAudioSwitch).isChecked
+        // Before the edit below: a change of engine withdraws the consent to
+        // send automatically, and that edit stores the one given in this Save.
+        engineChoice.save()
         // Address, key, the key's origin, the automatic-send answer, the
         // plain http confirmation and the approved certificate in one edit
         // (AppSettings.saveEndpoint). A stored certificate that cannot be
@@ -1654,34 +1675,16 @@ class SettingsActivity : AppCompatActivity() {
     // --- AI engine (endpoint vs on-device) ----------------------------------
 
     private fun setUpLlmEngine() {
+        showEngine()
         val toggle = findViewById<MaterialButtonToggleGroup>(R.id.llmEngineToggle)
-        toggle.check(
-            if (settings.llmEngine == "local") R.id.engineLocal else R.id.engineEndpoint
-        )
-        applyEngineVisibility()
         toggle.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked) return@addOnButtonCheckedListener
-            settings.llmEngine =
-                if (checkedId == R.id.engineLocal) "local" else "endpoint"
+            if (!isChecked || restoringSwitches) return@addOnButtonCheckedListener
+            // The automatic-send switches stay as they are. A change of
+            // engine withdraws the consent for them, so the Save that puts
+            // the endpoint in use asks again (askAutoSend); a switch must
+            // not show on while its work quietly stands down.
+            engineChoice.choose(onDevice = checkedId == R.id.engineLocal)
             applyEngineVisibility()
-            // Changing engine withdraws the endpoint consent (see
-            // AppSettings.llmEngine), which left an auto-summary switch
-            // showing ON while every automatic summary quietly stood down.
-            // Make the switch tell the truth, then ask again.
-            // With no usable address in the field yet, the switches stay as
-            // they are: the Save that stores one asks (askAutoSend).
-            val origin = fieldOrigin()
-            if (settings.llmEngine != "local" && origin != null &&
-                !settings.autoSendConsentFor(origin.key)
-            ) {
-                val autoSummary = findViewById<MaterialSwitch>(R.id.autoSummarySwitch)
-                if (autoSummary.isChecked) {
-                    autoSummary.isChecked = false
-                    confirmEndpointSummaries()
-                } else if (findViewById<MaterialSwitch>(R.id.autoTitleSwitch).isChecked) {
-                    confirmEndpointTitles()
-                }
-            }
         }
         findViewById<View>(R.id.manageLlmButton).setOnClickListener {
             showLlmModelDialog()
@@ -1689,8 +1692,16 @@ class SettingsActivity : AppCompatActivity() {
         updateLocalLlmStatus()
     }
 
+    /** The toggle and the section below it, as [engineChoice] has them. */
+    private fun showEngine() {
+        findViewById<MaterialButtonToggleGroup>(R.id.llmEngineToggle).check(
+            if (engineChoice.onDevice) R.id.engineLocal else R.id.engineEndpoint
+        )
+        applyEngineVisibility()
+    }
+
     private fun applyEngineVisibility() {
-        val local = settings.llmEngine == "local"
+        val local = engineChoice.onDevice
         findViewById<View>(R.id.localLlmSection).visibility =
             if (local) View.VISIBLE else View.GONE
         findViewById<View>(R.id.endpointSection).visibility =
@@ -1700,13 +1711,12 @@ class SettingsActivity : AppCompatActivity() {
     /**
      * The first-run setup just turned on-device AI on behind this screen
      * (OnDeviceAiSetup). Shown on the switches, or Save would write their
-     * old state back over it.
+     * old state back over it. An endpoint chosen here and not saved yet
+     * stays chosen, and still waits for Save.
      */
     private fun showOnDeviceAiEnabled() {
         if (settings.useLlm) useLlmSwitch.isChecked = true
-        if (settings.llmEngine == "local") {
-            findViewById<MaterialButtonToggleGroup>(R.id.llmEngineToggle).check(R.id.engineLocal)
-        }
+        showEngine()
     }
 
     private fun updateLocalLlmStatus() {
@@ -3099,6 +3109,9 @@ class SettingsActivity : AppCompatActivity() {
 
         /** Saved-state key for [appLockOffConfirmed]. */
         private const val KEY_LOCK_OFF_OK = "app_lock_off_ok"
+
+        /** Saved-state key for the endpoint chosen and not saved yet ([engineChoice]). */
+        private const val KEY_ENDPOINT_PENDING = "endpoint_pending"
 
         /** Saved-state key for [pendingEncryptedBackup]. */
         private const val KEY_PENDING_BACKUP = "pending_encrypted_backup"
