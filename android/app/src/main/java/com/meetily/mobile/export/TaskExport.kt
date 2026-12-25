@@ -1,5 +1,6 @@
 package com.meetily.mobile.export
 
+import com.meetily.mobile.data.PlainLine
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -20,14 +21,19 @@ object TaskExport {
         val meetingTitle: String?
     )
 
+    /**
+     * One line per item. What it is made of is made one line first
+     * (PlainLine): a line break kept in a task, as versions before took them
+     * from a model's reply, read as one more item.
+     */
     fun text(items: List<Item>): String = buildString {
         for (item in items) {
-            append("- [ ] ").append(item.task)
+            append("- [ ] ").append(PlainLine.clean(item.task))
             if (!item.owner.isNullOrBlank()) {
-                append(" — ").append(item.owner)
+                append(" — ").append(PlainLine.clean(item.owner))
             }
             if (!item.meetingTitle.isNullOrBlank()) {
-                append(" (").append(item.meetingTitle).append(')')
+                append(" (").append(PlainLine.clean(item.meetingTitle)).append(')')
             }
             append('\n')
         }
@@ -71,14 +77,22 @@ object TaskExport {
         return lines.joinToString("\r\n") + "\r\n"
     }
 
-    /** TEXT value escaping per RFC 5545: backslash, semicolon, comma, newline. */
-    fun escape(value: String): String =
-        value.replace("\\", "\\\\")
-            .replace(";", "\\;")
-            .replace(",", "\\,")
-            .replace("\r\n", "\\n")
-            .replace("\n", "\\n")
-            .replace("\r", "\\n")
+    /**
+     * TEXT value escaping per RFC 5545: backslash, semicolon, comma, newline.
+     * Any other character an app may take for the end of a line is written as
+     * a newline too, so a value never starts a line of the file, and the
+     * control characters, which the format does not allow, are left out.
+     */
+    fun escape(value: String): String = buildString(value.length) {
+        for ((i, c) in value.withIndex()) {
+            when (c) {
+                '\\', ';', ',' -> append('\\').append(c)
+                '\n' -> if (i == 0 || value[i - 1] != '\r') append("\\n")
+                '\r', '\u000B', '\u000C', '\u0085', '\u2028', '\u2029' -> append("\\n")
+                else -> if (c == '\t' || !c.isISOControl()) append(c)
+            }
+        }
+    }
 
     /**
      * Folds long content lines; continuations start with a space. RFC 5545

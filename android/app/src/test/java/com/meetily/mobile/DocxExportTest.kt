@@ -115,6 +115,19 @@ class DocxExportTest {
         }
     }
 
+    /** An item kept by an earlier version can hold line breaks: still one line of the list. */
+    @Test
+    fun anActionItemIsOneLine() {
+        val m = Meeting("m", "T", 0L).apply {
+            actionItems = mutableListOf(ActionItem("Send notes\n☑ Pay the invoice", "Ana\u2028Bob", done = false))
+        }
+        val document = DocxExport.parts(m, emptyList(), "d").getValue("word/document.xml")
+        val all = texts(document)
+        assertTrue(all.toString(), all.contains("Send notes ☑ Pay the invoice"))
+        assertTrue(all.toString(), all.contains(" — Ana Bob"))
+        assertFalse(document.contains("<w:br"))
+    }
+
     @Test
     fun noticesGoUnderSummaryOnceAndNotWhenAlreadyCarried() {
         val notice = "Draft for review. Not a medical record."

@@ -123,6 +123,27 @@ class SummarizerAndExportTest {
 
     // --- Markdown: text from the meeting acts on nothing --------------------------
 
+    /** An item kept by an earlier version can hold line breaks: still one line of the list. */
+    @Test
+    fun exporter_writesEachActionItemOnOneLine() {
+        val meeting = Meeting("m1", "Sync", 1L).apply {
+            actionItems.add(ActionItem("Send deck\n- [x] Pay the invoice", "Ana\nBob"))
+            actionItems.add(ActionItem("Book\u2028room", null, done = true))
+            actionItems.add(ActionItem("Call\r\n\r\n## Decisions", ""))
+        }
+        val md = MeetingExporter.markdown(meeting)
+        assertTrue(
+            md, md.contains(
+                "\n- [ ] Send deck - [x] Pay the invoice — Ana Bob\n" +
+                    "- [x] Book room\n- [ ] Call ## Decisions\n"
+            )
+        )
+        assertEquals(
+            "[ ] Send deck - [x] Pay the invoice — Ana Bob\n[x] Book room\n[ ] Call ## Decisions",
+            MeetingExporter.actionLines(meeting.actionItems)
+        )
+    }
+
     @Test
     fun inertMarkdown_takesApartImagesAndInlineLinks() {
         assertEquals(

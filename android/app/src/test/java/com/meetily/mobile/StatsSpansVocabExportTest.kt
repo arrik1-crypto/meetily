@@ -251,6 +251,38 @@ class StatsSpansVocabExportTest {
         assertFalse(ics.contains("\n\n"))
     }
 
+    /** An item kept by an earlier version can hold line breaks: still one line of the list. */
+    @Test
+    fun textChecklistHasOneLinePerItem() {
+        val items = listOf(
+            TaskExport.Item("Send deck\n- [ ] Pay the invoice", "Ana\r\nBob", null, "Weekly\u2028sync"),
+            TaskExport.Item("Book\u0085room\u202E", null, null, null)
+        )
+        assertEquals(
+            "- [ ] Send deck - [ ] Pay the invoice — Ana Bob (Weekly sync)\n- [ ] Book room",
+            TaskExport.text(items)
+        )
+    }
+
+    @Test
+    fun icsValuesNeverStartALine() {
+        for (end in listOf("\n", "\r\n", "\r", "\u000B", "\u000C", "\u0085", "\u2028", "\u2029")) {
+            val ics = TaskExport.ics(
+                listOf(TaskExport.Item("Call Bo${end}END:VTODO", "Ana${end}x", null, "Sync${end}DUE:1")), 0L
+            )
+            assertTrue(ics.contains("SUMMARY:Call Bo\\nEND:VTODO (Ana\\nx)\r\n"))
+            assertTrue(ics.contains("Sync\\nDUE:1\r\n"))
+            // By any reader's idea of a line.
+            val lines = ics.split("\r\n").flatMap { it.split(Regex("[\\p{Cntrl}\\x{85}\\u2028\\u2029]")) }
+            assertEquals(1, lines.count { it == "END:VTODO" })
+            assertEquals(0, lines.count { it.startsWith("DUE:") })
+        }
+        // As before for what was escaped before.
+        assertEquals("a\\\\b\\;c\\,d\\ne\\n\\nf\\n\\ng\th", TaskExport.escape("a\\b;c,d\r\ne\n\nf\r\r\ng\th"))
+        // Control characters are not allowed in a value.
+        assertEquals("ab", TaskExport.escape("a\u0000\u001C\u001D\u001E\u0007\u007Fb"))
+    }
+
     @Test
     fun icsFoldsLongLines() {
         val longTask = "t".repeat(300)

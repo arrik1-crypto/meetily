@@ -17,6 +17,7 @@ import com.meetily.mobile.data.CompleteActionItem
 import com.meetily.mobile.data.LibraryScan
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
+import com.meetily.mobile.data.PlainLine
 import com.meetily.mobile.reminders.Reminders
 import com.meetily.mobile.search.MeetingGroups
 import com.meetily.mobile.summarize.AiDisclaimers
@@ -459,9 +460,9 @@ class PreMeetingBriefActivity : AppCompatActivity() {
                     if (openItems.isNotEmpty()) {
                         append("Open action items:\n")
                         for (item in openItems) {
-                            append("- ").append(item.task)
+                            append("- ").append(PlainLine.clean(item.task))
                             if (!item.owner.isNullOrBlank()) {
-                                append(" (").append(item.owner).append(')')
+                                append(" (").append(PlainLine.clean(item.owner)).append(')')
                             }
                             append('\n')
                         }

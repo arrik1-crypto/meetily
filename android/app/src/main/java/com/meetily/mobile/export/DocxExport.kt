@@ -2,6 +2,7 @@ package com.meetily.mobile.export
 
 import com.meetily.mobile.data.ElapsedTime
 import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.data.PlainLine
 import com.meetily.mobile.notes.NotesMarkdown
 import com.meetily.mobile.summarize.AiDisclaimers
 import java.io.BufferedOutputStream
@@ -398,8 +399,10 @@ object DocxExport {
             for (item in meeting.actionItems) {
                 val runs = ArrayList<Run>()
                 runs.add(Run(if (item.done) "☑ " else "☐ "))
-                runs.add(Run(item.task))
-                if (!item.owner.isNullOrBlank()) runs.add(Run(" — " + item.owner, italic = true))
+                runs.add(Run(PlainLine.clean(item.task)))
+                if (!item.owner.isNullOrBlank()) {
+                    runs.add(Run(" — " + PlainLine.clean(item.owner), italic = true))
+                }
                 body.paragraph("ListCheck", runs)
             }
         }
