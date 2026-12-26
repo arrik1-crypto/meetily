@@ -781,6 +781,50 @@ class LibraryReadTest {
     }
 
     @Test
+    fun aCacheFileThatCannotBeWrittenAgainGoesWithTheTitlesInIt() {
+        val drops = listOf<(LibraryCards, File, LibraryCards.CacheFile) -> Unit>(
+            { cards, dir, cache -> cards.forgetMissing(dir, cache) },
+            { cards, _, cache -> cards.forget("m1.json", cache) },
+            { cards, dir, cache -> cards.list(dir, cache, unlimited) }
+        )
+        for ((round, drop) in drops.withIndex()) {
+            val dir = folder.newFolder("meetings$round")
+            library(dir, 3, 4)
+            val cache = LibraryCards.CacheFile(File(folder.root, "cards$round"), 1L)
+            val cards = cards { now * 2 }
+            cards.list(dir, cache, unlimited)
+            assertEquals(3, LibraryCards.decode(cache.file.readBytes(), 1L)!!.size)
+            // As on a full phone, no save can write its temporary file.
+            assertTrue(File(cache.tmp, "in the way").mkdirs())
+            File(dir, "m1.json").delete()
+            drop(cards, dir, cache)
+            assertFalse("round $round", cache.file.exists())
+            cards.list(dir, cache, unlimited)
+            assertFalse("round $round", cache.file.exists())
+            // With room again the next list writes the cards it has, though no meeting changed.
+            assertTrue(cache.tmp.deleteRecursively())
+            assertEquals(setOf("m0", "m2"), cards.list(dir, cache, unlimited).map { it.id }.toSet())
+            assertEquals(0, cards.lastRead)
+            assertEquals(setOf("m0.json", "m2.json"), LibraryCards.decode(cache.file.readBytes(), 1L)!!.keys)
+        }
+    }
+
+    @Test
+    fun cardsThatCouldNotBePutInPlaceAreWrittenByTheNextList() {
+        val dir = folder.newFolder("meetings")
+        library(dir, 2, 4)
+        val cache = LibraryCards.CacheFile(File(folder.root, "cards"), 1L)
+        val cards = cards { now * 2 }
+        assertTrue(File(cache.file, "in the way").mkdirs())
+        assertEquals(2, cards.list(dir, cache, unlimited).size)
+        assertFalse(cache.tmp.exists())
+        assertTrue(cache.file.deleteRecursively())
+        cards.list(dir, cache, unlimited)
+        assertEquals(0, cards.lastRead)
+        assertEquals(2, LibraryCards.decode(cache.file.readBytes(), 1L)!!.size)
+    }
+
+    @Test
     fun aMeetingMovedOutLeavesTheCacheFileAtTheNextList() {
         val dir = folder.newFolder("meetings")
         library(dir, 3, 15)

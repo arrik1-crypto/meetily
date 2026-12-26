@@ -405,24 +405,31 @@ internal class LibraryCards(
         }
     }
 
-    /** Writes the cards that may be trusted next time, when they changed and no restore ran meanwhile. */
+    /**
+     * Writes the cards that may be trusted next time, when they changed and
+     * no restore ran meanwhile. When they cannot be written (a full phone)
+     * the cache file goes as well as the temporary one: it holds the cards
+     * from before the change, which can be the title and tags of a meeting
+     * just erased. The next list tries again.
+     */
     private fun save(cache: CacheFile, restores: Long) {
         synchronized(saveLock) {
-            val bytes = synchronized(lock) {
-                if (!dirty || restores != restoresStarted() || restoring()) return
-                dirty = false
-                encode(entries.filterValues { onDisk(it) }, cache.build)
-            }
             val tmp = cache.tmp
             try {
+                val bytes = synchronized(lock) {
+                    if (!dirty || restores != restoresStarted() || restoring()) return
+                    encode(entries.filterValues { onDisk(it) }, cache.build).also { dirty = false }
+                }
                 cache.file.parentFile?.mkdirs()
                 tmp.writeBytes(bytes)
                 if (!tmp.renameTo(cache.file)) {
                     cache.file.delete()
-                    if (!tmp.renameTo(cache.file)) tmp.delete()
+                    if (!tmp.renameTo(cache.file)) throw IOException("The cards could not be saved")
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 tmp.delete()
+                cache.file.delete()
+                synchronized(lock) { dirty = true }
             }
         }
     }
