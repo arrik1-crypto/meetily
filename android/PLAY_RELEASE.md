@@ -329,13 +329,14 @@ How CI is set up (from 3.23.0-beta1): the build and the signing are
 separate jobs, and the job that builds never sees the key.
 
 - **Build jobs, no secret.** `Build Android APK` (`build-android.yml`,
-  every push touching `android/`, these documents included, or the two
-  workflow files) runs "Build APK"; the release workflow runs "Build AAB
-  and APK". Both are read-only, keep no git credentials and are given no
-  secret, because they run Gradle and code fetched from outside the
-  repository (the engines' and KleidiAI's CMake at configure time). What
-  they build is signed with a throwaway debug key and handed on as a 3-day
-  artifact (`meetily-android-apk-debug-signed`,
+  every push to the Android branch or `main` that touches `android/`,
+  these documents included, or its or the sign job's workflow file) runs
+  "Build APK"; the release workflow runs "Build AAB and APK". Both are
+  read-only, keep no git credentials and are given no secret, because they
+  run Gradle and code fetched from outside the repository (the engines'
+  and KleidiAI's CMake at configure time). What they build is signed with
+  a throwaway debug key and handed on as a 3-day artifact
+  (`meetily-android-apk-debug-signed`,
   `meetily-android-release-debug-signed`).
 - **The sign job.** Both workflows then call
   `.github/workflows/sign-android.yml` ("Sign APK / Sign" and "Sign AAB
@@ -1784,23 +1785,23 @@ Work through it before the first targetSdk 36 upload to any track.
   version to 3.25.0-beta2 (versionCode 121)"). Push it together with the
   fixes and this documentation in one push, as for every release (section
   8, step 1).
-- [ ] Run CI on the 3.25.0-beta2 release commit. Its run, commit, date, and
-  the size, SHA-256 and manifest of its APK: to be filled in after the CI
-  build. Read in it: `testReleaseUnitTest` (every JVM test passes; the log
-  prints no count, locally there are 2,630, up from 2,318 at
+- [ ] Run CI on the 3.25.0-beta2 release commit. Its run, commit, date,
+  and the size, SHA-256 and manifest of its APK: to be filled in after the
+  CI build. Read in it: `testReleaseUnitTest` (every JVM test passes; the
+  log prints no count, locally there are 2,630, up from 2,318 at
   3.25.0-beta1); "Check engine source archives" says "matches the recorded
   SHA-256" for both engines, and the pair step prints the same three lines
-  as before; `chat_render.cpp`, the one native file that changed, compiles
-  with the NDK for all three native builds, and the export check passes
-  with the same 18 `Java_` names per library; the baseline profile check
-  passes (one line of `baseline-prof.txt` follows a changed method); and
-  `lintVital` and aapt pass on the three layouts that changed or are new
-  (`activity_digest.xml`, `activity_settings.xml`, `item_action_more.xml`)
-  and on the new strings. In the APK, look for the same permissions,
-  services and receivers as 3.25.0-beta1's, and for the first seven digits
-  of the commit in the string `build_commit` (`aapt2 dump resources
-  meetily-android.apk`). Then check the published file with `apksigner`
-  (section 1).
+  as before; `chat_render.cpp`, with its header the only native code that
+  changed, compiles with the NDK for all three native builds, and the
+  export check passes with the same 18 `Java_` names per library; the
+  baseline profile check passes (one line of `baseline-prof.txt` follows a
+  changed method); and `lintVital` and aapt pass on the three layouts that
+  changed or are new (`activity_digest.xml`, `activity_settings.xml`,
+  `item_action_more.xml`) and on the new strings. In the APK, look for the
+  same permissions, services and receivers as 3.25.0-beta1's, and for the
+  first seven digits of the commit in the string `build_commit` (`aapt2
+  dump resources meetily-android.apk`). Then check the published file with
+  `apksigner` (section 1).
 - [ ] Run the release gates of 3.25.0-beta2 on phones (Device checks below,
   its five groups; the header of DEVICE_TEST_PLAN.md names the steps)
   before any Play upload. They are ordinary use that a mistake in the fixes
@@ -3651,10 +3652,15 @@ says what it costs.
   every caption import at the share limit (a meeting file of 5.4 MB or
   more) is left out of the home list and its search; the meeting stays,
   and Ask, the digest, Follow-ups, the clean-up plan and backups reach
-  it. Cards from a file's first bytes only were ruled out. (2) Ask your
-  library can quote three meetings instead of four on 80 to 96 MB heaps
-  when caption imports at the share limit are among the best four
-  (desktop JVM). (3) A library larger than a quarter of the heap is
+  it. Cards from a file's first bytes only were ruled out. From
+  3.25.0-beta2 a second limit, a sixth of the heap for what a meeting
+  takes in memory once read, also keeps one that is too large out of Ask,
+  the digest and a generated brief; nothing Recap records or imports
+  reaches it before the per-file limit. No screen says that a meeting was
+  left out. (2) Ask your library can quote three meetings instead of four
+  on 80 to 96 MB heaps when caption imports at the share limit are among
+  the best four (desktop JVM). (3) A library larger than a quarter of the
+  heap is
   searched partly from its files on every query: about 1 to 1.4 s per
   query for 1,000 hour-long meetings and 7 to 8 s for 49 caption imports
   at the share limit on a desktop JVM, slower on a phone. If that is too
@@ -3770,36 +3776,39 @@ says what it costs.
   microphone (`audio_only_note`: "Recording audio, also while the screen
   is off. …") and for device audio (`device_audio_only_note`: "Recording
   device audio. …").
-- [x] *Decision* (3.25.0-beta2, the weekly digest), made by the owner: with
-  the private endpoint on, the digest is written on the phone first, and
-  goes to the endpoint only at a tap on "Write with AI", under which a line
-  names the server. The cost is one more tap for those who want the
-  endpoint's version.
+- [x] *Decision* (3.25.0-beta2, the weekly digest), made by the owner:
+  with the private endpoint on, the screen opens with the listing the
+  phone makes without a model, and excerpts of the week's meetings go to
+  the endpoint only at a tap on "Write with AI", under which a line names
+  the server. The cost is one more tap for those who want the endpoint's
+  digest.
 - [ ] *Decision* (3.25.0-beta2, private endpoint and Save): choosing
   Private endpoint in Settings puts nothing in use before Save settings;
-  the on-device engine goes on until then, and a line under the two buttons
-  says so. On-device still takes effect at once, since it sends nothing.
-  And a summary, an answer or a digest that the endpoint is writing stops
-  when the engine or the address is changed ("The AI settings were changed,
-  so Recap stopped and sent nothing more."), while one that the phone is
-  writing is finished on the phone. The cost: whoever chooses the endpoint
-  and leaves Settings without Save still has the on-device engine, and
-  stopped work has to be started again. Confirm.
+  the on-device engine goes on until then, and a line under the two
+  buttons says so. On-device still takes effect at once, since it sends
+  nothing. And a summary, an answer or a digest that the endpoint is
+  writing sends nothing more once the engine or the address is changed (a
+  request already sent is not called back; if more was needed: "The AI
+  settings were changed, so Recap stopped and sent nothing more."), while
+  one that the phone is writing is finished on the phone. The cost:
+  whoever chooses the endpoint and leaves Settings without Save still has
+  the on-device engine, and work that stopped has to be started again.
+  Confirm.
 - [ ] *Decision* (3.25.0-beta2, automatic sending): whether meetings may go
   to an AI server without a tap is one answer for one address. It covers
   automatic summaries and automatic names together, and Save asks again
   when the address changes or when the user comes back to the endpoint from
   the on-device engine. Confirm, or ask for each of the two.
 - [ ] *Decision* (3.25.0-beta2, apps that do not answer): an import from
-  another app ends when nothing of the file arrives for ten minutes, and at
-  most four reads that never answer are left waiting; after that, imports
-  from other apps fail at once until one of the four ends or Recap
+  another app ends when nothing of the file arrives for ten minutes, and
+  at most four reads that never answer are left waiting; after that,
+  imports from other apps fail at once until one of the four ends or Recap
   restarts. The cost: a cloud drive that first fetches the whole file, and
-  needs longer than ten minutes for it, ends in "Import failed: the file
-  could not be read."; the file has to be downloaded to the phone first.
-  (If Android ends the app that provides the file while Recap reads it,
-  Android ends Recap's process as well: a rule of the platform, not new.)
-  Confirm the ten minutes.
+  needs longer than ten minutes for it, ends in "Import failed: the app
+  the file comes from did not answer in time. Save the file on this phone
+  first, then import it." (If Android ends the app that provides the file
+  while Recap reads it, Android ends Recap's process as well: a rule of
+  the platform, not new.) Confirm the ten minutes.
 - [ ] *Decision* (3.25.0-beta2, files picked behind the lock): when the app
   lock engaged while the user was choosing files in Recap (Import a
   recording, or the icon's shortcut), they are imported after the unlock
@@ -3807,10 +3816,11 @@ says what it costs.
   from another app still ask "Add N files to Recap?". Confirm.
 - [ ] *Decision* (3.25.0-beta2, limits on lists): a summary adds at most
   100 action items a run; the meeting page and the pre-meeting brief show
-  at most 300 and then say how many more there are; the home screen shows
-  at most 50 tag chips and 50 series chips. What is only not shown stays in
-  the meeting, in exports and in backups; items beyond the hundredth of one
-  run are not kept. Confirm the figures.
+  at most 300 and then say how many more there are, and so does the
+  listing of the weekly digest, for its meetings and its open items; the
+  home screen shows at most 50 tag chips and 50 series chips. What is only
+  not shown stays in the meeting, in exports and in backups; items beyond
+  the hundredth of one run are not kept. Confirm the figures.
 - [ ] *Decision* (3.25.0-beta2, saved voices): deleting a voice deletes the
   speech kept with it, at once and for good, and with it any speech on the
   phone that belongs to no saved voice; when something cannot be deleted,
@@ -3825,7 +3835,9 @@ says what it costs.
 - [ ] *Decision* (3.25.0-beta2, restores): a restore leaves out a meeting
   of the backup that Recap could not list, open and delete like any other,
   and counts it among the skipped items. Every meeting that Recap itself
-  made passes. Confirm.
+  made passes. A library whose home list would take more than an eighth of
+  the app's memory is not restored whole (about 15,000 meetings where an
+  app may use 128 MB; README, Backup & restore, Limits). Confirm.
 - [ ] Open question for the owner (3.25.0-beta2, "Keep meeting audio" off):
   a recording that stayed because its transcript was incomplete also stays
   when the user accepts an accuracy check that completes the transcript. It
@@ -3852,8 +3864,12 @@ says what it costs.
   button and its line (`digest_write_ai`, `digest_write_ai_sends`); the two
   questions after a crash (`crash_prompt_body`, `exitinfo_prompt_body`);
   "Recording paused" on a lock screen (`notif_recording_paused`); the line
-  under a long list of action items (`action_items_more`); and
-  `backup_cancelled_kept` and `endpoint_failed_changed`.
+  under a long list of action items (`action_items_more`); an app that did
+  not answer (`import_source_silent`, `import_batch_left_silent`); what is
+  too large for the phone's memory or to share (`platform_error_memory`,
+  `digest_no_memory`, `digest_too_long_to_share`, `followups_failed`,
+  `followups_too_many_to_share`); and `backup_cancelled_kept` and
+  `endpoint_failed_changed`.
 
 ### Device checks
 
