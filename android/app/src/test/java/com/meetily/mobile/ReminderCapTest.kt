@@ -1,6 +1,8 @@
 package com.meetily.mobile
 
 import com.meetily.mobile.data.ActionItem
+import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.data.MeetingFiles
 import com.meetily.mobile.data.MeetingTrash
 import com.meetily.mobile.data.Trash
 import com.meetily.mobile.reminders.ReminderReceiver
@@ -13,6 +15,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 /**
  * Only the nearest reminders hold an alarm, and no alarm call can throw
@@ -478,6 +481,101 @@ class ReminderCapTest {
         ActionItem("Call the bank", remindAtMs = now + minute),
         ActionItem("Send the deck", remindAtMs = now + 2 * minute)
     )
+
+    // --- What a pass holds of the library --------------------------------
+
+    private fun meeting(id: String, items: List<ActionItem>, createdAtMs: Long = now) =
+        Meeting(id = id, title = "t", createdAtMs = createdAtMs).apply { actionItems.addAll(items) }
+
+    /** Every reminder of [meetings] in the order they are listed, as a pass once held them all. */
+    private fun everyDue(meetings: List<Meeting>): List<Due> =
+        meetings.withIndex()
+            .sortedWith(MeetingFiles.listingOrder({ it.value.createdAtMs }, { it.index }))
+            .flatMap { (_, m) -> m.actionItems.mapNotNull { i -> i.remindAtMs?.let { Due(m.id, i.task, it, i.done) } } }
+
+    @Test
+    fun aPassArmsAndCancelsAsIfItHeldEveryReminder() {
+        val random = Random(7)
+        var thinned = 0
+        for (round in 0 until 12) {
+            // Far more reminders than a pass holds, and few.
+            val most = if (round % 3 == 0) 20 else 2_000
+            val meetings = List(24) { n ->
+                meeting("m$n", List(random.nextInt(most)) {
+                    // Past ones, done ones, one task twice, and times several share.
+                    ActionItem(
+                        "task ${random.nextInt(most)}", done = random.nextInt(9) == 0,
+                        remindAtMs = now + (random.nextInt(4_000) - 200) * minute
+                    )
+                }, createdAtMs = now - random.nextInt(6) * minute)
+            }
+            val every = everyDue(meetings)
+            val some = every.shuffled(random).take(90)
+            val armed = some.take(60).associate { it.code to it.atMs } + (12_345 to now + minute)
+            val settling = some.takeLast(40).mapTo(HashSet()) { it.code }
+            // Files are read in no particular order.
+            val upcoming = Cap.Upcoming(now, 1_300_000L)
+            for ((index, m) in meetings.withIndex().shuffled(random)) upcoming.add(m, index)
+            if (upcoming.more) thinned++
+            for (sweep in listOf(true, false)) {
+                val whole = Cap.plan(every, armed, settling, now, Reminders.MAX_ARMED, sweep)
+                val held = Cap.plan(upcoming.items(), armed, settling, now, Reminders.MAX_ARMED, sweep, upcoming.more)
+                assertEquals(whole.arm, held.arm)
+                assertEquals(whole.cancel, held.cancel)
+                assertEquals(whole.keep, held.keep)
+                assertEquals(whole.waiting, held.waiting)
+                assertEquals(whole.unsettled, held.unsettled)
+            }
+        }
+        assertEquals(8, thinned)
+    }
+
+    @Test
+    fun aPassHoldsNoMoreThanItsLimit_howeverManyRemindersThereAre() {
+        val upcoming = Cap.Upcoming(now)
+        for (n in 0 until 30) {
+            upcoming.add(meeting("m$n", List(4_000) { ActionItem("ł task $it", remindAtMs = now + (it + 1) * minute) }), n)
+            val holds = upcoming.items().sumOf { 200L + 2 * it.task.length }
+            assertTrue("$holds", holds <= Cap.HOLD_BYTES)
+        }
+        assertTrue(upcoming.more)
+        // Those left out are waiting, though none of them is among the items.
+        val nearest = Cap.nearest(upcoming.items(), now, Reminders.MAX_ARMED)
+        val armed = nearest.associate { it.code to it.atMs }
+        assertFalse(Cap.plan(nearest, armed, emptySet(), now, Reminders.MAX_ARMED, sweep = false).waiting)
+        assertTrue(Cap.plan(nearest, armed, emptySet(), now, Reminders.MAX_ARMED, sweep = false, more = true).waiting)
+    }
+
+    @Test
+    fun aTaskTooLongToHoldDoesNotKeepTheOthersFromBeingArmed() {
+        val long = "x".repeat(3_000_000)
+        val own = List(30) { ActionItem("task $it", remindAtMs = now + (9 + it) * minute) }
+        val upcoming = Cap.Upcoming(now)
+        // Nearer than any other, before and after them.
+        upcoming.add(meeting("a", List(2) { ActionItem("$long $it", remindAtMs = now + minute) }), 0)
+        upcoming.add(meeting("m1", own), 1)
+        upcoming.add(meeting("b", List(2) { ActionItem("$long $it", remindAtMs = now + minute) }), 2)
+        assertEquals(own.map { Due("m1", it.task, it.remindAtMs!!) }, upcoming.items())
+        assertTrue(upcoming.more)
+    }
+
+    @Test
+    fun anOrdinaryLibraryIsHeldWhole() {
+        val meetings = List(1_000) { n ->
+            meeting("0b6e4c1a-1f2d-4c3b-9a8e-%012d".format(n), List(6) {
+                ActionItem(
+                    "Send the figures of part $it to the whole team", done = it == 0,
+                    remindAtMs = if (it == 1) null else now + (it * 700L - n) * minute
+                )
+            }, createdAtMs = now - (n % 90) * minute)
+        }
+        val upcoming = Cap.Upcoming(now)
+        for ((index, m) in meetings.withIndex()) upcoming.add(m, index)
+        assertEquals(everyDue(meetings).filter { !it.done && it.atMs > now }, upcoming.items())
+        assertFalse(upcoming.more)
+    }
+
+    // --- Which item an alarm is for ----------------------------------------
 
     @Test
     fun anAlarmFindsItsItemByTheTasksDigest() {

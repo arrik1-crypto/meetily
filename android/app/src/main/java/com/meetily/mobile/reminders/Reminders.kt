@@ -9,6 +9,9 @@ import android.content.pm.PackageManager
 import com.meetily.mobile.data.ActionItem
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.CalendarHelper
+import com.meetily.mobile.data.LightJson
+import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.data.MeetingFiles
 import com.meetily.mobile.data.MeetingStore
 import org.json.JSONObject
 
@@ -196,6 +199,12 @@ object Reminders {
         /** The most alarms one pass looks for beyond the ones it arms; see [plan]. */
         const val SWEEP_MAX = 1000
 
+        /** The most memory the reminders a pass holds may take; see [Upcoming]. */
+        const val HOLD_BYTES = 4L * 1024 * 1024
+
+        /** How many of either kind [Upcoming] always keeps: more than a [plan] takes of it. */
+        private const val ALWAYS_HELD = SWEEP_MAX + 2 * MAX_ARMED
+
         /** One action item's reminder as its meeting's file holds it. */
         data class Due(
             val meetingId: String,
@@ -205,6 +214,72 @@ object Reminders {
         ) {
             /** Its alarm's request code. */
             val code: Int get() = itemCode(meetingId, task)
+        }
+
+        /** Nearest first; reminders for the same time in the order of their meeting and task. */
+        private val NEAREST_FIRST = compareBy<Due>({ it.atMs }, { it.meetingId }, { it.task })
+
+        /**
+         * The reminders still to come at [nowMs], gathered for [plan] from
+         * meetings read one at a time ([add]), so that the library's action
+         * items are never all in memory. One file can hold hundreds of
+         * thousands of reminders. Past [maxBytes] of them only those stay
+         * that a plan can choose: the nearest, and the first in the order of
+         * the library, which a sweep goes through ([ALWAYS_HELD] of each; a
+         * task longer than the room that is left is passed over). The rest
+         * would only have waited for a place, which [more] still says.
+         * Pure; unit-tested.
+         */
+        class Upcoming(private val nowMs: Long, private val maxBytes: Long = HOLD_BYTES) {
+
+            private class Found(val due: Due, val createdAtMs: Long, val fileIndex: Int) {
+                /** What it takes in memory, at the most. */
+                val cost: Long = 250 + LightJson.bytesOf(due.task)
+            }
+
+            private val found = ArrayList<Found>()
+            private var bytes = 0L
+
+            /** Whether reminders still to come were left out. */
+            var more = false
+                private set
+
+            /** Adds the reminders of [meeting], whose file has the place [fileIndex] in the listing. */
+            fun add(meeting: Meeting, fileIndex: Int) {
+                for (item in meeting.actionItems) {
+                    val at = item.remindAtMs ?: continue
+                    if (item.done || at <= nowMs) continue
+                    val next = Found(Due(meeting.id, item.task, at), meeting.createdAtMs, fileIndex)
+                    found.add(next)
+                    bytes += next.cost
+                    if (bytes > maxBytes) leaveOut()
+                }
+            }
+
+            /** What is held, in the order of the library: as listed, newest meeting first. */
+            fun items(): List<Due> = found.sortedWith(AS_LISTED).map { it.due }
+
+            /** Brings what is held to half of [maxBytes] or less. */
+            private fun leaveOut() {
+                val stay = HashSet<Found>()
+                var room = maxBytes / 2
+                for (order in listOf(compareBy(NEAREST_FIRST) { it.due }, AS_LISTED)) {
+                    val codes = HashSet<Int>()
+                    for (next in found.sortedWith(order)) {
+                        if (codes.size == ALWAYS_HELD) break
+                        if (!codes.add(next.due.code) || next in stay || next.cost > room) continue
+                        stay.add(next)
+                        room -= next.cost
+                    }
+                }
+                more = more || stay.size < found.size
+                found.retainAll(stay)
+                bytes = found.sumOf { it.cost }
+            }
+
+            private companion object {
+                val AS_LISTED: Comparator<Found> = MeetingFiles.listingOrder({ it.createdAtMs }, { it.fileIndex })
+            }
         }
 
         /**
@@ -235,7 +310,7 @@ object Reminders {
         fun nearest(items: List<Due>, nowMs: Long, max: Int): List<Due> =
             items.asSequence()
                 .filter { !it.done && it.atMs > nowMs }
-                .sortedWith(compareBy<Due>({ it.atMs }, { it.meetingId }, { it.task }))
+                .sortedWith(NEAREST_FIRST)
                 .distinctBy { it.code }
                 .take(max.coerceAtLeast(0))
                 .toList()
@@ -244,7 +319,8 @@ object Reminders {
          * One pass over [items], every reminder in the library: the nearest
          * [max] are armed, and what [armed] (request code to reminder time,
          * the alarms believed set) holds beyond them is cancelled, so the
-         * number of alarms comes back to [max] whatever it was.
+         * number of alarms comes back to [max] whatever it was. [more] says
+         * that [items] are only those [Upcoming] kept.
          *
          * [settling] are the codes a screen armed moments ago. The meeting's
          * file may not hold that change yet, so they are kept as the screen
@@ -263,7 +339,8 @@ object Reminders {
             settling: Set<Int>,
             nowMs: Long,
             max: Int,
-            sweep: Boolean
+            sweep: Boolean,
+            more: Boolean = false
         ): Plan {
             val keep = armed.filterKeys { it in settling }
             val arm = nearest(items.filter { it.code !in settling }, nowMs, max - keep.size)
@@ -278,7 +355,7 @@ object Reminders {
                     .toCollection(cancel)
             }
             val taken = arm.toSet()
-            val waiting = items.any {
+            val waiting = more || items.any {
                 !it.done && it.atMs > nowMs && it !in taken && it.code !in keep
             }
             return Plan(
@@ -475,8 +552,10 @@ object Reminders {
      * items, so never on the main thread.
      */
     fun topUp(context: Context) {
-        quietly {
+        try {
             if (record(context).stale) rearmItems(context, sweep = false)
+        } catch (_: Throwable) {
+            // Out of memory too: the record still says that a pass is due.
         }
     }
 
@@ -524,18 +603,19 @@ object Reminders {
     private fun rearmItems(context: Context, sweep: Boolean) {
         synchronized(PASS_LOCK) {
             val now = System.currentTimeMillis()
-            val items = ArrayList<Cap.Due>()
+            val upcoming = Cap.Upcoming(now)
             // Read once for the pass, not once per past reminder. One
             // delivered meanwhile is still posted once only: posting claims
             // it first (claimDelivery).
             val deliveries = deliveredMap(context)
             // Action items only: a full list() parsed every transcript and
             // every word timing in the library just to read a few remindAt
-            // stamps.
-            for (meeting in MeetingStore(context).listPartial(MeetingStore.ACTION_FIELDS)) {
+            // stamps. One meeting at a time, and of each only what the plan
+            // needs: this runs at a start, beside the home list.
+            MeetingStore(context).forEachPartial(MeetingStore.ACTION_FIELDS) { meeting, index ->
+                upcoming.add(meeting, index)
                 for (item in meeting.actionItems) {
                     val at = item.remindAtMs ?: continue
-                    items.add(Cap.Due(meeting.id, item.task, at, item.done))
                     val delivered = at <= now && deliveredIn(deliveries, meeting.id, item.task, at)
                     if (reArmDecision(at, item.done, delivered, now) == ReArm.DELIVER_NOW) {
                         try {
@@ -547,7 +627,9 @@ object Reminders {
             }
             val unsettled = synchronized(RECORD_LOCK) {
                 val record = record(context)
-                val plan = Cap.plan(items, record.armed, settlingCodes(now), now, MAX_ARMED, sweep)
+                val plan = Cap.plan(
+                    upcoming.items(), record.armed, settlingCodes(now), now, MAX_ARMED, sweep, upcoming.more
+                )
                 val done = Cap.carryOut(
                     plan,
                     cancel = { cancelCode(context, it) },
@@ -902,9 +984,10 @@ object Reminders {
         }
         try {
             rearmItems(context, sweep = true)
-        } catch (_: Exception) {
-            // Not armed this time; the next start tries again (topUp, or
-            // this pass when it has never completed).
+        } catch (_: Throwable) {
+            // Not armed this time, for want of memory perhaps; the next
+            // start tries again (topUp, or this pass when it has never
+            // completed).
             quietly {
                 prefs(context, ALARM_PREFS).edit()
                     .putBoolean(KEY_WAITING, true)

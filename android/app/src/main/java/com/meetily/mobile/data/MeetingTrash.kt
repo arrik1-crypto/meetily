@@ -125,11 +125,12 @@ class MeetingTrash(private val context: Context) {
      * The tasks with a reminder of every meeting here, by meeting id. A
      * build before this one kept their alarms when it moved a meeting here,
      * and the first start after the update cancels them
-     * (Reminders.rescheduleAllIfCleared). Reads every file here.
+     * (Reminders.rescheduleAllIfCleared). Reads every file here, each only
+     * when its turn comes, so one meeting's tasks are held at a time.
      */
     @WorkerThread
-    fun remindedTasks(): Map<String, List<String>> =
-        folder.all().associate { entry ->
+    fun remindedTasks(): Sequence<Pair<String, List<String>>> =
+        folder.all().asSequence().map { entry ->
             entry.id to folder.read(entry, ACTION_ITEMS)?.actionItems.orEmpty()
                 .filter { it.remindAtMs != null }.map { it.task }
         }

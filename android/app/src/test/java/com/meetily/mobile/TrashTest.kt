@@ -2,6 +2,7 @@ package com.meetily.mobile
 
 import com.meetily.mobile.data.Attachment
 import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.data.MeetingFiles
 import com.meetily.mobile.data.MeetingTrash
 import com.meetily.mobile.data.Retention
 import com.meetily.mobile.data.StorageUsage
@@ -359,6 +360,23 @@ class TrashTest {
         File(dir, broken.fileName).writeText("{\"id\":\"m3\",\"title\":")
         assertNull(trash.read(broken))
         assertNull(trash.read(broken, emptySet()))
+    }
+
+    @Test
+    fun folder_readOfAFileThatWouldTakeTooMuchMemoryIsNull() {
+        val dir = folder.newFolder("trash")
+        val entry = Trash.Entry("m3", now)
+        val file = File(dir, entry.fileName)
+        file.bufferedWriter().use { out ->
+            out.write("{\"id\":\"m3\",\"title\":\"Budget\",\"createdAtMs\":5,\"actionItems\":[{}")
+            for (i in 1..MeetingFiles.MAX_TREE_BYTES / 160) out.write(",{}")
+            out.write("]}")
+        }
+        val trash = Trash.Folder(dir)
+        assertNull(trash.read(entry, setOf("actionItems")))
+        // What is left out costs nothing: it is listed, and it can be erased.
+        assertEquals("Budget", trash.read(entry)!!.title)
+        assertEquals("m3", trash.read(entry, emptySet())!!.id)
     }
 
     @Test

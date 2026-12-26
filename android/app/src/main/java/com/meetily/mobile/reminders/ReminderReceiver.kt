@@ -17,6 +17,7 @@ import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.CalendarHelper
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
+import com.meetily.mobile.search.MeetingGroups
 
 /**
  * Fires action-item reminders and calendar "record this?" nudges.
@@ -149,7 +150,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 NotificationManager.IMPORTANCE_DEFAULT
             )
             // Read once per firing, not once per candidate event.
-            val seriesKeys by lazy { librarySeriesKeys(context) }
+            val seriesKeys by lazy { librarySeriesKeys(context, candidates.map { it.title }) }
             for (event in candidates) {
                 val key = Reminders.NudgeTiming.nudgeKey(event.eventId, event.beginMs)
                 if (NudgeState.alreadyPosted(context, key)) continue
@@ -248,25 +249,22 @@ class ReminderReceiver : BroadcastReceiver() {
     }
 
     /**
-     * Normalized titles of every meeting in the library; titles and dates
-     * only are read. Untitled recordings are no series, and the brief would
-     * find none for them (MeetingGroups.Untitled).
+     * Those of [titles], normalized, that a meeting in the library has;
+     * titles and dates only are read, one meeting at a time.
      */
-    private fun librarySeriesKeys(context: Context): Set<String> =
+    private fun librarySeriesKeys(context: Context, titles: List<String>): Set<String> =
         try {
-            val untitled = com.meetily.mobile.search.MeetingGroups.Untitled.of(context)
-            MeetingStore(context).listPartial(MeetingStore.HEADER_FIELDS)
-                .filterNot { untitled.isUntitled(it.title, it.createdAtMs) }
-                .mapTo(HashSet()) {
-                    com.meetily.mobile.search.MeetingGroups.normalizeTitle(it.title)
-                }
+            seriesKeys(
+                titles.mapTo(HashSet()) { MeetingGroups.normalizeTitle(it) },
+                MeetingGroups.Untitled.of(context)
+            ) { visit -> MeetingStore(context).forEachPartial(MeetingStore.HEADER_FIELDS, visit) }
         } catch (_: Exception) {
             emptySet()
         }
 
     /** True when the library holds at least one past meeting of this series. */
     private fun hasSeriesHistory(libraryKeys: Set<String>, eventTitle: String): Boolean {
-        val key = com.meetily.mobile.search.MeetingGroups.normalizeTitle(eventTitle)
+        val key = MeetingGroups.normalizeTitle(eventTitle)
         return key.isNotBlank() && key in libraryKeys
     }
 
@@ -281,6 +279,27 @@ class ReminderReceiver : BroadcastReceiver() {
     companion object {
         private const val CHANNEL_REMINDERS = "reminders"
         private const val CHANNEL_NUDGES = "nudges"
+
+        /**
+         * Which of [wanted], the normalized titles of events, are the title
+         * of a meeting that [scan] goes through. The library's own titles
+         * are not kept: all of them can be more than the heap holds.
+         * Untitled recordings are no series, and the brief would find none
+         * for them (MeetingGroups.Untitled). Pure apart from [scan];
+         * unit-tested.
+         */
+        internal fun seriesKeys(
+            wanted: Set<String>,
+            untitled: MeetingGroups.Untitled,
+            scan: ((Meeting, Int) -> Unit) -> Unit
+        ): Set<String> {
+            val found = HashSet<String>()
+            scan { meeting, _ ->
+                val key = MeetingGroups.normalizeTitle(meeting.title)
+                if (key in wanted && !untitled.isUntitled(meeting.title, meeting.createdAtMs)) found.add(key)
+            }
+            return found
+        }
 
         /**
          * The action item of [items] an alarm was armed for: the one whose

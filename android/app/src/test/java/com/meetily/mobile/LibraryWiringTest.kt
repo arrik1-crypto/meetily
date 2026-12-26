@@ -108,6 +108,38 @@ class LibraryWiringTest {
     }
 
     @Test
+    fun whatRunsBesideTheHomeListReadsOneMeetingAtATime() {
+        // The reminder pass, the nudge, and the first start after an update.
+        val reminders = source("reminders/Reminders.kt")
+        val receiver = source("reminders/ReminderReceiver.kt")
+        for (all in listOf(".list()", ".listLight(", ".listPartial(", ".listCards(")) {
+            assertFalse(all, all in reminders || all in receiver)
+        }
+        val pass = body(reminders, "private fun rearmItems(context: Context, sweep: Boolean)")
+        assertTrue(
+            pass,
+            "            MeetingStore(context).forEachPartial(MeetingStore.ACTION_FIELDS) { meeting, index ->\n" +
+                "                upcoming.add(meeting, index)\n" in pass
+        )
+        assertTrue(pass, "upcoming.items(), record.armed, settlingCodes(now), now, MAX_ARMED, sweep, upcoming.more\n" in pass)
+        val keys = body(receiver, "private fun librarySeriesKeys(")
+        assertTrue(keys, "MeetingStore(context).forEachPartial(MeetingStore.HEADER_FIELDS, visit)" in keys)
+        val trashed = body(source("data/MeetingTrash.kt"), "fun remindedTasks(): Sequence<Pair<String, List<String>>>")
+        assertTrue(trashed, "folder.all().asSequence().map { entry ->" in trashed)
+    }
+
+    @Test
+    fun aReminderPassThatEndsEarlyIsRunAgain() {
+        // Whatever ended it, running out of memory too: nothing thrown there may end the process at every start.
+        val reminders = source("reminders/Reminders.kt")
+        val all = body(reminders, "    fun rescheduleAll(context: Context)")
+        val failed = all.substringAfter("            rearmItems(context, sweep = true)\n        } catch (_: Throwable) {\n", "")
+        assertTrue(all, ".putBoolean(KEY_STALE, true)\n" in failed.substringBefore("        } finally {\n"))
+        val topUp = body(reminders, "    fun topUp(context: Context)")
+        assertTrue(topUp, "rearmItems(context, sweep = false)\n        } catch (_: Throwable) {\n" in topUp)
+    }
+
+    @Test
     fun aSearchOnAnyHomeScreenStopsEveryPrefill() {
         // The prefill's stop turn is the process's, like the search thread,
         // not one home screen's: a search on a second home screen must stop

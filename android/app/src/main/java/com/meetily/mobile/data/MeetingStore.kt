@@ -43,9 +43,11 @@ class MeetingStore(context: Context) {
     /**
      * Every meeting with only [fields] (plus "id") read, newest first when
      * "createdAtMs" is among them. For whole-library scans that need a few
-     * fields — titles for series matching, action items for reminders — and
-     * should not pay for transcripts at all. Display-only
-     * ([Meeting.loadedPartially]): load the meeting again before changing it.
+     * short fields, such as the ids in order for an export, and should not
+     * pay for transcripts at all. Titles or action items are read with
+     * [forEachPartial]: those of a whole library can be more than the heap
+     * holds. Display-only ([Meeting.loadedPartially]): load the meeting
+     * again before changing it.
      */
     fun listPartial(fields: Set<String>): List<Meeting> = listParsed(keepTop = fields + "id")
 

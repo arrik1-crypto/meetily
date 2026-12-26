@@ -325,13 +325,14 @@ object Trash {
          * [entry]'s meeting with only [fields] read (all of them when null),
          * never its word timings; display-only. Null when it is gone or does
          * not parse, nests deeper than the stack goes or is too large to
-         * hold (LightJson.orNull): one bad file costs that file, not the
-         * listing, the purge or the process.
+         * hold (LightJson.orNull, MeetingFiles.MAX_TREE_BYTES): one bad file
+         * costs that file, not the listing, the purge or the process.
          */
         fun read(entry: Entry, fields: Set<String>? = ENTRY_FIELDS): Meeting? = LightJson.orNull {
             val text = fileOf(entry).readText()
             Meeting.fromJson(
-                if (fields == null) JSONObject(text) else LightJson.parse(text, fields + "id", WORDS)
+                if (fields == null) JSONObject(text)
+                else LightJson.parse(text, fields + "id", WORDS, MeetingFiles.MAX_TREE_BYTES)
             ).also { it.loadedPartially = true }
         }
 

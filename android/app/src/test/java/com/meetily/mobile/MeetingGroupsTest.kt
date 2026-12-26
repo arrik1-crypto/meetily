@@ -2,6 +2,7 @@ package com.meetily.mobile
 
 import com.meetily.mobile.data.ActionItem
 import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.reminders.ReminderReceiver
 import com.meetily.mobile.search.MeetingGroups
 import com.meetily.mobile.summarize.WeeklyDigest
 import org.junit.Assert.assertEquals
@@ -20,6 +21,34 @@ class MeetingGroupsTest {
         assertEquals("team standup", MeetingGroups.normalizeTitle("Team Standup 3/14"))
         assertEquals("team standup", MeetingGroups.normalizeTitle("team standup — Mar 21, 10am"))
         assertEquals("team standup", MeetingGroups.normalizeTitle("TEAM STANDUP #12 (Friday)"))
+    }
+
+    @Test
+    fun aVeryLongTitleIsKeyedByItsBeginning() {
+        val long = "Plan the ".repeat(200_000)
+        val key = MeetingGroups.normalizeTitle(long)
+        assertTrue("${key.length}", key.length <= 1_000)
+        assertEquals(MeetingGroups.normalizeTitle(long + "end"), key)
+        // A long name of a real meeting counts whole.
+        val name = "Review of " + "the budget and ".repeat(40)
+        assertEquals(name.trim().lowercase(), MeetingGroups.normalizeTitle(name))
+    }
+
+    @Test
+    fun aNudgeKnowsWhichOfItsEventsTheLibraryHasASeriesOf() {
+        val untitled = MeetingGroups.Untitled({ "Recording $it" })
+        val library = listOf(
+            meeting("a", "Team Standup 3/14"), meeting("b", "Budget"), meeting("c", untitled.defaultTitle(now)),
+            meeting("d", "Board review"), meeting("e", "2026")
+        )
+        val events = listOf("Team standup — Mar 21", "Kick-off", untitled.defaultTitle(now), "2027")
+        val wanted = events.mapTo(HashSet()) { MeetingGroups.normalizeTitle(it) }
+        val keys = ReminderReceiver.seriesKeys(wanted, untitled) { visit ->
+            library.forEachIndexed { index, meeting -> visit(meeting, index) }
+        }
+        // Of the titles it did not ask for nothing is kept, and an untitled recording is no series.
+        assertEquals(setOf("team standup", ""), keys)
+        assertTrue(ReminderReceiver.seriesKeys(wanted, untitled) { }.isEmpty())
     }
 
     @Test
