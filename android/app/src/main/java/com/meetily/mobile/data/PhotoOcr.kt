@@ -116,7 +116,7 @@ object PhotoOcr {
     } catch (_: Exception) {
         0
     } catch (_: StackOverflowError) {
-        // Damaged tags on Android 8 and 9, as in PhotoStore.rotationDegrees.
+        // Damaged tags, as in PhotoStore.rotationDegrees.
         0
     }
 }
