@@ -388,6 +388,31 @@ class ImportEntryTest {
     }
 
     /**
+     * Whether a launch came from outside is taken from the launch alone, and
+     * whether it was agreed to from the tap on Add, kept across a
+     * re-creation. Files that still wait for the unlock then were not
+     * started: the next screen waits with them again.
+     */
+    @Test
+    fun whereALaunchCameFromAndWhatWasAgreedToIsNotGuessed() {
+        val text = sourceOf(real)
+        assertTrue(text.contains("\n        external = incoming.external\n"))
+        assertEquals(1, Regex("""\n +external = """).findAll(text).count())
+
+        val restored = "confirmed = savedInstanceState?.getBoolean(STATE_CONFIRMED, false) ?: false"
+        assertTrue(text.contains("\n        $restored\n"))
+        assertTrue(function(text, "private fun onConfirmed(").contains("\n        confirmed = true\n"))
+        assertEquals(2, Regex("""\n +confirmed = """).findAll(text).count())
+
+        val kept = function(text, "override fun onSaveInstanceState(outState: Bundle) {")
+        assertTrue(kept, kept.contains("outState.putBoolean(STATE_CONFIRMED, confirmed)"))
+        assertTrue(kept, kept.contains("outState.putBoolean(STATE_STARTED, started && !queueing)"))
+        assertTrue(
+            text.contains("val handedOn = savedInstanceState?.getBoolean(STATE_STARTED, true) ?: false")
+        )
+    }
+
+    /**
      * A screen re-created while Android asks whether Recap may show
      * notifications gets the answer to that. It does not ask once more.
      */
@@ -409,5 +434,42 @@ class ImportEntryTest {
                 )
             )
         }
+        val classify = function(text, "private fun classifyAndStart(")
+        assertTrue(classify, classify.contains("resumePreStart(only, permissionRequested)"))
+        assertTrue(classify, classify.contains("startBatch(files, permissionRequested)"))
+    }
+
+    /**
+     * Whatever the answer, the import goes on: at once when the file is
+     * known by then, and otherwise as soon as it is.
+     */
+    @Test
+    fun theAnswerAboutNotificationsStopsNoImport() {
+        val text = sourceOf(real)
+        val one = function(text, "private fun resumePreStart(")
+        assertTrue(
+            one, one.contains(
+                "if (permissionAnswered) {\n                beginImport(file, downloaded)\n" +
+                    "                return\n            }\n" +
+                    "            pendingStart = { beginImport(file, downloaded) }\n" +
+                    "            awaitingPermission = true\n"
+            )
+        )
+        val several = function(text, "private fun startBatch(")
+        assertTrue(several, several.contains(" &&\n            !permissionAnswered\n        ) {"))
+        assertTrue(
+            several, several.contains(
+                "pendingStart = { chooseBatchModel(files, downloaded) }\n" +
+                    "            awaitingPermission = true\n"
+            )
+        )
+        val answered = text.substringAfter("private val notificationPermission =", "")
+            .substringBefore("\n    private fun ")
+        assertTrue(answered, answered.contains(") { _ ->\n"))
+        val steps = listOf(
+            "val start = pendingStart\n", "pendingStart = null\n", "awaitingPermission = false\n",
+            "permissionAnswered = true\n", "if (!isFinishing && !isDestroyed) start?.invoke()\n"
+        )
+        for (step in steps) assertTrue(step, answered.contains(step))
     }
 }

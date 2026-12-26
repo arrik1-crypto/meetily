@@ -189,6 +189,29 @@ class ForeignSourceTest {
         assertEquals(listOf(1, 2), got)
     }
 
+    /** The next look only bounds the wait: the worker is woken by what comes, and by the end. */
+    @Test
+    fun whatComesIsNotLeftUntilTheNextLook() {
+        val worker = Thread.currentThread()
+        // One look would last longer than a test may.
+        val source = ForeignSource(lookMs = 600_000L, graceMs = 1L, nowMs = { 0L })
+        val got = CopyOnWriteArrayList<Int>()
+        fun untilItWaits() = eventually("the worker does not wait") {
+            worker.state == Thread.State.TIMED_WAITING
+        }
+        val end = source.run<Int, String>({ false }, take = { got.add(it) }) { step ->
+            for (i in 1..3) {
+                untilItWaits()
+                step.give(i)
+                eventually("$i was not taken") { got.size == i }
+            }
+            untilItWaits()
+            "done"
+        }
+        assertEquals("done", (end as? End.Done)?.value)
+        assertEquals(listOf(1, 2, 3), got.toList())
+    }
+
     @Test
     fun aStepDoesNotRunAheadOfTheWorker() {
         val given = AtomicInteger(0)
@@ -311,6 +334,33 @@ class ForeignSourceTest {
             }
             assertSame(End.Cancelled, end)
             assertEquals((0..after).toList(), got)
+        }
+    }
+
+    /** It is not stuck, so it takes no place among those that are; but its file is wanted no more. */
+    @Test
+    fun aStepThatHadEndedWhenCancelCameTakesNoPlace() {
+        val source = source(maxStuck = 1)
+        repeat(3) { n ->
+            val file = File(temp.root, "whole $n")
+            val thread = AtomicReference<Thread>()
+            val cancel = AtomicBoolean(false)
+            val end = source.run<Int, Unit>(
+                { cancel.get() }, file,
+                take = {
+                    // Dealt with until the step's thread has gone, and only then cancelled.
+                    thread.get().join(20_000)
+                    assertFalse(thread.get().isAlive)
+                    cancel.set(true)
+                }
+            ) { step ->
+                thread.set(Thread.currentThread())
+                file.writeText("whole")
+                step.give(n)
+            }
+            assertSame(End.Cancelled, end)
+            assertFalse(file.exists())
+            assertEquals(0, source.stuckNow)
         }
     }
 
@@ -472,6 +522,50 @@ class ForeignSourceTest {
         assertFalse(file.exists())
         // One look a second: not before 600 of them.
         assertTrue("given up after ${looks.get()} s", looks.get() in 600..602)
+    }
+
+    /** What it brought before does not hold for ever. */
+    @Test
+    fun aSourceThatStopsHalfWayIsGivenUpToo() {
+        val waiting = CountDownLatch(1)
+        val looks = AtomicInteger(0)
+        val source = source(silentAfterMs = 5_000L, nowMs = {
+            if (waiting.count > 0L) 0L else looks.incrementAndGet() * 1_000L
+        })
+        val file = File(temp.root, "half")
+        val half = object : InputStream() {
+            var reads = 0
+            override fun read(): Int = -1
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (reads++ < 3) return len
+                waiting.countDown()
+                release.await()
+                return -1
+            }
+        }
+        // Cancelled only if it is not given up long after it should be.
+        val end = source.run({ looks.get() > 1_000 }, file) { step ->
+            step.watch(half).use { input ->
+                file.outputStream().use {
+                    ImportSpace.copy(input, it, ImportSpace.Meter(Long.MAX_VALUE) { Long.MAX_VALUE }) {
+                        step.stopped
+                    }
+                }
+            }
+        }
+        assertSame(End.Silent, end)
+        assertFalse(file.exists())
+    }
+
+    /** By the clock a phone has: the ten minutes are neither moments nor days. */
+    @Test
+    fun theTimeWithoutProgressIsRealTime() {
+        val source = ForeignSource(silentAfterMs = 200L, lookMs = 1L, graceMs = 1L)
+        val from = System.nanoTime()
+        fun tookMs() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - from)
+        val end = source.run({ tookMs() > 30_000L }) { release.await() }
+        assertSame(End.Silent, end)
+        assertTrue("given up after ${tookMs()} ms", tookMs() >= 190L)
     }
 
     @Test
@@ -664,7 +758,8 @@ class ForeignSourceTest {
 
     @Test
     fun aStepStuckInAReadIsFreedByClosingItsSource() {
-        val source = source()
+        // A tenth of a second, and not a hundred seconds.
+        val source = source(graceMs = 100L)
         val pipe = Pipe()
         val end = source.run(pipe.waiting.reached()) { step ->
             step.watch(pipe).use { it.read(ByteArray(8)) }

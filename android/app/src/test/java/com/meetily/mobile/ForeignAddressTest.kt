@@ -174,6 +174,43 @@ class ForeignAddressTest {
             }
         }
         assertEquals(7, seen)
+        // What they do name is the application itself, not whoever asked.
+        val starting = mapOf(
+            "SourceFile.kt" to listOf("named", "lengthMs", "copy", "decode"),
+            "VideoAudioExtractor.kt" to listOf("planFor", "extract"),
+            "SubtitleFiles.kt" to listOf("import")
+        )
+        assertEquals(seen, starting.values.sumOf { it.size })
+        for ((name, functions) in starting) {
+            val text = importPath.getValue(name)
+            for (function in functions) has(body(text, function), "val app = context.applicationContext")
+            assertEquals(name, functions.size, Regex("""\bval app\b""").findAll(text).count())
+        }
+    }
+
+    /**
+     * What a step opened is closed as soon as it ends: a file left open at
+     * another app keeps the two tied to each other, and Android may end
+     * Recap together with an app whose provider it still uses.
+     */
+    @Test
+    fun whatAStepOpenedIsClosedWhenItEnds() {
+        val opener = importPath.getValue("MediaOpen.kt")
+        has(
+            opener,
+            "Source.CONTENT -> open(context, uri, step).use { extractor.setDataSource(it) }",
+            "Source.CONTENT -> open(context, uri, step).use { afd ->"
+        )
+        has(body(opener, "stream"), "catch (t: Throwable) { try { afd.close() } catch (_: Throwable) { } throw t }")
+        val source = importPath.getValue("SourceFile.kt")
+        has(body(source, "displayName"), "query(uri, null, null, null, null, signal)?.use { cursor ->")
+        has(source, "} finally { mmr.release() }")
+        has(body(source, "copyInto"), "return MediaOpen.stream(app, uri, step).use { src ->")
+        has(body(importPath.getValue("SubtitleFiles.kt"), "read"), "MediaOpen.stream(app, uri, step).use {")
+        val extractor = importPath.getValue("VideoAudioExtractor.kt")
+        for (name in listOf("probe", "remux")) {
+            has(body(extractor, name), "try { extractor.release() } catch (_: Throwable) { }")
+        }
     }
 
     /**
@@ -209,6 +246,8 @@ class ForeignAddressTest {
         assertEquals(listOf("context, uri, work, cancelled"), calls(text, "SourceFile.copy"))
         assertTrue(text.contains("val work = VideoAudioExtractor.newWorkFile("))
         assertTrue(text.contains("work.renameTo(audioCopy)"))
+        // And the sound is made from the copy, not asked of the source again.
+        has(text, "meeting.audioFile?.let { Uri.fromFile(AudioStore.fileFor(context, it)) } ?: uri")
     }
 
     /**
@@ -241,6 +280,9 @@ class ForeignAddressTest {
         val asks = Regex("""SourceFile\.(named|lengthMs)\([^)]*\) (\{[^}]*\})""").findAll(text).toList()
         assertEquals(2, asks.size)
         for (ask in asks) assertEquals("{ abandoned || closed }", ask.groupValues[2])
+        // Nor does one that is there: the wait is another thread's.
+        has(body(text, "classifyAndStart"), "Thread { val files = uris.map { u -> val asked = SourceFile.named(")
+        has(body(text, "beginImport"), "Thread { val length = if (ask) SourceFile.lengthMs(")
         assertTrue(body(text, "onDestroy").trimStart('{', ' ', '\n').startsWith("closed = true"))
     }
 
@@ -289,6 +331,8 @@ class ForeignAddressTest {
             "ImportQueue.stageAndQueue( this, uri, name, modelKey, { abandoned },"
         )
         has(calls(screen, "ImportQueue.stageBatch").single(), "cancelled = { run.cancelled },")
+        // The button itself, before anything was handed to the service.
+        has(screen, "else -> { abandoned = true batch?.cancelled = true finish()")
         has(
             calls(service, "AudioFileImporter(this, settings).import").single(),
             "cancelled = { cancelled }"
@@ -332,6 +376,14 @@ class ForeignAddressTest {
         val captions = importPath.getValue("SubtitleFiles.kt")
         has(body(captions, "read"), "ForeignSource.End.Cancelled -> CANCELLED")
         has(body(captions, "importFile"), "if (bytes === CANCELLED) return Outcome.Cancelled")
+        // A screen that was left, or whose Cancel was pressed, starts nothing.
+        val screen = importPath.getValue("ImportActivity.kt")
+        for (name in listOf("classifyAndStart", "beginImport")) {
+            has(body(screen, name), "runOnUiThread { if (isFinishing || isDestroyed) return@runOnUiThread")
+        }
+        for (name in listOf("startImport", "runBatch")) {
+            assertTrue(name, flat(body(screen, name)).startsWith("{ if (abandoned) return started = true"))
+        }
     }
 
     /**
@@ -430,6 +482,11 @@ class ForeignAddressTest {
             "if (only != null && only.silent) { refuseUnreadable() }"
         )
         has(
+            screen,
+            "fun refuseUnreadable() = " +
+                "refuse(getString(R.string.import_failed, getString(R.string.import_sub_unreadable)))"
+        )
+        has(
             body(screen, "beginImport"),
             "if (length === ForeignSource.End.Silent) { refuseUnreadable() return@runOnUiThread }"
         )
@@ -465,12 +522,52 @@ class ForeignAddressTest {
             "is ForeignSource.End.Failed -> work.delete()",
             "ImportSpace.End.NO_SPACE -> throw ImportException("
         )
+        // Nor does one stay because the phone filled up, or the process died:
+        // until it is whole it has a name the clean-up knows (sweepStale).
+        has(body(source, "copyInto"), "val meter = ImportSpace.meterFor(work.parentFile)")
+        has(body(extractor, "extract"), "val meter = ImportSpace.meterFor(out.parentFile)")
+        has(body(extractor, "remux"), "if (!meter.take(size)) return false")
+        has(
+            extractor,
+            "VideoAudio.extractName(processToken, UUID.randomUUID().toString()), " +
+                "VideoAudio.storedName(sourceName, keep) )",
+            "VideoAudio.extractName(processToken, UUID.randomUUID().toString()), sourceName )"
+        )
+        val queue = importPath.getValue("ImportQueue.kt")
+        has(
+            body(queue, "stage"),
+            "Extract.NO_SPACE -> return Result.NO_SPACE",
+            "newWorkFile(app, sourceName).also { copy -> partial = copy end = when (",
+            "is ForeignSource.End.Done -> copied.value",
+            "if (end == ImportSpace.End.NO_SPACE) { work.delete() Result.NO_SPACE }",
+            "if (!work.renameTo(kept)) { work.delete() return Result.FAILED }",
+            "catch (_: Throwable) { partial?.delete() Result.FAILED }"
+        )
         // Words made from a part would read as all of them.
         has(body(source, "decode"), "is End.Failed -> throw end.error")
         has(
             body(importPath.getValue("SubtitleFiles.kt"), "read"),
             "if (total > limit) return@run TOO_LARGE",
             "is ForeignSource.End.Failed, ForeignSource.End.Silent -> null"
+        )
+    }
+
+    /** An answer that did come is used: the name, the length, what the file holds, how far a step is. */
+    @Test
+    fun whatASourceAnswersIsUsed() {
+        val source = importPath.getValue("SourceFile.kt")
+        has(body(source, "decode"), "is End.Done -> end.value")
+        val extractor = importPath.getValue("VideoAudioExtractor.kt")
+        has(body(extractor, "planFor"), "is End.Done -> end.value")
+        has(body(extractor, "remux"), "lastPercent = percent step.give(percent)")
+        has(body(importPath.getValue("MediaOpen.kt"), "stream"), "val length = afd.length")
+        has(body(importPath.getValue("SubtitleFiles.kt"), "read"), "is ForeignSource.End.Done -> end.value")
+        has(importPath.getValue("AudioFileImporter.kt"), "is ForeignSource.End.Done -> end.value")
+        val screen = importPath.getValue("ImportActivity.kt")
+        has(body(screen, "classifyAndStart"), "val said = (asked as? ForeignSource.End.Done)?.value")
+        has(
+            body(screen, "beginImport"),
+            "val durationMs = (length as? ForeignSource.End.Done)?.value?.coerceAtLeast(0L) ?: 0L"
         )
     }
 
