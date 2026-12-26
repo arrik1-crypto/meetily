@@ -1937,18 +1937,22 @@ and 200,000 lines, and one share or pick to 20 caption files, 16 MB and
   `short_call.mp3` imports normally: a recording needs its size plus
   100 MB free.
   Covers: SEC 15 (partial: free space).
-- [ ] **5.A7 (+)** (5 min) With **Import a recording**, pick a large
-  recording from a cloud drive (Google Drive, say), and tap **Cancel**
-  while the screen still reads "Preparing…". Once more, but turn airplane
-  mode on right after picking, wait a few seconds and tap **Cancel**. Turn
-  airplane mode off and import `short_call.mp3`.
-  **Expect:** each time "Import cancelled. Nothing was kept." at once, also
-  while the cloud app sends nothing (3.25.0-beta2), no new meeting, and
-  no change in Storage's "Meeting audio"; `short_call.mp3` then imports.
-  The cloud app may give up before you do: the message then begins "Import
-  failed:". (Left alone, an import whose app sends nothing ends after ten
-  minutes with "Import failed: the file could not be read."; PD: apps that
-  do not answer.)
+- [ ] **5.A7 (+)** (6 min) With **Import a recording**, pick a large
+  recording from a cloud drive (Google Drive, say) that is not on the
+  phone, and tap **Cancel** while the screen still reads "Preparing…". Pick
+  it again, answer the question about the model if one comes, turn airplane
+  mode on as soon as the screen reads "Transcribing… 0%", and tap
+  **Cancel**. Turn airplane mode off and import `short_call.mp3`.
+  **Expect:** the first time the screen closes at once, without a message.
+  The second time "Import cancelled. Nothing was kept." comes within a
+  second or two, as soon as the models are loaded, although the cloud app
+  sends nothing (3.25.0-beta2). Neither leaves a new meeting or a change in
+  Storage's "Meeting audio", and `short_call.mp3` then imports. If the
+  import goes on instead, the whole file had arrived already: take a larger
+  one. The cloud app may give up before you do: the message then begins
+  "Import failed:". (Left alone, an import whose app sends nothing ends
+  after ten minutes with "Import failed: the file could not be read."; PD:
+  apps that do not answer.)
   Covers: SEC 15 (partial: Cancel while copying), IMPORTS 2 (full).
 
 - [ ] **5.A8 (+)** (3 min) The Add button's wait. In Files share
