@@ -589,7 +589,7 @@
          switched off. -->
     <string name="lock_confirm_off_title">Unlock to turn this off</string>
     <string name="setting_local_only">Local-only AI</string>
-    <string name="setting_local_only_desc">Only allow AI endpoints at addresses on this phone or in private network ranges (localhost, LAN, Tailscale). Recap checks the address, not who answers there. A plain http address is not encrypted, so Recap asks you to confirm it when you save it, and uses a LAN address only on networks you confirmed. Turn off to permit cloud providers: transcripts will then leave the phone.</string>
+    <string name="setting_local_only_desc">Only allow AI endpoints at addresses on this phone or in private network ranges (localhost, LAN, Tailscale). Recap checks the address, not who answers there. A plain http address is not encrypted, so Recap asks you to confirm it when you save it, and uses a LAN address only on networks you confirmed. Turn off to permit cloud providers: they then receive the transcripts and whatever else the AI features send.</string>
     <!-- Settings, Save: the API key field holds a character a key cannot
          have (a space, a line break, anything outside plain ASCII). Nothing
          is saved. No arguments. -->
@@ -997,10 +997,10 @@
     <!-- Consent to automatic summaries and titles, given for one address.
          %1$s is the endpoint's host. -->
     <string name="auto_summary_endpoint_title">Send every meeting to %1$s?</string>
-    <string name="auto_summary_endpoint_body">An automatic summary would send the full text of every meeting to %1$s with no further prompting. This answer is for that address only: Recap asks again if the address changes. Summaries stay on the phone only with the on-device engine.</string>
+    <string name="auto_summary_endpoint_body">An automatic summary sends the transcript of every meeting to %1$s with no further prompting, along with the speakers\' names, your notes, text read from photos, highlights and attendee names. This answer is for that address only: Recap asks again if the address changes. Summaries stay on the phone only with the on-device engine.</string>
     <string name="auto_summary_endpoint_yes">Send automatically</string>
     <string name="auto_title_endpoint_title">Improve titles with %1$s?</string>
-    <string name="auto_title_endpoint_body">Meetings are named on the phone either way. Improving those names would send the full text of each meeting to %1$s with no further prompting. This answer is for that address only.</string>
+    <string name="auto_title_endpoint_body">Meetings are named on the phone either way. Improving those names sends the transcript of each meeting to %1$s with no further prompting, along with the speakers\' names and your notes. This answer is for that address only. It also holds for automatic summaries if you turn them on, which send text read from photos, highlights and attendee names as well.</string>
     <string name="auto_title_endpoint_no">Keep on device</string>
     <!-- The automatic summaries question asked by Save: turns automatic
          summaries off and saves the rest ("Cancel" would read as cancelling

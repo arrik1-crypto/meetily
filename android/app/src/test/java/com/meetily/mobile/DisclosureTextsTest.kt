@@ -1,16 +1,19 @@
 package com.meetily.mobile
 
 import com.meetily.mobile.data.ActionItem
+import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.QaEntry
 import com.meetily.mobile.data.TranscriptSegment
 import com.meetily.mobile.diag.CrashLog
+import com.meetily.mobile.llm.EngineRun
 import com.meetily.mobile.summarize.LlmClient
 import com.meetily.mobile.summarize.WeeklyDigest
 import com.meetily.mobile.whisper.VoiceProfileStore
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.w3c.dom.Element
@@ -109,6 +112,65 @@ class DisclosureTextsTest {
         for (kept in listOf("http://YOUR_PC_IP:11434/v1", "Groq", "OpenRouter", "When off, a fully offline")) {
             assertSays(said, kept)
         }
+    }
+
+    /** The one request [ask] sends to an endpoint saved, confirmed and in use. */
+    private fun sent(ask: (String, EngineRun) -> Unit): String = FakeEndpoint().use { endpoint ->
+        ask(endpoint.address, EngineRun.begin(endpoint.inUse()))
+        endpoint.requests.single()
+    }
+
+    @Test(timeout = 60_000)
+    fun theAutomaticSendQuestionsNameWhatEachOfThemSends() {
+        val summaries = string("auto_summary_endpoint_body")
+        assertNamed(
+            summaries,
+            sent { address, run ->
+                LlmClient.summarize(
+                    address, "key", "m", true, run, "SPEAKER: SPOKEN", "NOTED",
+                    attendees = listOf("ATTENDEE"), highlights = listOf("STARRED")
+                )
+            },
+            mapOf(
+                "SPOKEN" to "the transcript of every meeting",
+                "SPEAKER" to "the speakers' names",
+                "NOTED" to "your notes",
+                "STARRED" to "highlights",
+                "ATTENDEE" to "attendee names"
+            )
+        )
+        // Text read from a meeting's photos goes out with its notes (SummaryService).
+        assertSays(summaries, "text read from photos")
+        val titles = string("auto_title_endpoint_body")
+        assertNamed(
+            titles,
+            sent { address, run -> LlmClient.title(address, "key", "m", true, run, "SPEAKER: SPOKEN", "NOTED") },
+            mapOf(
+                "SPOKEN" to "the transcript of each meeting",
+                "SPEAKER" to "the speakers' names",
+                "NOTED" to "your notes"
+            )
+        )
+        // There is one answer for both, so the question about titles names
+        // what a summary sends besides.
+        FakeEndpoint().use { endpoint ->
+            val settings = AppSettings(endpoint.inUse())
+            settings.autoSummarize = true
+            settings.autoTitleFromTranscript = true
+            assertFalse(settings.autoSummaryAllowed || settings.autoTitleAllowed)
+            settings.grantAutoSend(settings.llmOriginKey)
+            assertTrue(settings.autoSummaryAllowed && settings.autoTitleAllowed)
+        }
+        assertSays(titles, "It also holds for automatic summaries")
+        for (more in listOf("text read from photos", "highlights", "attendee names")) assertSays(titles, more)
+    }
+
+    @Test
+    fun localOnlyAiSaysThatACloudProviderReceivesMoreThanTranscripts() {
+        assertSays(
+            string("setting_local_only_desc"),
+            "cloud providers: they then receive the transcripts and whatever else the AI features send"
+        )
     }
 
     @Test
