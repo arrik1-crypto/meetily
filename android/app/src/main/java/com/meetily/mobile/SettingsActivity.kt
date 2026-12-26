@@ -392,6 +392,10 @@ class SettingsActivity : AppCompatActivity() {
         // rather than in onStart because a screen recreated while away
         // restores its switches' saved state after onStart.
         if (OnDeviceAiSetup.takeJustEnabled()) showOnDeviceAiEnabled()
+        // Another Settings screen, opened over this one from a notification,
+        // may have stored the engine since. Save must not leave one in use
+        // that this screen does not show.
+        showEngine()
         renderRetentionSummary()
     }
 

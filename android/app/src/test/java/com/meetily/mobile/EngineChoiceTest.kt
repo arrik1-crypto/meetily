@@ -201,6 +201,8 @@ class EngineChoiceTest {
             body("    override fun onSaveInstanceState(outState: Bundle) {")
                 .contains("outState.putBoolean(KEY_ENDPOINT_PENDING, engineChoice.pending)")
         )
+        // Back on this screen: the engine may have been stored on another one.
+        assertTrue(body("    override fun onResume() {").lines().contains("        showEngine()"))
         // A restored toggle is not a tap.
         assertTrue(
             body("    private fun setUpLlmEngine() {").contains(
