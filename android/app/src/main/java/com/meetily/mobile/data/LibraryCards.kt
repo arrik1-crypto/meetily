@@ -91,7 +91,7 @@ internal class LibraryCards(
         val hasNotes: Boolean,
         val hasSummary: Boolean
     ) {
-        val title: String = if (title.length <= MAX_TITLE_CHARS) title else cut(title, MAX_TITLE_CHARS - 1) + "…"
+        val title: String = shortTitle(title)
         val tags: List<String> = run {
             var left = MAX_TAGS_CHARS
             tags.take(MAX_TAGS).map { cut(it, MAX_TAG_CHARS) }.takeWhile { left -= it.length; left >= 0 }
@@ -506,6 +506,10 @@ internal class LibraryCards(
 
         /** Where a save of [cacheFile] writes before it renames. */
         fun tmpOf(cacheFile: File): File = File(cacheFile.path + ".tmp")
+
+        /** [title] as a list can show it: at most [MAX_TITLE_CHARS] characters, the last of them "…" when it was longer. */
+        fun shortTitle(title: String): String =
+            if (title.length <= MAX_TITLE_CHARS) title else cut(title, MAX_TITLE_CHARS - 1) + "…"
 
         /** The first [max] characters of [text], one fewer where that would split a character in two. */
         private fun cut(text: String, max: Int): String {

@@ -1,5 +1,6 @@
 package com.meetily.mobile.summarize
 
+import com.meetily.mobile.data.LibraryCards
 import com.meetily.mobile.data.LibraryScan
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingFiles
@@ -70,6 +71,13 @@ object WeeklyDigest {
     /** Highlights [buildLocal] quotes at most, of all the week's meetings together. */
     const val MAX_HIGHLIGHTS = 12
 
+    /**
+     * Meetings, and open action items of all of them together, that
+     * [buildLocal] lists at most. The digest is one text, which the screen
+     * lays out at once, and a restored meeting can hold any number of items.
+     */
+    const val MAX_LISTED = 300
+
     private const val EXCERPT_CHARS = 2_000
     private val WHITESPACE = Regex("\\s+")
 
@@ -82,7 +90,9 @@ object WeeklyDigest {
      * [MAX_HIGHLIGHTS] highlighted lines, and its [wordCount] and
      * [excerptOf] worked out from the whole transcript first. [buildLocal]
      * and [contextBlocks] given these say exactly what they say given the
-     * whole meetings. The copy is display-only.
+     * whole meetings, except that a title longer than a list can show is
+     * shortened (LibraryCards.shortTitle): the digest repeats it for every
+     * open item and highlight. The copy is display-only.
      */
     fun reduce(m: Meeting): Reduced {
         val kept = ArrayList<TranscriptSegment>()
@@ -92,7 +102,7 @@ object WeeklyDigest {
             if (star) stars++
             if (index == 0 || star) kept.add(segment)
         }
-        val copy = m.copy(segments = kept).also { it.loadedPartially = true }
+        val copy = m.copy(title = LibraryCards.shortTitle(m.title), segments = kept).also { it.loadedPartially = true }
         return Reduced(copy, wordCount(m), excerptOf(m))
     }
 
@@ -107,16 +117,21 @@ object WeeklyDigest {
                 }
         }.groupBy({ it.first }, { it.second })
 
-    /** Offline digest text; [formatDate] renders a createdAtMs timestamp. */
+    /**
+     * Offline digest text; [formatDate] renders a createdAtMs timestamp, and
+     * [more] the line that says how many meetings or open items there are
+     * beyond the [MAX_LISTED] listed.
+     */
     fun buildLocal(
         meetings: List<Meeting>,
         unassignedLabel: String,
         formatDate: (Long) -> String,
+        more: (Int) -> String,
         words: Int = meetings.sumOf { wordCount(it) }
     ): String = buildString {
         append("MEETINGS (").append(meetings.size).append(", ~")
             .append(words).append(" words)\n")
-        for (m in meetings) {
+        for (m in meetings.take(MAX_LISTED)) {
             append("• ").append(m.title)
             append(" — ").append(formatDate(m.createdAtMs)).append('\n')
             val line = m.summary.lineSequence()
@@ -127,17 +142,23 @@ object WeeklyDigest {
                 append("   ").append(line.take(160)).append('\n')
             }
         }
+        if (meetings.size > MAX_LISTED) append(more(meetings.size - MAX_LISTED)).append('\n')
 
         val open = openActionItems(meetings)
         if (open.isNotEmpty()) {
             append("\nOPEN ACTION ITEMS\n")
+            var left = MAX_LISTED
             for ((owner, items) in open) {
-                append(owner ?: unassignedLabel).append(":\n")
-                for ((task, meetingTitle) in items) {
+                if (left == 0) break
+                append((owner ?: unassignedLabel).take(160)).append(":\n")
+                for ((task, meetingTitle) in items.take(left)) {
                     append("  – ").append(task.take(160))
                     append(" (").append(meetingTitle).append(")\n")
                 }
+                left -= minOf(left, items.size)
             }
+            val unlisted = open.values.sumOf { it.size } - MAX_LISTED
+            if (unlisted > 0) append(more(unlisted)).append('\n')
         }
 
         val highlights = meetings.flatMap { m ->

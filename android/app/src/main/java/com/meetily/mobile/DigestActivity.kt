@@ -83,7 +83,7 @@ class DigestActivity : AppCompatActivity() {
         val dateFormat = DateFormat.getDateInstance(DateFormat.MEDIUM)
         val formatDate: (Long) -> String = { dateFormat.format(Date(it)) }
 
-        Thread {
+        val read = Runnable {
             // Dates first, then this week's meetings one at a time, each
             // reduced to what the digest reads (WeeklyDigest.reduce): a week
             // of long imports held whole did not fit in memory.
@@ -100,7 +100,7 @@ class DigestActivity : AppCompatActivity() {
                         digestView.text = getString(R.string.digest_empty)
                     }
                 }
-                return@Thread
+                return@Runnable
             }
             // Lines from clinical or legal summaries, and action items a
             // clinical or legal run wrote, bring their notices (the items'
@@ -109,6 +109,7 @@ class DigestActivity : AppCompatActivity() {
             digestNotices = notices
             val listing = WeeklyDigest.buildLocal(
                 meetings, getString(R.string.digest_unassigned), formatDate,
+                more = { resources.getQuantityString(R.plurals.storage_retention_more, it, it) },
                 words = meetings.sumOf { reduced[it]?.words ?: 0 }
             )
             val local = AiDisclaimers.appendTo(listing, notices)
@@ -136,12 +137,29 @@ class DigestActivity : AppCompatActivity() {
                 offlineReport = offline
                 invalidateOptionsMenu()
             }
-            if (!useLlm) return@Thread
+            if (!useLlm) return@Runnable
             val blocks = WeeklyDigest.contextBlocks(meetings, formatDate) { reduced[it]?.excerpt.orEmpty() }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 week = blocks
                 followEngine()
+            }
+        }
+        Thread {
+            try {
+                read.run()
+            } catch (_: OutOfMemoryError) {
+                // A week too large for the heap costs the digest, not the
+                // app and a recording in it. All of it was in read's frame,
+                // gone by now.
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (shareText.isEmpty()) {
+                        digestView.text = getString(R.string.digest_no_memory)
+                    } else {
+                        Toast.makeText(this, R.string.digest_llm_failed, Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
         }.start()
     }
@@ -339,16 +357,21 @@ class DigestActivity : AppCompatActivity() {
         if (item.itemId == R.id.action_share_digest) {
             if (shareText.isNotBlank()) {
                 com.meetily.mobile.export.MeetingShareFile.clearAll(this)
-                startActivity(
-                    Intent.createChooser(
-                        Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, getString(R.string.digest_title))
-                            putExtra(Intent.EXTRA_TEXT, shareText)
-                        },
-                        getString(R.string.share_digest)
+                try {
+                    startActivity(
+                        Intent.createChooser(
+                            Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, getString(R.string.digest_title))
+                                putExtra(Intent.EXTRA_TEXT, shareText)
+                            },
+                            getString(R.string.share_digest)
+                        )
                     )
-                )
+                } catch (_: RuntimeException) {
+                    // More than Android hands to another app.
+                    Toast.makeText(this, R.string.digest_too_long_to_share, Toast.LENGTH_LONG).show()
+                }
             }
             return true
         }

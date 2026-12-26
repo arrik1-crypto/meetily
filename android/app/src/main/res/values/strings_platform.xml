@@ -36,6 +36,8 @@
     <!-- Fallbacks shown inside an error message when the error itself gave
          no reason. They complete sentences such as "Export failed: %1$s". -->
     <string name="platform_error_unknown">unknown error</string>
+    <!-- A meeting too large for this phone to write out in one piece. -->
+    <string name="platform_error_memory">not enough memory</string>
     <!-- No app on the phone could pick a file or folder. -->
     <string name="platform_error_no_picker">no file picker</string>
     <!-- The chosen file could not be opened for writing. -->
