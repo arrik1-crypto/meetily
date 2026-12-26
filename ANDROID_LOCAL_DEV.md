@@ -21,7 +21,8 @@ A full clone is several hundred MiB — the history carries the APK of every
 build up to 3.24.0-beta1. If you only want to build, `git clone --depth 20` is
 much smaller and loses nothing you need.
 
-Everything below runs from the `android/` directory.
+The commands of §3 and §5 are written for the repository's root folder;
+`./gradlew` runs in `android/`.
 
 ## 2. Prerequisites
 
@@ -86,6 +87,13 @@ network. Later builds are incremental and quick.
 
 Output: `android/app/build/outputs/apk/release/`.
 
+The unit tests run on your computer, not on a phone. They read JSON with
+Android's own code, as the app does on a phone.
+
+A build you make yourself names no commit. From 3.25.0-beta2 a CI build adds
+it to the version in crash, bug and AI reports (", build 1a2b3c4"), because
+two builds can carry the same version.
+
 ## 5. Signing
 
 Release builds are signed from **your** keystore, which is deliberately not
@@ -112,11 +120,24 @@ certificate mismatch and the only way through is uninstalling, which erases
 the app's data. Verify what you built before sideloading:
 
 ```bash
-python3 android/scripts/apk_cert.py path/to/app-release.apk
+/absolute/path/to/Android/sdk/build-tools/35.0.0/apksigner \
+  verify --print-certs path/to/app-release.apk
 ```
 
-The upload certificate's SHA-256 must match the one you generated. Anything
-else means the debug fallback was used.
+`apksigner` checks the signature and prints the certificate; an APK changed
+after it was signed ends in "DOES NOT VERIFY". The line "Signer #1
+certificate SHA-256 digest" must hold the SHA-256 of the certificate you
+generated: `keytool -list -v -keystore android/upload.keystore` shows that
+one, in capitals and with colons, where `apksigner` writes small letters
+without colons. Anything else means the debug fallback was used. For an APK
+you downloaded, compare the line with the fingerprint in
+[android/PLAY_RELEASE.md](android/PLAY_RELEASE.md), section 1.
+
+`python3 android/scripts/apk_cert.py path/to/app-release.apk` prints the
+fingerprint in keytool's form without the SDK. It does not check the
+signature, so use it for an APK you built yourself, not for one from
+somewhere else. From 3.25.0-beta2 it prints REFUSED and the reason for a file
+that is damaged or can be read in more than one way.
 
 ## 6. What this buys you that CI cannot
 
