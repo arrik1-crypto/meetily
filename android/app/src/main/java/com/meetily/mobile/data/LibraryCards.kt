@@ -460,9 +460,11 @@ internal class LibraryCards(
         const val FROM_DISK = -1L
 
         /**
-         * What a [Card] keeps of a title and of the tags: more than the app
-         * itself writes (a new name has at most 120 characters, a tag added
-         * from the list 40), and little enough for a card of every meeting.
+         * What a [Card] keeps of a title and of the tags: more than a title
+         * or the tags of a meeting usually have (Rename takes 120
+         * characters, a tag added from the list 40; a title typed while
+         * recording and tags typed on the meeting's page have no limit),
+         * and little enough for a card of every meeting.
          */
         const val MAX_TITLE_CHARS = 300
         const val MAX_TAGS = 100
