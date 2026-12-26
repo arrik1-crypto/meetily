@@ -123,7 +123,7 @@ class DisclosureTextsTest {
         assertEquals(UnkeptAudio.Outcome.REMOVE, outcome { segments.add(line) })
         assertSays(said, "are still kept until you delete them")
         assertEquals(UnkeptAudio.Outcome.LEAVE, outcome { })
-        assertSays(said, "no words were recognised")
+        assertSays(said, "no words were recognised (unless a later transcription finds some)")
         assertEquals(
             UnkeptAudio.Outcome.LEAVE,
             outcome {
@@ -131,7 +131,7 @@ class DisclosureTextsTest {
                 transcriptResumeMs = 60_000L
             }
         )
-        assertSays(said, "whose transcript is incomplete")
+        assertSays(said, "whose transcript is incomplete (unless you continue the transcription to its end)")
         // The only recordings ever marked to go: not one that was imported,
         // and not one made while the switch was on.
         assertEquals(
