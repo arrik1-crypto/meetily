@@ -61,6 +61,8 @@ object ActionItems {
         "n/a",
         "na",
         "not applicable",
+        // What a JSON null reads as on Android.
+        "null",
         // Languages written without spaces, where the short-phrase rule
         // below cannot find a first word.
         "なし",

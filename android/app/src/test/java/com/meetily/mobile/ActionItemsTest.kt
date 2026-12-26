@@ -172,6 +172,30 @@ class ActionItemsTest {
         )
     }
 
+    /** On Android a null in the array reads as the word "null", which is neither a task nor a name. */
+    @Test
+    fun aNullIsNoTaskAndNoOwner() {
+        assertEquals(
+            listOf(ActionItem("Send the deck", null)),
+            itemsFrom(
+                JSONObject.NULL to JSONObject.NULL, JSONObject.NULL to "Ana", "null" to null,
+                "Send the deck" to JSONObject.NULL
+            )
+        )
+    }
+
+    /** The words of the marker may stand in the summary as well; the items follow the last of them. */
+    @Test
+    fun theLastMarkerIsTheOneBeforeTheItems() {
+        val summary = "Summary.\n- Ana explained the action items JSON export."
+        assertEquals(
+            summary to listOf(ActionItem("Send the deck", "Ana")),
+            ActionItems.splitLlmOutput(
+                "$summary\n\n${ActionItems.MARKER} [{\"task\":\"Send the deck\",\"owner\":\"Ana\"}]"
+            )
+        )
+    }
+
     @Test
     fun aLongTaskEndsWithAnEllipsisAndALongOwnerIsNone() {
         val exact = "t".repeat(500)
