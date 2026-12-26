@@ -1,5 +1,6 @@
 package com.meetily.mobile
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -46,6 +47,105 @@ class LibraryWiringTest {
         }
         val forget = body(store, "private fun forgetCard(file: File)")
         assertTrue(forget, "LibraryCards.shared.forget(file.name, cardsCache)" in forget)
+    }
+
+    @Test
+    fun theStoreGivesOutOnlyTheMeetingAFileIsNamedFor() {
+        // What reads a file itself, not through MeetingFiles, which checks (LibraryReadTest).
+        val readers = source("data/MeetingStore.kt").substringBefore("\n    companion object {\n")
+        val parsed = Regex("(Meeting\\.fromJson|fromFields|fromHeader)\\(")
+        val lines = readers.lines().filter { parsed.containsMatchIn(it) }
+        // list, load, loadFields, loadHeader, deleteReturning, and loadStaged's header and whole.
+        assertTrue(lines.toString(), lines.size >= 7)
+        for (line in lines) assertTrue(line, "MeetingFiles.own(file, " in line)
+    }
+
+    @Test
+    fun theHomeScreenMakesViewsOnlyOfTheTagsAndSeriesOffered() {
+        val chips = body(source("MainActivity.kt"), "private fun rebuildFilterChips()")
+        assertTrue(chips.trimStart(' ', '{', '\n').startsWith("val tags = try {\n            FilterChips.tags(allMeetings, selectedTag)\n"))
+        assertTrue("val series = FilterChips.series(librarySeries, selectedSeriesKey)" in chips)
+        val loops = Regex("for \\(.*\\) \\{").findAll(chips).map { it.value }.toList()
+        assertEquals(listOf("for (tag in tags) {", "for (s in series) {"), loops)
+        assertTrue("parts.add(FilterChips.tagLine(meeting.tags))" in source("MeetingAdapter.kt"))
+    }
+
+    @Test
+    fun theAppStartDropsWhatCutOffSavesLeft() {
+        val pass = body(source("OrphanSweep.kt"), "private fun pass(app: Context, nowMs: Long)")
+        // At every pass, not only when one that deletes files is due.
+        val every = pass.substringBefore("val due = ")
+        for (store in listOf("MeetingStore(app).dropTempLeftovers()", "TranscriptDraft.dropTempLeftovers(app)", "SpeakerSuggestions.dropTempLeftovers(app)")) {
+            assertTrue(store, "runCatching { $store }" in every)
+        }
+    }
+
+    @Test
+    fun whatIsStagedIsWrittenAndDeletedAsTestedOnFolders() {
+        // StagedResultsTest runs these on folders.
+        val draft = source("data/TranscriptDraft.kt")
+        assertTrue("            write(dir(context), meetingId, obj.toString(), ready = complete && segments.isNotEmpty())\n" in draft)
+        val names = source("data/SpeakerSuggestions.kt")
+        assertTrue("            write(dir(context), meetingId, obj.toString())\n" in names)
+        for (store in listOf(draft, names)) {
+            assertTrue("            delete(dir(context), meetingId)\n" in store)
+            assertTrue("fun dropTempLeftovers(context: Context): Int = MeetingStore.dropTempLeftovers(dir(context))" in store)
+            // No other way to write a file.
+            assertFalse("writeSynced" in store)
+            assertFalse("renameTo" in store)
+        }
+        val byId = body(source("data/MeetingAssets.kt"), "fun deleteById(context: Context, meetingId: String)")
+        assertTrue("        TranscriptDraft.delete(context, meetingId)\n" in byId)
+        assertTrue("        SpeakerSuggestions.delete(context, meetingId)\n" in byId)
+    }
+
+    @Test
+    fun recentlyDeletedPutsBackOnlyTheMeetingAFileIsNamedFor() {
+        val restore = body(source("data/MeetingTrash.kt"), "fun restore(entry: Trash.Entry): Restore")
+        val refused = restore.indexOf("if (statesAnother(folder, entry)) return Restore.FAILED")
+        val moved = restore.indexOf("store.moveIn(file, entry.id)")
+        assertTrue(restore, refused >= 0 && moved > refused)
+    }
+
+    @Test
+    fun whatRunsBesideTheHomeListReadsOneMeetingAtATime() {
+        // The reminder pass, the nudge, and the first start after an update.
+        val reminders = source("reminders/Reminders.kt")
+        val receiver = source("reminders/ReminderReceiver.kt")
+        for (all in listOf(".list()", ".listLight(", ".listPartial(", ".listCards(")) {
+            assertFalse(all, all in reminders || all in receiver)
+        }
+        val pass = body(reminders, "private fun rearmItems(context: Context, sweep: Boolean)")
+        assertTrue(
+            pass,
+            "            MeetingStore(context).forEachPartial(MeetingStore.ACTION_FIELDS) { meeting, index ->\n" +
+                "                upcoming.add(meeting, index)\n" in pass
+        )
+        assertTrue(pass, "upcoming.items(), record.armed, settlingCodes(now), now, MAX_ARMED, sweep, upcoming.more\n" in pass)
+        val keys = body(receiver, "private fun librarySeriesKeys(")
+        assertTrue(keys, "MeetingStore(context).forEachPartial(MeetingStore.HEADER_FIELDS, visit)" in keys)
+        val trashed = body(source("data/MeetingTrash.kt"), "fun remindedTasks(): Sequence<Pair<String, List<String>>>")
+        assertTrue(trashed, "folder.all().asSequence().map { entry ->" in trashed)
+    }
+
+    @Test
+    fun aReminderPassThatEndsEarlyIsRunAgain() {
+        // Whatever ended it, running out of memory too: nothing thrown there may end the process at every start.
+        val reminders = source("reminders/Reminders.kt")
+        val all = body(reminders, "    fun rescheduleAll(context: Context)")
+        val failed = all.substringAfter("            rearmItems(context, sweep = true)\n        } catch (_: Throwable) {\n", "")
+        assertTrue(all, ".putBoolean(KEY_STALE, true)\n" in failed.substringBefore("        } finally {\n"))
+        val topUp = body(reminders, "    fun topUp(context: Context)")
+        assertTrue(topUp, "rearmItems(context, sweep = false)\n        } catch (_: Throwable) {\n" in topUp)
+    }
+
+    @Test
+    fun aReminderPassPostsNoMoreLateOnesThanItArms() {
+        val pass = body(source("reminders/Reminders.kt"), "private fun rearmItems(context: Context, sweep: Boolean)")
+        val counted = pass.indexOf("if (++late > MAX_ARMED) break")
+        assertTrue(pass, counted >= 0 && pass.indexOf("postActionItem(") > counted)
+        // The rest is due at the next pass.
+        assertTrue(pass, "stale = plan.unsettled || done.failed || late > MAX_ARMED\n" in pass)
     }
 
     @Test

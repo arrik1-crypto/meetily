@@ -3,6 +3,7 @@ package com.meetily.mobile.data
 import android.content.Context
 import com.meetily.mobile.security.BackupCrypto
 import com.meetily.mobile.whisper.VoiceProfileStore
+import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -79,7 +80,9 @@ object BackupManager {
             backsUpAudio(it) && it !in deleted.audio
         }
         addDir(zip, File(context.filesDir, "attachments"), ATTACHMENTS) { it !in deleted.attachments }
-        addDir(zip, File(context.filesDir, "voiceprint-audio"), VOICE_AUDIO) { true }
+        // Nothing left there by a voice that was deleted or never saved.
+        val voiced = VoiceProfileStore.ownedAudio(context)
+        addDir(zip, File(context.filesDir, "voiceprint-audio"), VOICE_AUDIO) { it in voiced }
         zip.setLevel(Deflater.DEFAULT_COMPRESSION)
         val voices = File(context.filesDir, VOICES)
         if (voices.isFile) addFile(zip, voices, VOICES)
@@ -132,10 +135,10 @@ object BackupManager {
      * was larger than an entry of its kind can be, named a file that another
      * meeting on this phone names or more files than a meeting has, had a
      * name longer than a file name can be, came a second time, came once the
-     * restore held all the names it may (Restore.mayHold), or could not be
-     * moved into place. Saying "restored 12"
-     * while silently dropping 3 is how a user comes to trust a backup that
-     * is not whole.
+     * restore held all the names it may (Restore.mayHold) or the home list
+     * all it can ([MAX_CARDS_BYTES]), or could not be moved into place.
+     * Saying "restored 12" while silently dropping 3 is how a user comes to
+     * trust a backup that is not whole.
      */
     data class Restored(
         val meetings: Int,
@@ -424,9 +427,10 @@ object BackupManager {
      * entry sits in the archive:
      *  - A meeting is restored when it is not on this phone, or is one of
      *    [replace]; never one in Recently deleted ([trash]). It must be at
-     *    most [maxMeetingBytes], parse whole, pass [isRestorable], name no
-     *    more files than a meeting can ([mayName]), and name no file that
-     *    another meeting on this phone names ([Library],
+     *    most [maxMeetingBytes], parse whole, pass [isRestorable], be the
+     *    same meeting with the same files however it is read ([opensAs]),
+     *    name no more files than a meeting can ([mayName]), and name no file
+     *    that another meeting on this phone names ([Library],
      *    Trash.RestoreGuard.holdsAny). Such a file is that meeting's: it
      *    would be written over now, or deleted with the restored meeting
      *    whenever that one is deleted.
@@ -451,7 +455,8 @@ object BackupManager {
      * than fill the phone. An entry that is damaged, over its size limit or
      * a repeat is counted as [skipped], and the restore goes on. So is a
      * meeting once the names held until the end ([mayHold]) reach
-     * [maxHeldChars].
+     * [maxHeldChars], or once the home list, with this phone's meetings,
+     * would hold more than [maxCardsBytes] ([mayList]).
      *
      * However it ends, the files named by the meetings restored so far are
      * moved into place, and everything else that was staged is deleted.
@@ -465,7 +470,10 @@ object BackupManager {
         private val mergeVoices: (profiles: File, audio: File) -> Int = { _, _ -> 0 },
         private val maxEntries: Int = MAX_ENTRIES,
         private val maxMeetingBytes: Long = MAX_MEETING_BYTES,
-        private val maxHeldChars: Long = MAX_HELD_CHARS
+        private val maxHeldChars: Long = MAX_HELD_CHARS,
+        private val maxCardsBytes: Long = MAX_CARDS_BYTES,
+        /** The meeting in a file as MeetingStore.load reads it; see [opensAs]. */
+        private val open: (File) -> Meeting = { Meeting.fromJson(JSONObject(it.readText())) }
     ) {
         private val meetingsDir = File(filesDir, "meetings")
         private val staging = File(filesDir, STAGING_DIR)
@@ -494,6 +502,8 @@ object BackupManager {
         private val missing = Kind.values().associateWith { HashMap<String, String>() }
         /** What the names and ids held until the end cost so far; see [mayHold]. */
         private var heldChars = 0L
+        /** What the home list holds for the meetings here, those restored so far included; see [mayList]. */
+        private var cardsBytes = 0L
         /** Banked voice audio entries read so far; see [MAX_VOICE_AUDIO_FILES]. */
         private var voiceAudio = 0
         // One for the whole restore: an entry's copy allocates nothing.
@@ -534,6 +544,7 @@ object BackupManager {
                     staged(kind).mkdirs()
                 }
                 library = Library(meetingsDir)
+                cardsBytes = library.cardsBytes
                 var entries = 0
                 var entry: ZipEntry? = zip.nextEntry
                 while (entry != null) {
@@ -654,6 +665,15 @@ object BackupManager {
             count(files) <= MAX_MEETING_FILES && namedCount + count(files) <= maxEntries
 
         /**
+         * Whether the home list may hold [cards] bytes for all meetings
+         * (LibraryCards.Card.cost). It holds a card of every meeting at
+         * once, at every start, so a backup of very many meetings would be
+         * restored whole and leave the list no memory to come up with. A
+         * list that was over the limit before may stay as large as it was.
+         */
+        private fun mayList(cards: Long): Boolean = cards <= maxOf(maxCardsBytes, library.cardsBytes)
+
+        /**
          * Moves the staged meeting [part] into the library as [plain], never
          * over the live file directly.
          *
@@ -674,25 +694,33 @@ object BackupManager {
          * is handed to [beforeMove] once it is known to be restorable.
          * Returns false when nothing was moved.
          *
-         * The file is moved as it is, and most later readers leave members
-         * out (the library, Recently deleted, erasing, backups, the next
-         * restore: [readNames]). So it must name the same files read that
-         * way as read whole, or it could pass the checks below with names
-         * that those readers never see, and the other way round.
+         * The file is moved as it is, and is read in more than one way
+         * after that: the library, Recently deleted, erasing, backups and
+         * the next restore leave members out ([readNames]), and the store
+         * opens and saves it with Android's own JSONObject ([opensAs]). So
+         * its id and the files it names, all that the checks below go by,
+         * must be the same read each way as read whole here, or it could
+         * pass them as one meeting and be opened as another. LightJson is
+         * written to refuse what it would read differently; this compares
+         * all the same, and MeetingStore looks at the id once more each
+         * time it reads the file (MeetingFiles.own).
          */
         private fun restoreMeeting(part: File, plain: String): Boolean {
             // First, so that only a few names are held while the whole
-            // file is parsed.
+            // file is parsed, twice.
             val names = readNames(part)?.takeIf { mayNameAll(it) } ?: return false
+            val files = Trash.heldBy(names)
+            if (!opensAs(part, plain, files)) return false
             // Parsed, not merely non-empty: a truncated JSON object is
             // perfectly plausible as bytes and useless as a meeting.
             val meeting = LightJson.orNull {
                 Meeting.fromJson(LightJson.parse(part.readText(), null, emptySet()))
             } ?: return false
             if (!mayNameAll(meeting) || !isRestorable(meeting, plain)) return false
-            val files = Trash.heldBy(meeting)
-            if (names.id != meeting.id || Trash.heldBy(names) != files) return false
+            if (names.id != meeting.id || Trash.heldBy(meeting) != files) return false
             if (!mayName(files) || !mayHold(costOf(files))) return false
+            val cards = cardsBytes - library.costOfCard(meeting.id) + LibraryCards.Card.of(meeting).cost
+            if (!mayList(cards)) return false
             if (library.othersName(meeting.id, files) || trash.holdsAny(files)) return false
             try {
                 // If this throws, the meeting is not restored.
@@ -706,10 +734,33 @@ object BackupManager {
             MeetingStore.forgetDeleted(meeting.id)
             namedCount += count(files)
             heldChars += costOf(files)
+            cardsBytes = cards
             named.getValue(Kind.AUDIO).addAll(files.audio)
             named.getValue(Kind.PHOTO).addAll(files.photos)
             named.getValue(Kind.ATTACHMENT).addAll(files.attachments)
             return true
+        }
+
+        /**
+         * Whether [part], read as MeetingStore will open it ([open]), may be
+         * restored as [plain] ([isRestorable], so its id is that file's) and
+         * names exactly [files]. Only for a file LightJson has read, if with
+         * members left out, and so held to LightJson.MAX_DEPTH: JSONObject
+         * has no limit of its own.
+         *
+         * True as well when there is not the memory for this reading, which
+         * holds the whole file as a tree: LightJson's reading then stands,
+         * so that a very long meeting is still restored on a small phone.
+         */
+        private fun opensAs(part: File, plain: String, files: Trash.Held): Boolean = try {
+            val opened = open(part)
+            mayNameAll(opened) && isRestorable(opened, plain) && Trash.heldBy(opened) == files
+        } catch (_: OutOfMemoryError) {
+            true
+        } catch (_: StackOverflowError) {
+            false
+        } catch (_: Exception) {
+            false
         }
 
         private fun file(zip: InputStream, kind: Kind, plain: String) {
@@ -863,7 +914,8 @@ object BackupManager {
 
     /**
      * The library as it is before a restore writes anything: which meeting
-     * names which file, read from each meeting's own file ([readNames]).
+     * names which file, read from each meeting's own file ([readNames]),
+     * and what the home list holds for it.
      * A meeting is known by its file's name, as the restore knows it. One
      * that cannot be read names nothing here. [meetingsDir] null is an
      * empty library.
@@ -871,18 +923,28 @@ object BackupManager {
     internal class Library(meetingsDir: File?) {
         private val copies = HashMap<String, Meeting>()
         private val owners = Kind.values().associateWith { HashMap<String, String>() }
+        private val cards = HashMap<String, Long>()
+
+        /** What the home list holds for every meeting here (LibraryCards.Card.cost). */
+        val cardsBytes: Long
 
         init {
             val files = meetingsDir?.listFiles { f -> f.isFile && f.name.endsWith(".json") }
             for (file in files.orEmpty()) {
                 val id = file.name.removeSuffix(".json")
-                val copy = readNames(file) ?: continue
+                // The names count where the tags cannot be read.
+                val copy = readNames(file, "tags") ?: readNames(file) ?: continue
+                cards[id] = LibraryCards.Card.of(copy).cost
+                // Every copy is held until the restore ends, for its names only.
+                copy.title = ""
+                copy.tags.clear()
                 copies[id] = copy
                 val held = Trash.heldBy(copy)
                 for (name in held.audio) claim(Kind.AUDIO, name, id)
                 for (name in held.photos) claim(Kind.PHOTO, name, id)
                 for (name in held.attachments) claim(Kind.ATTACHMENT, name, id)
             }
+            cardsBytes = cards.values.sum()
         }
 
         private fun claim(kind: Kind, name: String, id: String) {
@@ -895,6 +957,9 @@ object BackupManager {
 
         /** The phone's copy of meeting [id], with only the members naming its files. */
         fun copyOf(id: String): Meeting? = copies[id]
+
+        /** What the home list holds for meeting [id] as it is here; 0 for one that is not. */
+        fun costOfCard(id: String): Long = cards[id] ?: 0L
 
         /** True when a meeting other than [id] names any of [files]. */
         fun othersName(id: String, files: Trash.Held): Boolean =
@@ -1047,12 +1112,14 @@ object BackupManager {
 
     /**
      * The meeting in [file] with only the members naming its files read
-     * (Trash.heldBy), never its transcript; null when it does not parse,
-     * nests too deeply or is too large to hold (LightJson.orNull). For the
-     * phone's copies and for the backup's copies that are not restored.
+     * (Trash.heldBy), and any in [more], never its transcript; null when it
+     * does not parse, nests too deeply or is too large to hold
+     * (LightJson.orNull). For the phone's copies and for the backup's copies
+     * that are not restored.
      */
-    private fun readNames(file: File): Meeting? = LightJson.orNull {
-        Meeting.fromJson(LightJson.parse(file.readText(), Trash.ENTRY_FIELDS + "id", WORDS))
+    private fun readNames(file: File, vararg more: String): Meeting? = LightJson.orNull {
+        val maxBytes = if (more.isEmpty()) Long.MAX_VALUE else MeetingFiles.MAX_TREE_BYTES
+        Meeting.fromJson(LightJson.parse(file.readText(), Trash.ENTRY_FIELDS + "id" + more, WORDS, maxBytes))
     }
 
     private val WORDS = setOf("words")
@@ -1066,18 +1133,24 @@ object BackupManager {
      * in a crafted backup would make deleting that meeting delete the
      * voiceprints, and an id like that would make saving it overwrite them.
      * The id must also match the file it arrives in, or the first save would
-     * write a second copy of the meeting under another name. Every name is
-     * at most as long as a file name can be ([isFileName]): no such file can
-     * exist, and a restore holds every name until it ends. No photo or
-     * attachment takes the name of the folder copies are written in
-     * (CopyAside.DIR): a file there would stop every later one being added.
-     * Likewise no recording takes the name of a folder kept inside the audio
-     * folder ([AUDIO_FOLDERS]). A backup this app wrote always passes; one
-     * that fails is counted as skipped.
+     * write a second copy of the meeting under another name. It must be a
+     * plain name itself, so not blank, and at most [MAX_ID_BYTES] long: a
+     * deleted meeting's file is kept under a name made from it
+     * (Trash.fileName), and one with any other id could never be deleted.
+     *
+     * Every name is at most as long as a file name can be ([isFileName]): no
+     * longer file can exist, and a restore holds every name until it ends.
+     * No photo or attachment takes the name of the folder copies are written
+     * in (CopyAside.DIR): a file there would stop every later one being
+     * added. Likewise no recording takes the name of a folder kept inside
+     * the audio folder ([AUDIO_FOLDERS]). A backup this app wrote always
+     * passes; one that fails is counted as skipped.
      */
     internal fun isRestorable(meeting: Meeting, fileName: String): Boolean =
         isFileName(fileName) &&
             fileName == "${meeting.id}.json" &&
+            SafeFiles.isPlainName(meeting.id) &&
+            meeting.id.toByteArray(Charsets.UTF_8).size <= MAX_ID_BYTES &&
             (meeting.audioFile == null ||
                 (isFileName(meeting.audioFile) && meeting.audioFile !in AUDIO_FOLDERS)) &&
             (meeting.clearVoiceFile == null ||
@@ -1174,6 +1247,15 @@ object BackupManager {
     internal const val MAX_NAME_BYTES = 255
 
     /**
+     * The longest id, in bytes, of a meeting that is restored. The app's own
+     * ids are UUIDs, 36 bytes. What it makes from an id must still be a file
+     * name ([MAX_NAME_BYTES]): the meeting's file while it is written
+     * (`<id>.json.tmp`) and in Recently deleted (`<time>-<id>.json`), its
+     * drafts, and its recording, photos and attachments.
+     */
+    internal const val MAX_ID_BYTES = 100
+
+    /**
      * What the names and ids one restore holds until it ends may cost in
      * all, counted as their characters plus [NAME_COST] each: a few MB of
      * heap, and room for well over ten thousand meetings with their files.
@@ -1182,6 +1264,15 @@ object BackupManager {
 
     /** What holding one more name costs beside its characters (the string and its place in a set). */
     private const val NAME_COST = 32
+
+    /**
+     * What the home list may hold for all meetings together once a restore
+     * has added its own (LibraryCards.Card.cost, about a kilobyte for each):
+     * an eighth of the heap the app may use, which is about fifteen
+     * thousand meetings on a phone that gives an app 128 MB, and thirty
+     * thousand on one that gives it 256.
+     */
+    internal val MAX_CARDS_BYTES: Long = Runtime.getRuntime().maxMemory() / 8
 
     /**
      * The most banked voice audio files one restore stages: one per voice

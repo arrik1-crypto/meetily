@@ -16,6 +16,9 @@ internal typealias LibraryScan =
 /**
  * Simple file-backed store: one JSON file per meeting under filesDir/meetings.
  * Everything stays on-device, matching Meetily's privacy-first design.
+ *
+ * Every reader here gives out only the meeting a file is named for
+ * (MeetingFiles.own): a file that states another id reads as missing.
  */
 class MeetingStore(context: Context) {
 
@@ -33,16 +36,18 @@ class MeetingStore(context: Context) {
     fun list(): List<Meeting> {
         val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return emptyList()
         return files.mapNotNull { file ->
-            LightJson.orNull { Meeting.fromJson(JSONObject(file.readText())) }
+            LightJson.orNull { MeetingFiles.own(file, Meeting.fromJson(JSONObject(file.readText()))) }
         }.sortedByDescending { it.createdAtMs }
     }
 
     /**
      * Every meeting with only [fields] (plus "id") read, newest first when
      * "createdAtMs" is among them. For whole-library scans that need a few
-     * fields — titles for series matching, action items for reminders — and
-     * should not pay for transcripts at all. Display-only
-     * ([Meeting.loadedPartially]): load the meeting again before changing it.
+     * short fields, such as the ids in order for an export, and should not
+     * pay for transcripts at all. Titles or action items are read with
+     * [forEachPartial]: those of a whole library can be more than the heap
+     * holds. Display-only ([Meeting.loadedPartially]): load the meeting
+     * again before changing it.
      */
     fun listPartial(fields: Set<String>): List<Meeting> = listParsed(keepTop = fields + "id")
 
@@ -59,9 +64,10 @@ class MeetingStore(context: Context) {
      * single transcript, and reading only the files that changed since the
      * last call (LibraryCards), or, first in a process, since the cards were
      * last kept in the cache file ([cardsCache]). A file longer than
-     * [maxListedBytes] is left out. [onRead] is given each card read from
-     * its file now, with the light copy it was made from (see
-     * LibraryCards.list). Worker threads only.
+     * [maxListedBytes] is left out, and a title or tags longer than a list
+     * can show are shortened, for display only (LibraryCards.Card). [onRead]
+     * is given each card read from its file now, with the light copy it was
+     * made from (see LibraryCards.list). Worker threads only.
      */
     fun listCards(onRead: (card: Meeting, read: Meeting) -> Unit = { _, _ -> }): List<Meeting> =
         LibraryCards.shared.list(dir, cardsCache, maxListedBytes(), onRead)
@@ -70,8 +76,9 @@ class MeetingStore(context: Context) {
      * [forEachPartial] from the home list's cards ([listCards]), for work
      * that needs little more of a meeting than its card says: [visit] gets
      * the card, or the meeting read from its file with [fields] (plus "id")
-     * where [needsFile] says the card is not enough and where the file has
-     * no card (longer than [maxListedBytes], or not readable whole). See
+     * where [needsFile] says the card is not enough, where it may show the
+     * title or the tags shortened, and where the file has no card (longer
+     * than [maxListedBytes], or not readable whole). See
      * LibraryCards.forEach. Display-only copies. Worker threads only.
      */
     internal fun forEachCard(
@@ -164,7 +171,7 @@ class MeetingStore(context: Context) {
         val file = fileFor(id) ?: return null
         if (!file.exists()) return null
         return try {
-            Meeting.fromJson(JSONObject(file.readText()))
+            MeetingFiles.own(file, Meeting.fromJson(JSONObject(file.readText())))
         } catch (_: Exception) {
             null
         }
@@ -181,7 +188,7 @@ class MeetingStore(context: Context) {
         val file = fileFor(id) ?: return null
         if (!file.exists()) return null
         return try {
-            fromFields(file.readText(), fields)
+            MeetingFiles.own(file, fromFields(file.readText(), fields))
         } catch (_: Exception) {
             null
         }
@@ -195,7 +202,7 @@ class MeetingStore(context: Context) {
         val file = fileFor(id) ?: return null
         if (!file.exists()) return null
         return try {
-            fromHeader(file.readText())
+            MeetingFiles.own(file, fromHeader(file.readText()))
         } catch (_: Exception) {
             null
         }
@@ -228,8 +235,7 @@ class MeetingStore(context: Context) {
         if (cancelled()) return null
         if (onHeader != null) {
             val header = try {
-                Meeting.fromJson(LightJson.parseLeading(text, HEADER_FIELDS))
-                    .also { it.loadedPartially = true }
+                MeetingFiles.own(file, fromHeader(text))
             } catch (_: Exception) {
                 null
             }
@@ -245,7 +251,7 @@ class MeetingStore(context: Context) {
         }
         if (cancelled()) return null
         return try {
-            Meeting.fromJson(json)
+            MeetingFiles.own(file, Meeting.fromJson(json))
         } catch (_: Exception) {
             null
         }
@@ -536,13 +542,14 @@ class MeetingStore(context: Context) {
      * [delete], returning the meeting as it stood with only [fields] read
      * (no word timings): read and deleted under the write lock, so nothing
      * can be saved onto it in between. Null when it was missing or could not
-     * be read; the file is deleted and the id remembered either way.
+     * be read, or states another meeting's id, whose files are not this
+     * one's to delete; the file is deleted and the id remembered either way.
      */
     fun deleteReturning(id: String, fields: Set<String>): Meeting? {
         val file = fileFor(id) ?: return null
         val meeting = AtomicJson.exclusive {
             val stored = try {
-                if (file.isFile) fromFields(file.readText(), fields) else null
+                if (file.isFile) MeetingFiles.own(file, fromFields(file.readText(), fields)) else null
             } catch (_: Throwable) {
                 null
             }
@@ -566,19 +573,8 @@ class MeetingStore(context: Context) {
         runCatching { LibraryCards.shared.forget(file.name, cardsCache) }
     }
 
-    /**
-     * Deletes what a save the process did not live to finish left in the
-     * library folder: AtomicJson's write-aside copy, `<id>.json.tmp`, which
-     * holds a meeting's text. Under the write lock, so never the copy of a
-     * save that is running. How many went.
-     */
-    fun dropTempLeftovers(): Int = AtomicJson.exclusive {
-        var removed = 0
-        dir.listFiles()?.forEach { file ->
-            if (file.isFile && file.name.endsWith(".json.tmp") && file.delete()) removed++
-        }
-        removed
-    }
+    /** Deletes what saves the process did not live to finish left in the library folder. How many went. */
+    fun dropTempLeftovers(): Int = dropTempLeftovers(dir)
 
     /**
      * Moves the meeting's file, whole and unchanged, to [target] in
@@ -754,6 +750,22 @@ class MeetingStore(context: Context) {
         // builds its own MeetingStore over the same directory.
         private val tombstones = HashSet<String>()
         private var lastTranscribed: TranscriptionBase? = null
+
+        /**
+         * Deletes what a save the process did not live to finish left in
+         * [dir], the library's folder or one of the staged results beside it
+         * (TranscriptDraft, SpeakerSuggestions): AtomicJson's write-aside
+         * copy, `<id>.json.tmp`, which holds a meeting's text. Under the
+         * lock all of them write under, so never the copy of a save that is
+         * running. How many went.
+         */
+        internal fun dropTempLeftovers(dir: File): Int = AtomicJson.exclusive {
+            var removed = 0
+            dir.listFiles()?.forEach { file ->
+                if (file.isFile && file.name.endsWith(".json.tmp") && file.delete()) removed++
+            }
+            removed
+        }
 
         /** True when [id] was deleted from the library during this process. */
         fun wasDeleted(id: String): Boolean = AtomicJson.exclusive { id in tombstones }

@@ -23,14 +23,21 @@ object MeetingGroups {
     /**
      * Lowercases, strips digits and punctuation (dates, "#12", "3/14"),
      * removes month names and weekday names, and collapses whitespace.
+     * Only the first [MAX_KEYED_CHARS] characters count.
      */
     fun normalizeTitle(title: String): String {
-        return title.lowercase(Locale.ROOT)
+        return title.take(MAX_KEYED_CHARS).lowercase(Locale.ROOT)
             .replace(NON_LETTERS, " ")
             .split(WHITESPACE)
             .filter { it.isNotBlank() && it !in NOISE }
             .joinToString(" ")
     }
+
+    /**
+     * More than a real title has. A restored meeting can have one of
+     * megabytes, and taking that apart needs many times its size.
+     */
+    private const val MAX_KEYED_CHARS = 1_000
 
     // Built once: normalizeTitle runs per meeting on every library refresh,
     // chip tap and series-filtered keystroke, and compiled both patterns and

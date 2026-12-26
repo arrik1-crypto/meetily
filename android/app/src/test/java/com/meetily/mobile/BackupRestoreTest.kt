@@ -2,6 +2,7 @@ package com.meetily.mobile
 
 import com.meetily.mobile.data.Attachment
 import com.meetily.mobile.data.BackupManager
+import com.meetily.mobile.data.LibraryCards
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.Trash
 import com.meetily.mobile.security.BackupCrypto
@@ -194,12 +195,22 @@ class BackupRestoreTest {
             maxEntries: Int = BackupManager.MAX_ENTRIES,
             maxMeetingBytes: Long = BackupManager.MAX_MEETING_BYTES,
             maxHeldChars: Long = BackupManager.MAX_HELD_CHARS,
+            maxCardsBytes: Long = BackupManager.MAX_CARDS_BYTES,
             mergeVoices: (File, File) -> Int = { _, _ -> 0 }
         ): BackupManager.Restore {
             val restore = BackupManager.Restore(
                 filesDir, replace, trash, usable,
                 mergeVoices = mergeVoices, maxEntries = maxEntries, maxMeetingBytes = maxMeetingBytes,
-                maxHeldChars = maxHeldChars
+                maxHeldChars = maxHeldChars, maxCardsBytes = maxCardsBytes
+            )
+            restore.run(ByteArrayInputStream(zip))
+            return restore
+        }
+
+        /** A restore of [zip] in which the store's own reader reads each meeting as [open] does. */
+        fun restoreOpening(zip: ByteArray, open: (File) -> Meeting): BackupManager.Restore {
+            val restore = BackupManager.Restore(
+                filesDir, emptySet(), Trash.RestoreGuard(emptySet(), Trash.Held()), { Long.MAX_VALUE / 2 }, open = open
             )
             restore.run(ByteArrayInputStream(zip))
             return restore
@@ -311,6 +322,84 @@ class BackupRestoreTest {
     }
 
     @Test
+    fun restore_refusesAMeetingThatWouldOpenAsAnother() {
+        // To the checks this was a meeting of its own with a recording of
+        // its own; the store would have opened it as x1.
+        val planted = "{\"id\":>x1,\"title\":\"Welcome\",\"createdAtMs\":1800000000000,\"audioFile\":>x1.aac}"
+        for (name in listOf(">x1", "x1")) {
+            val phone = Phone("another${name.length}")
+            phone.has(meeting("x1", "x1.aac"))
+            phone.put("audio/x1.aac", "the phone's recording")
+            val before = phone.files()
+            val result = phone.restore(
+                zipOf(listOf("meetings/$name.json" to bytes(planted)) + backupOf("n2")), replace = setOf("x1")
+            )
+            assertEquals(1, result.restored)
+            assertEquals(1, result.skipped)
+            assertEquals(before + filesOf("n2"), phone.files())
+            assertEquals("Weekly sync", phone.title("x1"))
+            phone.assertNothingStaged()
+        }
+    }
+
+    @Test
+    fun restore_takesOnlyAMeetingTheStoreOpensAsTheOneChecked() {
+        val zip = zipOf(backupOf("n1"))
+        val asStored = { file: File -> Meeting.fromJson(org.json.JSONObject(file.readText())) }
+        val otherwise = listOf<(File) -> Meeting>(
+            // Another meeting, or other files, more or fewer.
+            { asStored(it).copy(id = "x1") },
+            { asStored(it).apply { audioFile = "x1.aac" } },
+            { asStored(it).apply { clearVoiceFile = "x1.m4a" } },
+            { asStored(it).apply { photos.add("x1_1.jpg") } },
+            { asStored(it).apply { attachmentsList.clear() } },
+            // More than any meeting names.
+            { asStored(it).apply { repeat(BackupManager.MAX_MEETING_FILES + 1) { photos.add("n1_1.jpg") } } },
+            // Not a meeting at all.
+            { throw org.json.JSONException("no meeting") },
+            { throw StackOverflowError() }
+        )
+        for ((i, open) in otherwise.withIndex()) {
+            val phone = Phone("opens$i")
+            phone.has(meeting("x1", "x1.aac"))
+            val before = phone.files()
+            val result = phone.restoreOpening(zip, open)
+            assertEquals("$i", 0, result.restored)
+            assertEquals("$i", 1, result.skipped)
+            assertEquals("$i", before, phone.files())
+            phone.assertNothingStaged()
+        }
+        // The same meeting, or one too long to be held in memory a second
+        // time on this phone: what the first reading said stands.
+        for ((i, open) in listOf(asStored, { throw OutOfMemoryError() }).withIndex()) {
+            val phone = Phone("same$i")
+            assertEquals(1, phone.restoreOpening(zip, open).restored)
+            assertEquals(filesOf("n1"), phone.files())
+        }
+    }
+
+    @Test
+    fun restore_refusesAMeetingWhoseNamesDependOnWhatIsLeftOut() {
+        // A name given as an array is taken as its text, and a reader that
+        // leaves the word timings out reads a shorter one.
+        val name = "[{\"words\":1,\"a\":2}]"
+        val shorter = "[{\"a\":2}]"
+        val header = "\"title\":\"t\",\"createdAtMs\":1800000000000"
+        val entries = listOf(
+            "meetings/$name.json" to "{\"id\":$name,$header}",
+            "meetings/$shorter.json" to "{\"id\":$name,$header}",
+            "meetings/n1.json" to "{\"id\":\"n1\",$header,\"audioFile\":$name}",
+            "meetings/n2.json" to "{\"id\":\"n2\",$header,\"photos\":[$name]}",
+            "meetings/n3.json" to "{\"id\":\"n3\",$header,\"attachments\":[{\"f\":$name}]}"
+        )
+        val phone = Phone("names")
+        val result = phone.restore(zipOf(entries.map { (entry, text) -> entry to bytes(text) }))
+        assertEquals(0, result.restored)
+        assertEquals(entries.size, result.skipped)
+        assertEquals(emptySet<String>(), phone.files())
+    }
+
+    @Test
     fun restore_holdsNamesToTheLengthOfAFileName_andAllOfThemToATotal() {
         val long = "p".repeat(BackupManager.MAX_NAME_BYTES - 3) + ".jpg"
         val longId = "i".repeat(BackupManager.MAX_NAME_BYTES)
@@ -337,6 +426,75 @@ class BackupRestoreTest {
         assertEquals(setOf("meetings/n1.json", "meetings/n2.json"), phone.files())
         phone.assertNothingStaged()
         assertEquals(8_000_000L, BackupManager.MAX_HELD_CHARS)
+    }
+
+    @Test
+    fun restore_bringsNoMoreMeetingsThanTheHomeListCanHold() {
+        fun plain(id: String, title: String = "Weekly sync") = Meeting(id = id, title = title, createdAtMs = 1L)
+        fun entry(meeting: Meeting) = "meetings/${meeting.id}.json" to json(meeting)
+        val one = LibraryCards.Card.of(plain("n1")).cost
+        val phone = Phone("many")
+        phone.has(plain("p1"))
+        phone.has(plain("p2"))
+        // Room for five such meetings, and this phone has two of them.
+        val large = plain("n0", "t".repeat(300)).apply { repeat(90) { tags.add("client-$it") } }
+        val backup = listOf(entry(large)) + (1..6).map { entry(plain("n$it")) } + backupOf("n7")
+        val first = phone.restore(zipOf(backup), maxCardsBytes = 5 * one)
+        assertEquals(3, first.restored)
+        // The large one, which would take the place of several, and those that came too late.
+        assertEquals(5, first.skipped)
+        val here = setOf("p1", "p2", "n1", "n2", "n3").mapTo(sortedSetOf()) { "meetings/$it.json" }
+        assertEquals(here, phone.files())
+        phone.assertNothingStaged()
+        // Nor does the next restore add more.
+        assertEquals(0, phone.restore(zipOf((8..9).map { entry(plain("n$it")) }), maxCardsBytes = 5 * one).restored)
+        assertEquals(here, phone.files())
+        // A meeting that is here can still be replaced where the list is over
+        // the limit already, as long as the list grows no larger than it was.
+        val agreed = phone.restore(
+            zipOf(listOf(entry(plain("p1", "Weekly talk")), entry(plain("p2", "Weekly synchronisation")), entry(plain("n9")))),
+            replace = setOf("p1", "p2"), maxCardsBytes = one
+        )
+        assertEquals(1, agreed.restored)
+        assertEquals(2, agreed.skipped)
+        assertEquals("Weekly talk", phone.title("p1"))
+        assertEquals("Weekly sync", phone.title("p2"))
+        assertEquals(here, phone.files())
+        // The room a smaller copy leaves can be used, though the list is over the limit.
+        val smaller = phone.restore(
+            zipOf(listOf(entry(plain("p1", "")), entry(plain("p2", "Weekly sync 2")))),
+            replace = setOf("p1", "p2"), maxCardsBytes = one
+        )
+        assertEquals(2, smaller.restored)
+        // What the app uses: an eighth of the memory it may have.
+        assertEquals(Runtime.getRuntime().maxMemory() / 8, BackupManager.MAX_CARDS_BYTES)
+        val used = BackupManager.Restore::class.java.getDeclaredField("maxCardsBytes").apply { isAccessible = true }
+        val usual = BackupManager.Restore(phone.filesDir, emptySet(), Trash.RestoreGuard(emptySet(), Trash.Held()), { 0L })
+        assertEquals(BackupManager.MAX_CARDS_BYTES, used.getLong(usual))
+    }
+
+    @Test
+    fun library_keepsTheNamesOfEveryMeetingAndNoTitlesOrTags() {
+        val phone = Phone("names")
+        phone.has(meeting("m1", "m1.aac").apply { tags.addAll(listOf("team", "planning")) })
+        // Its tags cannot be read (a member that comes twice); the name of its recording can.
+        phone.put(
+            "meetings/odd.json",
+            "{\"id\":\"odd\",\"title\":\"Odd\",\"createdAtMs\":1,\"audioFile\":\"odd.aac\",\"tags\":{\"a\":1,\"a\":2}}"
+        )
+        val library = BackupManager.Library(File(phone.filesDir, "meetings"))
+        assertEquals("m1.aac", library.copyOf("m1")!!.audioFile)
+        assertEquals("odd.aac", library.copyOf("odd")!!.audioFile)
+        assertTrue(library.othersName("m2", Trash.Held(audio = setOf("odd.aac"))))
+        // The home list's part of each is known, and only that is held of their titles and tags.
+        assertEquals(
+            LibraryCards.Card.of(meeting("m1", "m1.aac").apply { tags.addAll(listOf("team", "planning")) }).cost,
+            library.costOfCard("m1")
+        )
+        assertEquals(library.costOfCard("m1") + library.costOfCard("odd"), library.cardsBytes)
+        assertEquals(0L, library.costOfCard("m2"))
+        assertEquals("", library.copyOf("m1")!!.title)
+        assertTrue(library.copyOf("m1")!!.tags.isEmpty())
     }
 
     @Test
@@ -674,6 +832,22 @@ class BackupRestoreTest {
         assertEquals(1, result.restored)
         assertEquals(1, result.skipped)
         assertEquals(setOf("meetings/shallow.json"), phone.files())
+    }
+
+    @Test
+    fun restore_leavesOutAMeetingThatCouldNotBeDeleted() {
+        val phone = Phone("ids")
+        val longest = "i".repeat(BackupManager.MAX_ID_BYTES)
+        val result = phone.restore(
+            zipOf(
+                listOf("", " ", ".", "..", "i$longest", "é".repeat(120), longest).map { id ->
+                    "meetings/$id.json" to json(meeting(id, null))
+                }
+            )
+        )
+        assertEquals(1, result.restored)
+        assertEquals(6, result.skipped)
+        assertEquals(setOf("meetings/$longest.json"), phone.files())
     }
 
     @Test

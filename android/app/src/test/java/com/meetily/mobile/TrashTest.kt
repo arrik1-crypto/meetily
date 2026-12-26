@@ -2,6 +2,8 @@ package com.meetily.mobile
 
 import com.meetily.mobile.data.Attachment
 import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.data.MeetingFiles
+import com.meetily.mobile.data.MeetingTrash
 import com.meetily.mobile.data.Retention
 import com.meetily.mobile.data.StorageUsage
 import com.meetily.mobile.data.TranscriptSegment
@@ -357,6 +359,64 @@ class TrashTest {
         val broken = Trash.Entry("m3", now)
         File(dir, broken.fileName).writeText("{\"id\":\"m3\",\"title\":")
         assertNull(trash.read(broken))
+        assertNull(trash.read(broken, emptySet()))
+    }
+
+    @Test
+    fun folder_readOfAFileThatWouldTakeTooMuchMemoryIsNull() {
+        val dir = folder.newFolder("trash")
+        val entry = Trash.Entry("m3", now)
+        val file = File(dir, entry.fileName)
+        file.bufferedWriter().use { out ->
+            out.write("{\"id\":\"m3\",\"title\":\"Budget\",\"createdAtMs\":5,\"actionItems\":[{}")
+            for (i in 1..MeetingFiles.MAX_TREE_BYTES / 160) out.write(",{}")
+            out.write("]}")
+        }
+        val trash = Trash.Folder(dir)
+        assertNull(trash.read(entry, setOf("actionItems")))
+        // What is left out costs nothing: it is listed, and it can be erased.
+        assertEquals("Budget", trash.read(entry)!!.title)
+        assertEquals("m3", trash.read(entry, emptySet())!!.id)
+    }
+
+    @Test
+    fun folder_readOfNoMembersStillSaysWhichMeetingItIs() {
+        // What MeetingTrash.statesAnother asks first.
+        val dir = folder.newFolder("trash")
+        val trash = Trash.Folder(dir)
+        val own = Trash.Entry(id, now)
+        put(dir, own, meeting())
+        assertEquals(id, trash.read(own, emptySet())!!.id)
+        val another = Trash.Entry("m3", now)
+        put(dir, another, meeting())
+        assertEquals(id, trash.read(another, emptySet())!!.id)
+        assertNull(trash.read(another, emptySet())!!.audioFile)
+    }
+
+    @Test
+    fun aFileThatStatesAnotherMeetingIsNotPutBack() {
+        // What MeetingTrash.restore asks before it puts a file back under its entry's id.
+        val dir = folder.newFolder("trash")
+        val trash = Trash.Folder(dir)
+        val own = Trash.Entry(id, now)
+        put(dir, own, meeting())
+        assertFalse(MeetingTrash.statesAnother(trash, own))
+        val another = Trash.Entry("m3", now)
+        put(dir, another, meeting())
+        assertTrue(MeetingTrash.statesAnother(trash, another))
+        // A file that the listings cannot read, and that opens all the same:
+        // it is the meeting it would open as.
+        val odd = Trash.Entry("m4", now)
+        for ((first, opensAs) in listOf("m4" to id, id to "m4")) {
+            File(dir, odd.fileName).writeText("{\"id\":\"$first\",\"title\":\"t\",\"id\":\"$opensAs\"}")
+            assertNull(trash.read(odd, emptySet()))
+            assertEquals(opensAs, trash.read(odd, null)!!.id)
+            assertEquals(opensAs != odd.id, MeetingTrash.statesAnother(trash, odd))
+        }
+        // One cut short states nothing, and neither does one that is gone.
+        File(dir, odd.fileName).writeText("{\"id\":\"$id\",\"title\":\"t")
+        assertFalse(MeetingTrash.statesAnother(trash, odd))
+        assertFalse(MeetingTrash.statesAnother(trash, Trash.Entry("m5", now)))
     }
 
     @Test

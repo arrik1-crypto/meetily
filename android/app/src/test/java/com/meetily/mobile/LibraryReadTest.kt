@@ -23,6 +23,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume
 import org.junit.Rule
@@ -220,6 +221,143 @@ class LibraryReadTest {
             assertTrue(b.segments.isEmpty())
             assertTrue(b.loadedPartially)
         }
+    }
+
+    @Test
+    fun aFileThatHoldsAnotherMeetingCountsAsUnreadable() {
+        val dir = folder.newFolder("meetings")
+        val meetings = library(dir, 3, 15)
+        val other = File(dir, "other.json")
+        other.writeText(File(dir, "m1.json").readText())
+        for (fields in listOf(null, setOf("id"), MeetingStore.HEADER_FIELDS)) {
+            assertEquals("m1", MeetingFiles.read(File(dir, "m1.json"), fields).id)
+            assertThrows(org.json.JSONException::class.java) { MeetingFiles.read(other, fields) }
+        }
+        val all = listOf("m0", "m1", "m2")
+        val seen = ArrayList<String>()
+        MeetingFiles.forEach(MeetingFiles.list(dir), null) { m, _ -> seen.add(m.id) }
+        assertEquals(all, seen.sorted())
+        // No card, which is a verdict: the next list, and one made from the
+        // cache file, do not read it again.
+        val cache = LibraryCards.CacheFile(File(folder.root, "cards"), 1L)
+        val cards = cards { now * 2 }
+        assertEquals(all, cards.list(dir, cache, unlimited).map { it.id }.sorted())
+        assertEquals(4, cards.lastRead)
+        assertNull(LibraryCards.decode(cache.file.readBytes(), 1L)!!.getValue("other.json").card)
+        for (again in listOf(cards, cards { now * 2 })) {
+            assertEquals(all, again.list(dir, cache, unlimited).map { it.id }.sorted())
+            assertEquals(0, again.lastRead)
+        }
+        // Nor does a reader that asks for the files themselves get it.
+        seen.clear()
+        cards.forEach(dir, cache, unlimited, setOf("id"), { true }) { m, _ -> seen.add(m.id) }
+        assertEquals(all, seen.sorted())
+        // It is listed once it holds its own meeting.
+        assertTrue(AtomicJson.write(dir, "other.json", meetings[1].copy(id = "other").toJson().toString()))
+        assertEquals(all + "other", cards.list(dir, cache, unlimited).map { it.id }.sorted())
+    }
+
+    @Test
+    fun aMeetingIsItsFilesWhenTheNameIsItsIdExactly() {
+        val meeting = Meeting(id = "m1", title = "t", createdAtMs = now)
+        assertSame(meeting, MeetingFiles.own(File("meetings/m1.json"), meeting))
+        for (name in listOf("m1", "M1.json", "m1.JSON", "m1.json.tmp", "m1 .json", ".json", "m2.json", "1-m1.json")) {
+            assertThrows(name, org.json.JSONException::class.java) { MeetingFiles.own(File("meetings/$name"), meeting) }
+        }
+    }
+
+    private fun shown(title: String, tags: List<String> = emptyList()) =
+        LibraryCards.Card("a", title, 5L, true, tags, null, null, 3, 2, true, false)
+
+    @Test
+    fun aCardKeepsNoMoreOfATitleAndTagsThanAListCanShow() {
+        val title = "t".repeat(LibraryCards.MAX_TITLE_CHARS)
+        val tag = "g".repeat(LibraryCards.MAX_TAG_CHARS)
+        val tags = List(LibraryCards.MAX_TAGS) { "g".repeat(10) }
+        assertEquals(title, shown(title).title)
+        assertEquals(tags, shown("", tags).tags)
+        assertEquals("t".repeat(299) + "…", shown(title + "t").title)
+        assertEquals(tags, shown("", tags + "one more").tags)
+        assertEquals(listOf(tag), shown("", listOf(tag + "g")).tags)
+        // The first ones that have 1 000 characters between them, each of them whole.
+        assertEquals(LibraryCards.MAX_TAGS_CHARS, tags.sumOf { it.length })
+        assertEquals(List(10) { tag }, shown("", List(11) { tag }).tags)
+        assertEquals(List(90) { "g".repeat(11) }, shown("", List(100) { "g".repeat(11) }).tags)
+        assertEquals(List(9) { tag } + "a", shown("", List(9) { tag } + "a" + tag + "b").tags)
+        // Never half of a character.
+        val face = "\uD83D\uDE00"
+        assertEquals("t".repeat(297) + face + "…", shown("t".repeat(297) + face + "and more").title)
+        assertEquals("t".repeat(298) + "…", shown("t".repeat(298) + face + "and more").title)
+        assertEquals(listOf("g".repeat(98) + face), shown("", listOf("g".repeat(98) + face + "g")).tags)
+        assertEquals(listOf("g".repeat(99)), shown("", listOf("g".repeat(99) + face)).tags)
+        // A scan is told when the file may say more.
+        for (cut in listOf(
+            shown(title + "t"), shown("t".repeat(298) + face + "and more"), shown("", tags + "one more"),
+            shown("", listOf("a", tag + "g")), shown("", listOf("g".repeat(99) + face)),
+            shown("", List(11) { tag }), shown("", List(100) { "g".repeat(11) }), shown("", List(9) { tag } + "a" + tag)
+        )) {
+            assertTrue(cut.mayBeShortened)
+        }
+        assertFalse(shown("Weekly sync", listOf("budget", "hiring")).mayBeShortened)
+        assertFalse(shown("Weekly sync", List(60) { "client-$it" }).mayBeShortened)
+    }
+
+    @Test
+    fun aMeetingWithVeryManyTagsIsListedShortAndKeptWhole() {
+        val dir = folder.newFolder("meetings")
+        library(dir, 3, 21)
+        val big = Meeting(id = "big", title = "Quarterly planning ".repeat(60) + "aardvark", createdAtMs = now).apply {
+            repeat(100_000) { tags.add("tag number $it") }
+        }
+        val file = File(dir, "big.json")
+        assertTrue(AtomicJson.write(dir, "big.json", big.toJson().toString()))
+        val before = file.readText()
+        val cache = LibraryCards.CacheFile(File(folder.root, "cards"), 1L)
+        val texts = SearchTexts(unlimited)
+        val cards = cards { now * 2 }
+        val listed = cards.list(dir, cache, unlimited) { card, read -> texts.offer(card, read) }
+        // The same read from its file and, in a new process, from the cache file, which stays small.
+        assertTrue("${cache.file.length()}", cache.file.length() < 10_000L)
+        val again = cards { now * 2 }
+        for (list in listOf(listed, again.list(dir, cache, unlimited))) {
+            val card = list.single { it.id == "big" }
+            assertEquals(big.title.take(LibraryCards.MAX_TITLE_CHARS - 1) + "…", card.title)
+            assertEquals(big.tags.take(card.tags.size), card.tags)
+            val chars = card.tags.sumOf { it.length }
+            assertTrue("$chars", chars <= LibraryCards.MAX_TAGS_CHARS)
+            assertTrue("$chars", chars + big.tags[card.tags.size].length > LibraryCards.MAX_TAGS_CHARS)
+        }
+        assertEquals(0, again.lastRead)
+        // The search reads the file's own words.
+        for (typed in listOf("aardvark", "tag number 99999")) {
+            assertEquals(listOf("big"), texts.search(listed, typed, { null }) { false }!!.matched.map { it.id })
+        }
+        // And so does a scan, for this meeting only.
+        val seen = HashMap<String, Meeting>()
+        cards.forEach(dir, cache, unlimited, MeetingStore.HEADER_FIELDS + "tags", { false }) { m, _ -> seen[m.id] = m }
+        assertEquals(setOf("m0", "m1", "m2", "big"), seen.keys)
+        assertEquals(big.title, seen.getValue("big").title)
+        assertEquals(big.tags, seen.getValue("big").tags)
+        assertEquals(listOf("big"), seen.values.filter { it.listed == null }.map { it.id })
+        assertEquals(before, file.readText())
+    }
+
+    @Test
+    fun aSeriesWithALongNameIsStillFoundForTheBrief() {
+        val dir = folder.newFolder("meetings")
+        library(dir, 5, 22)
+        // Alike in all that a card shows of them.
+        val name = "Quarterly planning ".repeat(40)
+        for ((id, title) in listOf("a" to "$name north 1", "b" to "$name north 2", "c" to "$name south")) {
+            val m = Meeting(id = id, title = title, createdAtMs = now)
+            assertTrue(AtomicJson.write(dir, "$id.json", m.toJson().toString()))
+        }
+        val cards = cards()
+        val untitled = MeetingGroups.Untitled({ "Recording $it" })
+        val found = PreMeetingBriefActivity.seriesIn(MeetingGroups.normalizeTitle("$name north"), untitled) { fields, needsFile, visit ->
+            cards.forEach(dir, null, unlimited, fields + "id", needsFile, visit)
+        }
+        assertEquals(setOf("a", "b"), found.map { it.id }.toSet())
     }
 
     @Test
@@ -653,6 +791,50 @@ class LibraryReadTest {
     }
 
     @Test
+    fun aCacheFileThatCannotBeWrittenAgainGoesWithTheTitlesInIt() {
+        val drops = listOf<(LibraryCards, File, LibraryCards.CacheFile) -> Unit>(
+            { cards, dir, cache -> cards.forgetMissing(dir, cache) },
+            { cards, _, cache -> cards.forget("m1.json", cache) },
+            { cards, dir, cache -> cards.list(dir, cache, unlimited) }
+        )
+        for ((round, drop) in drops.withIndex()) {
+            val dir = folder.newFolder("meetings$round")
+            library(dir, 3, 4)
+            val cache = LibraryCards.CacheFile(File(folder.root, "cards$round"), 1L)
+            val cards = cards { now * 2 }
+            cards.list(dir, cache, unlimited)
+            assertEquals(3, LibraryCards.decode(cache.file.readBytes(), 1L)!!.size)
+            // As on a full phone, no save can write its temporary file.
+            assertTrue(File(cache.tmp, "in the way").mkdirs())
+            File(dir, "m1.json").delete()
+            drop(cards, dir, cache)
+            assertFalse("round $round", cache.file.exists())
+            cards.list(dir, cache, unlimited)
+            assertFalse("round $round", cache.file.exists())
+            // With room again the next list writes the cards it has, though no meeting changed.
+            assertTrue(cache.tmp.deleteRecursively())
+            assertEquals(setOf("m0", "m2"), cards.list(dir, cache, unlimited).map { it.id }.toSet())
+            assertEquals(0, cards.lastRead)
+            assertEquals(setOf("m0.json", "m2.json"), LibraryCards.decode(cache.file.readBytes(), 1L)!!.keys)
+        }
+    }
+
+    @Test
+    fun cardsThatCouldNotBePutInPlaceAreWrittenByTheNextList() {
+        val dir = folder.newFolder("meetings")
+        library(dir, 2, 4)
+        val cache = LibraryCards.CacheFile(File(folder.root, "cards"), 1L)
+        val cards = cards { now * 2 }
+        assertTrue(File(cache.file, "in the way").mkdirs())
+        assertEquals(2, cards.list(dir, cache, unlimited).size)
+        assertFalse(cache.tmp.exists())
+        assertTrue(cache.file.deleteRecursively())
+        cards.list(dir, cache, unlimited)
+        assertEquals(0, cards.lastRead)
+        assertEquals(2, LibraryCards.decode(cache.file.readBytes(), 1L)!!.size)
+    }
+
+    @Test
     fun aMeetingMovedOutLeavesTheCacheFileAtTheNextList() {
         val dir = folder.newFolder("meetings")
         library(dir, 3, 15)
@@ -776,7 +958,7 @@ class LibraryReadTest {
 
     @Test
     fun homeSearchKeepsTextByTheFileItsCardCameFrom() {
-        // Two files carrying one id (only a crafted library has that).
+        // Two cards with one id: no list gives them (MeetingFiles.own), and neither text would answer for the other.
         val a = Meeting(id = "x", title = "alpha", createdAtMs = now)
         val b = Meeting(id = "x", title = "beta", createdAtMs = now)
         val cards = listOf(card(a, 1L, "a.json"), card(b, 2L, "b.json"))

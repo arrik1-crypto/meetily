@@ -10,6 +10,7 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.color.MaterialColors
 import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.search.FilterChips
 import com.meetily.mobile.search.HomeSearch
 import java.text.DateFormat
 import java.util.Calendar
@@ -207,7 +208,7 @@ class MeetingAdapter(
         }
         if (meeting.hasSummary()) parts.add(res.getString(R.string.platform_home_summary_ready))
         if (meeting.tags.isNotEmpty()) {
-            parts.add(meeting.tags.joinToString(" ") { "#$it" })
+            parts.add(FilterChips.tagLine(meeting.tags))
         }
         if (parts.isEmpty()) parts.add(res.getString(R.string.platform_home_notes_only))
         return parts.joinToString(" · ")

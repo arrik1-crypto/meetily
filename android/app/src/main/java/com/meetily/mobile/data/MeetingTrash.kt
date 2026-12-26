@@ -125,11 +125,12 @@ class MeetingTrash(private val context: Context) {
      * The tasks with a reminder of every meeting here, by meeting id. A
      * build before this one kept their alarms when it moved a meeting here,
      * and the first start after the update cancels them
-     * (Reminders.rescheduleAllIfCleared). Reads every file here.
+     * (Reminders.rescheduleAllIfCleared). Reads every file here, each only
+     * when its turn comes, so one meeting's tasks are held at a time.
      */
     @WorkerThread
-    fun remindedTasks(): Map<String, List<String>> =
-        folder.all().associate { entry ->
+    fun remindedTasks(): Sequence<Pair<String, List<String>>> =
+        folder.all().asSequence().map { entry ->
             entry.id to folder.read(entry, ACTION_ITEMS)?.actionItems.orEmpty()
                 .filter { it.remindAtMs != null }.map { it.task }
         }
@@ -161,7 +162,10 @@ class MeetingTrash(private val context: Context) {
 
     /**
      * Puts [entry]'s meeting back in the library, with its files as they
-     * were. Its queued work stays dropped; [undo] is the exception.
+     * were. Its queued work stays dropped; [undo] is the exception. A file
+     * that states another meeting's id is not put back ([Restore.FAILED]):
+     * the library would not show it (MeetingFiles.own), and here it can
+     * still be erased.
      */
     @WorkerThread
     fun restore(entry: Trash.Entry): Restore {
@@ -170,6 +174,7 @@ class MeetingTrash(private val context: Context) {
             if (!file.isFile) return Restore.GONE
             val store = MeetingStore(context)
             if (store.exists(entry.id)) return Restore.IN_LIBRARY
+            if (statesAnother(folder, entry)) return Restore.FAILED
             if (!store.moveIn(file, entry.id)) return Restore.FAILED
             changes++
             return Restore.RESTORED
@@ -406,6 +411,19 @@ class MeetingTrash(private val context: Context) {
          */
         fun hadReminders(items: List<ActionItem>?): Boolean =
             items == null || items.any { it.remindAtMs != null && !it.done }
+
+        /**
+         * Whether [entry]'s file in [folder] states another id than the one
+         * it is kept under. Only the id is read; where that fails, because
+         * the file is not as this app writes one, it is read whole as
+         * MeetingStore.load reads it, which accepts more. False for a
+         * damaged file that neither can read: it goes back as it is. Pure
+         * apart from reading the file; unit-tested.
+         */
+        internal fun statesAnother(folder: Trash.Folder, entry: Trash.Entry): Boolean {
+            val meeting = folder.read(entry, emptySet()) ?: folder.read(entry, null)
+            return meeting != null && meeting.id != entry.id
+        }
 
         /**
          * One move, restore or erase at a time, process-wide: a restore must

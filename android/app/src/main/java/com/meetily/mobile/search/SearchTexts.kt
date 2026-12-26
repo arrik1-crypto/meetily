@@ -1,6 +1,7 @@
 package com.meetily.mobile.search
 
 import android.content.ComponentCallbacks2
+import com.meetily.mobile.data.LightJson
 import com.meetily.mobile.data.Meeting
 
 /**
@@ -196,12 +197,46 @@ class SearchTexts(private val budgetBytes: Long) {
                 level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
 
         /**
-         * Roughly what keeping [meeting] and its [indexed] text costs, in
-         * bytes: measured on the JVM at about three bytes per character of
-         * text plus the objects of each line.
+         * What keeping [meeting] and its [indexed] text costs, in bytes, as
+         * Android's runtime lays it out: the characters of every text and
+         * the objects of every line and entry. All that the light copy
+         * holds counts, searched or not: a meeting can have any number of
+         * any of it (a restored backup brings what its file says), and what
+         * did not count was kept on top of the budget.
          */
-        fun costOf(meeting: Meeting, indexed: HomeSearch.Indexed): Long =
-            3L * indexed.blob.length + 80L * meeting.segments.size
+        fun costOf(meeting: Meeting, indexed: HomeSearch.Indexed): Long {
+            var cost = MEETING_BYTES + LightJson.bytesOf(indexed.blob)
+            fun hold(objects: Long, vararg texts: String?) {
+                cost += objects
+                for (text in texts) if (text != null) cost += LightJson.bytesOf(text)
+            }
+            hold(
+                0L, meeting.id, meeting.title, meeting.notes, meeting.notesOriginal, meeting.summary,
+                meeting.audioFile, meeting.clearVoiceFile, meeting.transcriptModel, meeting.summaryTemplate,
+                meeting.summaryModel, meeting.summaryLanguage, meeting.language, meeting.actionItemsTemplate,
+                meeting.actionItemsModel, meeting.followsEvent?.title
+            )
+            for (line in meeting.segments) hold(LINE_BYTES, line.text, line.speaker)
+            for (saved in meeting.summaries) hold(LINE_BYTES, saved.text, saved.template, saved.model, saved.language)
+            for (item in meeting.actionItems) hold(ENTRY_BYTES, item.task, item.owner)
+            for (asked in meeting.qa) hold(ENTRY_BYTES, asked.question, asked.answer)
+            for (name in meeting.attendees) hold(ENTRY_BYTES, name)
+            for (tag in meeting.tags) hold(ENTRY_BYTES, tag)
+            for (name in meeting.photos) hold(ENTRY_BYTES, name)
+            for ((name, text) in meeting.photoTexts) hold(ENTRY_BYTES, name, text)
+            for (attachment in meeting.attachmentsList) hold(ENTRY_BYTES, attachment.file, attachment.name)
+            for (chapter in meeting.chapters) hold(ENTRY_BYTES, chapter.title)
+            return cost + ENTRY_BYTES * meeting.highlightMarksMs.size
+        }
+
+        /** The most the objects of one meeting take without its texts, lines and entries, their place here included. */
+        private const val MEETING_BYTES = 1_000L
+
+        /** The same of one transcript line, or of one summary kept from another template. */
+        private const val LINE_BYTES = 150L
+
+        /** The same of one entry of any other list. */
+        private const val ENTRY_BYTES = 100L
 
         /** The file a card was read from; a copy that is not a card, by its id. */
         private fun keyOf(card: Meeting): String = card.listed?.fileName ?: "${card.id}.json"
