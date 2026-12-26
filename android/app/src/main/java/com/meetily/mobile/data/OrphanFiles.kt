@@ -79,7 +79,7 @@ object OrphanFiles {
      */
     fun references(meetingsDir: File, trashDir: File): References? {
         val ids = HashSet<String>()
-        var held = Trash.Held()
+        val held = Trash.HeldByAll()
         val library = meetingsDir.listFiles() ?: return null
         for (file in library) {
             if (!file.name.endsWith(MEETING_SUFFIX)) continue
@@ -87,7 +87,7 @@ object OrphanFiles {
             val meeting = read(file) ?: return null
             ids.add(file.name.removeSuffix(MEETING_SUFFIX))
             ids.add(meeting.id)
-            held += Trash.heldBy(meeting)
+            held.add(meeting)
         }
         if (trashDir.exists()) {
             val names = trashDir.list() ?: return null
@@ -99,10 +99,10 @@ object OrphanFiles {
                 val meeting = read(file) ?: return null
                 ids.add(entry.id)
                 ids.add(meeting.id)
-                held += Trash.heldBy(meeting)
+                held.add(meeting)
             }
         }
-        return References(ids, held)
+        return References(ids, held.held())
     }
 
     /**
@@ -111,17 +111,12 @@ object OrphanFiles {
      * (MeetingTrash.held), whatever a meeting there names as well.
      */
     fun namedIn(meetingsDir: File): Trash.Held {
-        val audio = HashSet<String>()
-        val photos = HashSet<String>()
-        val attachments = HashSet<String>()
+        val held = Trash.HeldByAll()
         for (file in meetingsDir.listFiles().orEmpty()) {
             if (!file.isFile || !file.name.endsWith(MEETING_SUFFIX)) continue
-            val held = Trash.heldBy(read(file) ?: continue)
-            audio.addAll(held.audio)
-            photos.addAll(held.photos)
-            attachments.addAll(held.attachments)
+            held.add(read(file) ?: continue)
         }
-        return Trash.Held(audio, photos, attachments)
+        return held.held()
     }
 
     /**

@@ -68,7 +68,7 @@ class OrphanFilesTest {
 
     private fun refsOf(vararg meetings: Meeting, extraIds: Set<String> = emptySet()) = OrphanFiles.References(
         meetings.mapTo(HashSet()) { it.id } + extraIds,
-        meetings.fold(Trash.Held()) { held, m -> held + Trash.heldBy(m) }
+        Trash.HeldByAll().apply { meetings.forEach(::add) }.held()
     )
 
     private val noClaims = OrphanFiles.Claims(emptySet(), emptySet())
@@ -577,6 +577,17 @@ class OrphanFilesTest {
         write(root, "outside.m4a")
         assertFalse(OrphanFiles.deleteIfUnchanged(audio, Listed("../outside.m4a", old, 12L), now))
         assertTrue(File(root, "outside.m4a").exists())
+    }
+
+    @Test(timeout = 20_000)
+    fun theFilesOfManyMeetingsAreGatheredInOneGo() {
+        val all = Trash.HeldByAll()
+        repeat(60_000) { n -> all.add(meeting("m$n", audio = "m$n.m4a", photos = listOf("p$n.jpg"))) }
+        val held = all.held()
+        assertEquals(60_000, held.photos.size)
+        // Each recording with its waveform and its clear-voice copy.
+        assertEquals(180_000, held.audio.size)
+        assertEquals(Trash.Held(), Trash.HeldByAll().held())
     }
 
     @Test

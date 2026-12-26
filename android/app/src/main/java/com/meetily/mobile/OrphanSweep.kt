@@ -111,7 +111,7 @@ object OrphanSweep {
     private fun named(app: Context): Trash.Held? {
         val claims = claims(app, JobQueue.raw(app)) ?: return null
         val refs = MeetingTrash(app).references() ?: return null
-        return refs.held + Trash.Held(audio = claims.names)
+        return Trash.Held(refs.held.audio + claims.names, refs.held.photos, refs.held.attachments)
     }
 
     private fun claims(app: Context, jobsRaw: String): OrphanFiles.Claims? {

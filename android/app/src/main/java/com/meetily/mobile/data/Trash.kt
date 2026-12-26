@@ -193,9 +193,26 @@ object Trash {
         val audio: Set<String> = emptySet(),
         val photos: Set<String> = emptySet(),
         val attachments: Set<String> = emptySet()
-    ) {
-        operator fun plus(other: Held): Held =
-            Held(audio + other.audio, photos + other.photos, attachments + other.attachments)
+    )
+
+    /**
+     * What several meetings name together, added one meeting at a time to
+     * the same three sets: a new copy of all names for each meeting took
+     * time that grew with the square of their number.
+     */
+    class HeldByAll {
+        private val audio = HashSet<String>()
+        private val photos = HashSet<String>()
+        private val attachments = HashSet<String>()
+
+        fun add(meeting: Meeting) {
+            val held = heldBy(meeting)
+            audio.addAll(held.audio)
+            photos.addAll(held.photos)
+            attachments.addAll(held.attachments)
+        }
+
+        fun held(): Held = Held(audio, photos, attachments)
     }
 
     /**

@@ -356,13 +356,14 @@ class MeetingTrash(private val context: Context) {
     @WorkerThread
     fun held(): Trash.Held {
         val store = MeetingStore(context)
-        var held = Trash.Held()
+        val here = Trash.HeldByAll()
         for (entry in folder.all()) {
             if (store.exists(entry.id)) continue
             val meeting = folder.read(entry) ?: continue
             if (store.exists(meeting.id)) continue
-            held += Trash.heldBy(meeting)
+            here.add(meeting)
         }
+        val held = here.held()
         if (held == Trash.Held()) return held
         val library = OrphanFiles.namedIn(File(context.filesDir, "meetings"))
         return Trash.Held(
