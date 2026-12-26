@@ -700,9 +700,9 @@ class MeetingStore(context: Context) {
          * The longest meeting file the home list reads ([listCards]): a
          * sixteenth of the heap the app may use ([heapBytes]), never more
          * than a restore accepts. Reading a file takes several times its
-         * size in memory for a moment (a 5.4 MB caption meeting about 67 MB
-         * on the JVM); a longer one is left out of the list and its search
-         * and counted in the home screen's log line. The app itself can
+         * size in memory for a moment (a 5.4 MB caption meeting needs a heap
+         * of 29 MB on the JVM); a longer one is left out of the list and its
+         * search and counted in the home screen's log line. The app itself can
          * write one that long: a 4 MB caption import made of escaped
          * characters becomes a meeting file of 8 to 24 MB, which a phone
          * whose heap limit is under sixteen times that leaves out. Pure;

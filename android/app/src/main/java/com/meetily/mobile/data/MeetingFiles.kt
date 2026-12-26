@@ -26,19 +26,23 @@ internal object MeetingFiles {
      * Files longer than this are read one at a time across the process
      * ([largeReads]): a thirty-second of the heap the app may use. Reading
      * a file takes several times its size in memory for a moment (a 5.4 MB
-     * caption meeting about 67 MB on the JVM), and the home list and the
-     * home search read on threads of their own.
+     * caption meeting needs a heap of 29 MB on the JVM), and the home list
+     * and the home search read on threads of their own.
      */
     val LARGE_READ_BYTES: Long = Runtime.getRuntime().maxMemory() / 32
 
     /**
      * The most memory that what is read of one file may take
      * (LightJson.parse): a sixth of the heap the app may use, beside the
-     * home list and the text kept for its search. A file that would take
-     * more counts as one that cannot be read, so it is not listed. An hour
-     * of transcript takes under a megabyte of it, a whole day of one fits a
-     * phone that gives an app 128 MB, and the word timings, which are left
-     * out, take none.
+     * text kept for the home search (a quarter) and the home list (an
+     * eighth at most once a restore has added to it,
+     * BackupManager.MAX_CARDS_BYTES). A file that would take more counts as
+     * one that cannot be read, so it is not listed. An hour of transcript
+     * takes about a quarter of a megabyte, and a caption file at the share
+     * limit about 11, which fits a phone that gives an app 80 MB; the word
+     * timings, which are left out, take none. A restore does not ask for
+     * it: a meeting this phone cannot list is still in its next backup, for
+     * one that can.
      */
     val MAX_TREE_BYTES: Long = Runtime.getRuntime().maxMemory() / 6
 
@@ -114,7 +118,7 @@ internal object MeetingFiles {
     }
 
     private fun parse(file: File, keepTop: Set<String>?): Meeting =
-        own(file, Meeting.fromJson(LightJson.parse(file.readText(), keepTop, WORD_TIMINGS, MAX_TREE_BYTES)))
+        own(file, Meeting.fromJson(LightJson.parse(file.readText(), keepTop, WORD_TIMINGS, MAX_TREE_BYTES, true)))
             .also { it.loadedPartially = true }
 
     /**

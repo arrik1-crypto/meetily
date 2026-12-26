@@ -60,13 +60,19 @@ internal object LightJson {
      * JSONObject(text) reads as something else ([readObject], [skipValue]),
      * and when what is read would take more than [maxBytes] of memory
      * ([Tokens]).
+     *
+     * With [makeLines], for Meeting.fromJson only, each transcript line is
+     * made into its TranscriptSegment as soon as it is read, which takes
+     * less than half the memory. For a caller that drops the word timings:
+     * they are not counted.
      */
     fun parse(
         text: String,
         keepTop: Set<String>?,
         drop: Set<String>,
-        maxBytes: Long = Long.MAX_VALUE
-    ): JSONObject = readObject(Tokens(text, maxBytes), keepTop, drop)
+        maxBytes: Long = Long.MAX_VALUE,
+        makeLines: Boolean = false
+    ): JSONObject = readObject(Tokens(text, maxBytes, makeLines), keepTop, drop)
 
     /**
      * The top-level members named in [keys], read from the start of [text]
@@ -85,12 +91,27 @@ internal object LightJson {
      * two can take two hundred bytes, so how long a file is does not say
      * what reading it takes. What is skipped takes nothing.
      */
-    private class Tokens(text: String, private var left: Long = Long.MAX_VALUE) : JSONTokener(text) {
+    private class Tokens(
+        text: String,
+        private var left: Long = Long.MAX_VALUE,
+        val makeLines: Boolean = false
+    ) : JSONTokener(text) {
         /** Counts [bytes] more, and the characters of [text]. */
         fun spend(bytes: Int, text: String? = null) {
             left -= bytes
             if (text != null) left -= bytesOf(text)
             if (left < 0) throw JSONException("Takes more memory than it may")
+        }
+
+        /** The transcript line made of the object that [read] reads, counted in its place: the object is not kept. */
+        fun line(read: () -> Any): TranscriptSegment {
+            val before = left
+            val written = read() as? JSONObject ?: throw syntaxError("Expected a line")
+            val line = Meeting.segmentFromJson(written)
+            left = before
+            spend(LINE_BYTES, line.text)
+            line.speaker?.let { spend(VALUE_BYTES, it) }
+            return line
         }
 
         /** Without the text read, which JSONTokener's own has: several copies of a long file at once. */
@@ -104,6 +125,9 @@ internal object LightJson {
     /** What it counts for an array with room for its values, and for each string or number. */
     private const val ARRAY_BYTES = 100
     private const val VALUE_BYTES = 32
+
+    /** And for a transcript line made of its object, beside the characters of its text, with its place in two lists. */
+    private const val LINE_BYTES = 130
 
     /**
      * What the characters of [text] take in memory on Android: a byte each
@@ -153,7 +177,7 @@ internal object LightJson {
             } else {
                 if (out.has(key)) throw t.syntaxError("Member comes twice")
                 t.spend(MEMBER_BYTES, key)
-                out.put(key, readValue(t, drop, depth))
+                out.put(key, readValue(t, drop, depth, lines = t.makeLines && depth == 1 && key == "segments"))
                 if (stopWhenKept && keep != null && out.length() == keep.size) return out
             }
             when (t.nextClean()) {
@@ -164,7 +188,7 @@ internal object LightJson {
         }
     }
 
-    private fun readArray(t: Tokens, drop: Set<String>, depth: Int): JSONArray {
+    private fun readArray(t: Tokens, drop: Set<String>, depth: Int, lines: Boolean): JSONArray {
         if (depth > MAX_DEPTH) throw t.syntaxError("Nested too deeply")
         if (t.nextClean() != '[') throw t.syntaxError("Expected [")
         t.spend(ARRAY_BYTES)
@@ -172,7 +196,7 @@ internal object LightJson {
         if (t.nextClean() == ']') return out
         t.back()
         while (true) {
-            out.put(readValue(t, drop, depth))
+            out.put(if (lines) t.line { readValue(t, drop, depth) } else readValue(t, drop, depth))
             when (t.nextClean()) {
                 ',' -> continue
                 ']' -> return out
@@ -181,13 +205,16 @@ internal object LightJson {
         }
     }
 
-    /** The value at the tokenizer, inside an object or array at level [depth]. */
-    private fun readValue(t: Tokens, drop: Set<String>, depth: Int): Any {
+    /**
+     * The value at the tokenizer, inside an object or array at level
+     * [depth]; [lines] says that it is a transcript whose lines are made.
+     */
+    private fun readValue(t: Tokens, drop: Set<String>, depth: Int, lines: Boolean = false): Any {
         val c = t.nextClean()
         t.back()
         return when (c) {
             '{' -> readObject(t, null, drop, depth = depth + 1)
-            '[' -> readArray(t, drop, depth + 1)
+            '[' -> readArray(t, drop, depth + 1, lines)
             // Strings, numbers, true/false/null: the tokenizer's own reading.
             else -> t.nextValue().also { t.spend(VALUE_BYTES, it as? String) }
         }

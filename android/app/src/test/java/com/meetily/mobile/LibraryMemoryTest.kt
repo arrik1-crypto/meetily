@@ -12,6 +12,7 @@ import com.meetily.mobile.data.MeetingFiles
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.QaEntry
 import com.meetily.mobile.data.SavedSummary
+import com.meetily.mobile.data.SubtitleImport
 import com.meetily.mobile.data.TranscriptSegment
 import com.meetily.mobile.data.WordStamp
 import com.meetily.mobile.search.HomeSearch
@@ -192,13 +193,13 @@ class LibraryMemoryTest {
     }
 
     /** The least LightJson.parse has to be allowed to read [text]. */
-    private fun leastFor(text: String): Long {
+    private fun leastFor(text: String, makeLines: Boolean = false): Long {
         var no = 0L
         var yes = 1L shl 32
         while (yes - no > 1) {
             val limit = (no + yes) / 2
             try {
-                LightJson.parse(text, null, words, limit)
+                LightJson.parse(text, null, words, limit, makeLines)
                 yes = limit
             } catch (_: JSONException) {
                 no = limit
@@ -221,6 +222,17 @@ class LibraryMemoryTest {
             val counted = leastFor(text)
             assertTrue("${value.take(20)}: $counted for $holds bytes", counted in holds..3 * holds)
         }
+        // And the lines of a transcript, made as they are read, until the meeting has them.
+        for (line in listOf(
+            "{}", "{\"text\":\"a\"}", "{\"t\":1700000000000,\"text\":\"${"x".repeat(60)}\",\"speaker\":\"Anna\",\"cluster\":900,\"audioMs\":5000}",
+            "{\"text\":\"ł\",\"speaker\":\"${"ł".repeat(60)}\"}", "{\"x\":[{},{}],\"words\":[[0,\"a\"]],\"text\":{\"a\":[1,2]}}"
+        )) {
+            val text = "{\"id\":\"m\",\"segments\":[" + "$line,".repeat(3_000) + "{}]}"
+            val read = LightJson.parse(text, null, words, makeLines = true)
+            val holds = held(read, Meeting.fromJson(read))
+            val counted = leastFor(text, makeLines = true)
+            assertTrue("$line: $counted for $holds bytes", counted in holds..3 * holds)
+        }
     }
 
     @Test
@@ -240,6 +252,22 @@ class LibraryMemoryTest {
         assertEquals(24 * 900, LightJson.parse(day, null, words, (96L shl 20) / 6).getJSONArray("segments").length())
     }
 
+    /** Caption files as long as an import may be: of very many short cues, and of few long ones. */
+    @Test
+    fun aCaptionFileAtTheShareLimitIsReadOnAPhoneWithLittleMemory() {
+        for (said in listOf("Anna: so", "Caption speaker 7: seven words of a caption, or eight", "ł".repeat(80), "Anna: " + "ł ".repeat(200))) {
+            val cue = "00:00:01.000 --> 00:00:03.000\n$said\n\n"
+            val count = minOf(SubtitleImport.MAX_BYTES / cue.toByteArray().size, SubtitleImport.MAX_LINES / 3) - 1
+            val file = ("WEBVTT\n\n" + cue.repeat(count)).toByteArray()
+            val cues = (SubtitleImport.parse(file) as SubtitleImport.Result.Ok).cues
+            assertEquals(count, cues.size)
+            val text = SubtitleImport.toMeeting("m", "Captions", cues, 1_800_000_000_000L).toJson().toString()
+            // A sixth of the least an app is given.
+            val read = Meeting.fromJson(LightJson.parse(text, null, words, (80L shl 20) / 6, makeLines = true))
+            assertEquals(count, read.segments.size)
+        }
+    }
+
     @Test
     fun aFileThatWouldTakeTooMuchMemoryIsNotListed_andTheOthersAre() {
         val dir = folder.newFolder("meetings")
@@ -257,21 +285,26 @@ class LibraryMemoryTest {
         }
         assertTrue(file.length() < MeetingStore.maxListedBytes())
         val length = file.length()
+        // As many transcript lines take less, made as they are read.
+        val lines = Meeting(id = "m3", title = "Plan 3", createdAtMs = 1_003L).toJson().toString()
+        val empty = ",{}".repeat((MeetingFiles.MAX_TREE_BYTES / 150).toInt())
+        assertTrue("\"segments\":[]" in lines)
+        File(dir, "m3.json").writeText(lines.replace("\"segments\":[]", "\"segments\":[{}$empty]"))
         for (other in dir.listFiles()!!) other.setLastModified(1_000L)
         val cache = LibraryCards.CacheFile(File(folder.root, "cards"), 1L)
         val cards = LibraryCards()
-        assertEquals(listOf("m2", "m1", "m0"), cards.list(dir, cache, MeetingStore.maxListedBytes()).map { it.id })
-        assertEquals(4, cards.lastRead)
+        assertEquals(listOf("m3", "m2", "m1", "m0"), cards.list(dir, cache, MeetingStore.maxListedBytes()).map { it.id })
+        assertEquals(5, cards.lastRead)
         // Settled: the next lists do not read it again, in this process and in the next.
-        assertEquals(3, cards.list(dir, cache, MeetingStore.maxListedBytes()).size)
+        assertEquals(4, cards.list(dir, cache, MeetingStore.maxListedBytes()).size)
         assertEquals(0, cards.lastRead)
         val again = LibraryCards()
-        assertEquals(3, again.list(dir, cache, MeetingStore.maxListedBytes()).size)
+        assertEquals(4, again.list(dir, cache, MeetingStore.maxListedBytes()).size)
         assertEquals(0, again.lastRead)
         // A reader that does not need what is in it still meets it, and the file stays.
         val seen = HashSet<String>()
         cards.forEach(dir, cache, MeetingStore.maxListedBytes(), MeetingStore.ACTION_FIELDS, { false }) { m, _ -> seen.add(m.id) }
-        assertEquals(setOf("m0", "m1", "m2", "big"), seen)
+        assertEquals(setOf("m0", "m1", "m2", "m3", "big"), seen)
         assertEquals(length, file.length())
     }
 
