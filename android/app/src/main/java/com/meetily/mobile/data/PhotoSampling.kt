@@ -43,9 +43,11 @@ object PhotoSampling {
 
     /**
      * [sample], doubled until a [width] x [height] image has at most
-     * [MAX_PIXELS] left. An ordinary photo has fewer already; one hundreds
-     * of times longer than wide fills a thumbnail only at its full size, and
-     * is shown less sharp instead.
+     * [MAX_PIXELS] left. An ordinary photo has fewer already in a thumbnail
+     * and in the full view of a phone. In the full view of a large tablet
+     * some, such as one of 16 million pixels, are sampled once more, which
+     * hardly shows. A picture hundreds of times longer than wide fills a
+     * thumbnail only at its full size, and is shown less sharp instead.
      */
     fun withinLimit(width: Int, height: Int, sample: Int): Int {
         var within = sample

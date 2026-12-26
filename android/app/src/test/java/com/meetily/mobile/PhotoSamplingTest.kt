@@ -89,6 +89,21 @@ class PhotoSamplingTest {
     }
 
     @Test
+    fun aPhotoOf16MillionPixelsIsSampledMoreOnlyInTheFullViewOfALargeTablet() {
+        fun filling(rw: Int, rh: Int) = PhotoSampling.inSampleSizeToFit(4608, 3456, rw, rh)
+        fun sample(rw: Int, rh: Int) = PhotoSampling.withinLimit(4608, 3456, filling(rw, rh))
+        // Phones and one that unfolds, upright and on their side.
+        for ((rw, rh) in listOf(1080 to 2400, 1440 to 3120, 1812 to 2176)) {
+            assertEquals("$rw x $rh", filling(rw, rh), sample(rw, rh))
+            assertEquals("$rh x $rw", filling(rh, rw), sample(rh, rw))
+        }
+        assertEquals(1, filling(2960, 1848))
+        assertEquals(2, sample(2960, 1848))
+        // Shown there at up to 2464 x 1848, and nearly as many are left.
+        assertTrue(3456 / sample(2960, 1848) >= 1848 * 9 / 10)
+    }
+
+    @Test
     fun cacheIsASixteenthOfTheHeapWithAFloor() {
         assertEquals(16 * 1024, PhotoSampling.cacheSizeKb(256L * 1024 * 1024))
         assertEquals(1024, PhotoSampling.cacheSizeKb(1024L * 1024))
