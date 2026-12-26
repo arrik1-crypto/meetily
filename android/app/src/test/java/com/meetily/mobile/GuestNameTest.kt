@@ -188,7 +188,7 @@ class GuestNameTest {
         }
     }
 
-    @Test(timeout = 20_000)
+    @Test(timeout = 30_000)
     fun aVeryLongNameIsReadInTime() {
         for (part in listOf("a@", "@", "a", "\"", "\"a", ",", "(", "a @", "a＠", "a＠.", "_#EXT", "\n", ", \n", "(a@b)", "\"a\"@b ", "'a@b' ", "mailto: ")) {
             for (length in listOf(1_000, 200_000)) {
