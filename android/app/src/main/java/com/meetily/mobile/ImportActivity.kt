@@ -536,8 +536,7 @@ class ImportActivity : AppCompatActivity() {
     /**
      * One shared or picked file: its name and what it is (ImportBatch.kindOf).
      * [silent]: the app that has it stopped answering (ForeignSource), so it
-     * is asked for nothing more, and the file is listed as one that could not
-     * be read.
+     * is asked for nothing more, and the file is listed as left out for that.
      */
     private class Picked(
         val uri: Uri,
@@ -546,9 +545,19 @@ class ImportActivity : AppCompatActivity() {
         val silent: Boolean = false
     )
 
-    /** For a file whose app stopped answering. */
-    private fun refuseUnreadable() =
-        refuse(getString(R.string.import_failed, getString(R.string.import_sub_unreadable)))
+    /**
+     * For a file whose app stopped answering. In the dialog a batch ends
+     * with: from Android 12 a toast shows two lines at most, and what to do
+     * about it comes after those.
+     */
+    private fun refuseUnreadable() {
+        val text = getString(R.string.import_failed, getString(R.string.import_source_silent))
+        if (isFinishing || isDestroyed) {
+            Toast.makeText(applicationContext, text, Toast.LENGTH_LONG).show()
+        } else {
+            showSummary(text, offerSettings = false)
+        }
+    }
 
     /**
      * What each file is comes first, off the main thread: its name and type
@@ -800,7 +809,7 @@ class ImportActivity : AppCompatActivity() {
     private fun startImport(uri: Uri, name: String, modelKey: String) {
         if (abandoned) return
         started = true
-        val onQueued: (ImportQueue.Result) -> Unit = { result ->
+        val onQueued: (ImportQueue.Result) -> Unit = onQueued@{ result ->
             queueing = false
             when (result) {
                 ImportQueue.Result.QUEUED -> {
@@ -819,6 +828,10 @@ class ImportActivity : AppCompatActivity() {
                 ImportQueue.Result.FAILED -> Toast.makeText(
                     this, R.string.import_queue_failed, Toast.LENGTH_LONG
                 ).show()
+                ImportQueue.Result.SILENT -> {
+                    refuseUnreadable()
+                    return@onQueued
+                }
                 ImportQueue.Result.NO_SOUND -> Toast.makeText(
                     this, R.string.import_video_no_sound, Toast.LENGTH_LONG
                 ).show()
@@ -981,7 +994,7 @@ class ImportActivity : AppCompatActivity() {
         val app = applicationContext
         val outcomes = arrayOfNulls<Outcome>(files.size)
         for ((i, file) in files.withIndex()) {
-            if (file.silent) outcomes[i] = Outcome.Queued(ImportQueue.Result.FAILED)
+            if (file.silent) outcomes[i] = Outcome.Queued(ImportQueue.Result.SILENT)
         }
         progress.isIndeterminate = false
         progress.progress = 0
@@ -1014,6 +1027,9 @@ class ImportActivity : AppCompatActivity() {
                     is SubtitleFiles.Outcome.Cancelled -> Unit
                     is SubtitleFiles.Outcome.OverBatchLimit ->
                         outcomes[i] = Outcome.LeftOut(ImportBatch.CaptionLimit.TOO_MUCH)
+                    // Listed with the recordings of an app that stopped answering.
+                    is SubtitleFiles.Outcome.Silent ->
+                        outcomes[i] = Outcome.Queued(ImportQueue.Result.SILENT)
                     else -> {
                         if (result is SubtitleFiles.Outcome.Imported) {
                             usedBytes += result.bytes
@@ -1095,8 +1111,8 @@ class ImportActivity : AppCompatActivity() {
     /**
      * Says what became of every file. One caption file on its own opens its
      * meeting, as an import does; one file that could not be used says why
-     * in a toast; anything more is a summary that names the files left out
-     * and why.
+     * in a toast ([refuseUnreadable] when its app stopped answering);
+     * anything more is a summary that names the files left out and why.
      */
     private fun finishBatch(
         run: BatchRun,
@@ -1135,7 +1151,7 @@ class ImportActivity : AppCompatActivity() {
                     }
                     is SubtitleFiles.Outcome.Failed ->
                         getString(R.string.import_sub_failed_one, only.name, r.reason)
-                    // Neither is kept as a caption outcome (runBatch).
+                    // No other is kept as a caption outcome (runBatch).
                     else -> null
                 }
                 // One file alone is within what a launch may bring, so this
@@ -1147,7 +1163,11 @@ class ImportActivity : AppCompatActivity() {
                 } else {
                     null
                 }
-                is Outcome.Queued -> null
+                // Never queued, being a caption file: its app stopped answering.
+                is Outcome.Queued -> {
+                    refuseUnreadable()
+                    return
+                }
             }
             message?.let { Toast.makeText(applicationContext, it, Toast.LENGTH_LONG).show() }
             if (!gone) finish()
@@ -1221,6 +1241,7 @@ class ImportActivity : AppCompatActivity() {
         val noSound = mutableListOf<String>()
         val noSpace = mutableListOf<String>()
         val unreadable = mutableListOf<String>()
+        val silent = mutableListOf<String>()
         val unsupported = mutableListOf<String>()
         val noModel = mutableListOf<String>()
         val cancelled = mutableListOf<String>()
@@ -1239,7 +1260,7 @@ class ImportActivity : AppCompatActivity() {
                     }
                     is SubtitleFiles.Outcome.Failed ->
                         notes.add(getString(R.string.import_sub_failed_one, file.name, r.reason))
-                    // Neither is kept as a caption outcome (runBatch).
+                    // No other is kept as a caption outcome (runBatch).
                     else -> Unit
                 }
                 is Outcome.LeftOut -> when (outcome.why) {
@@ -1252,6 +1273,7 @@ class ImportActivity : AppCompatActivity() {
                     ImportQueue.Result.NO_SOUND -> noSound.add(file.name)
                     ImportQueue.Result.NO_SPACE -> noSpace.add(file.name)
                     ImportQueue.Result.FAILED -> unreadable.add(file.name)
+                    ImportQueue.Result.SILENT -> silent.add(file.name)
                     ImportQueue.Result.CANCELLED -> cancelled.add(file.name)
                 }
                 null -> when {
@@ -1296,6 +1318,7 @@ class ImportActivity : AppCompatActivity() {
         if (unreadable.isNotEmpty()) {
             lines.add(getString(R.string.import_batch_left_unreadable, names(unreadable)))
         }
+        if (silent.isNotEmpty()) lines.add(getString(R.string.import_batch_left_silent, names(silent)))
         if (unsupported.isNotEmpty()) {
             lines.add(getString(R.string.import_batch_left_unsupported, names(unsupported)))
         }

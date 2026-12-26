@@ -66,6 +66,12 @@
     <string name="import_batch_left_no_space">Not added, because the phone does not have enough free space: %1$s.</string>
     <string name="import_batch_left_no_sound">Not added, because there is no sound to transcribe: %1$s.</string>
     <string name="import_batch_left_unreadable">Not added, because the file could not be read: %1$s.</string>
+    <!-- Nothing of a file came for ten minutes (ForeignSource): the app that
+         has it never answered, or is a cloud app that hands a file over only
+         once all of it has arrived. For several files, and after
+         import_failed. -->
+    <string name="import_batch_left_silent">Not added, because the app they come from did not answer in time: %1$s. Save them on this phone first, then add them again.</string>
+    <string name="import_source_silent">the app the file comes from did not answer in time. Save the file on this phone first, then import it.</string>
     <string name="import_batch_left_unsupported">Not added, because it is not audio, video or a WebVTT or SRT transcript: %1$s.</string>
     <string name="import_batch_left_needs_model">Not added, because transcribing needs a model on this phone. Download one in Settings, then import these again: %1$s.</string>
     <string name="import_batch_left_cancelled">Not added, because you cancelled: %1$s.</string>
@@ -109,8 +115,6 @@
         <item quantity="one">In \u201c%1$s\u201d, %2$d caption had a time that could not be read and was left out.</item>
         <item quantity="other">In \u201c%1$s\u201d, %2$d captions had times that could not be read and were left out.</item>
     </plurals>
-    <!-- After import_failed too, for a recording or a video whose app stopped
-         answering while it was read (ForeignSource). -->
     <string name="import_sub_unreadable">the file could not be read.</string>
     <string name="import_sub_save_failed">the meeting could not be saved. Check that the phone has free space.</string>
     <string name="import_sub_empty">it has no captions in it.</string>

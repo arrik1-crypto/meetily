@@ -163,7 +163,7 @@ object SourceFile {
             is End.Failed -> throw end.error
             // As the decoder returns on a cancel, with the length unknown.
             End.Cancelled -> -1L
-            End.Silent -> throw IOException(context.getString(R.string.import_sub_unreadable))
+            End.Silent -> throw IOException(context.getString(R.string.import_source_silent))
         }
     }
 }

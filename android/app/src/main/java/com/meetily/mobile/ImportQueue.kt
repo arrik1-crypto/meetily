@@ -29,11 +29,12 @@ object ImportQueue {
 
     /**
      * CANCELLED: the caller abandoned it mid-copy; nothing was queued or kept.
+     * SILENT: the app that has the file stopped answering (ForeignSource).
      * NO_SOUND: the file opened but has no audio track to transcribe.
      * NO_SPACE: the phone has too little free space for the copy
      * (ImportSpace); nothing was queued or kept.
      */
-    enum class Result { QUEUED, TOO_MANY, FAILED, CANCELLED, NO_SOUND, NO_SPACE }
+    enum class Result { QUEUED, TOO_MANY, FAILED, SILENT, CANCELLED, NO_SOUND, NO_SPACE }
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -157,7 +158,7 @@ object ImportQueue {
      * (VideoAudioExtractor); otherwise, or when the remux fails, the file is
      * copied as it is. Either way what is written has a budget: the space
      * free on the phone less a reserve (ImportSpace). A file whose app stops
-     * answering is FAILED and holds up nothing after it, and Cancel does not
+     * answering is SILENT and holds up nothing after it, and Cancel does not
      * wait for that app (ForeignSource).
      *
      * Written under this process's work name (VideoAudioExtractor), and
@@ -181,7 +182,7 @@ object ImportQueue {
         // stream, a full disk) is deleted: no job ever names it.
         var partial: java.io.File? = null
         return try {
-            val keep = VideoAudioExtractor.planFor(app, uri, cancelled) ?: return Result.FAILED
+            val keep = VideoAudioExtractor.planFor(app, uri, cancelled) ?: return Result.SILENT
             if (keep == VideoAudio.Keep.NO_SOUND) return Result.NO_SOUND
             var staged: java.io.File? = null
             if (keep.remuxes) {
@@ -192,7 +193,7 @@ object ImportQueue {
                     VideoAudioExtractor.Extract.DONE -> staged = sound
                     // The whole file is larger still: no copy is tried.
                     VideoAudioExtractor.Extract.NO_SPACE -> return Result.NO_SPACE
-                    VideoAudioExtractor.Extract.SILENT -> return Result.FAILED
+                    VideoAudioExtractor.Extract.SILENT -> return Result.SILENT
                     VideoAudioExtractor.Extract.FAILED -> if (cancelled()) return Result.CANCELLED
                 }
             }
@@ -206,7 +207,7 @@ object ImportQueue {
                     ForeignSource.End.Cancelled -> ImportSpace.End.CANCELLED
                     is ForeignSource.End.Failed, ForeignSource.End.Silent -> {
                         copy.delete()
-                        return Result.FAILED
+                        return if (copied === ForeignSource.End.Silent) Result.SILENT else Result.FAILED
                     }
                 }
             }
