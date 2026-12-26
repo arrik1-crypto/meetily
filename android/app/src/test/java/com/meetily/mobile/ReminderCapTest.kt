@@ -551,10 +551,10 @@ class ReminderCapTest {
         val long = "x".repeat(3_000_000)
         val own = List(30) { ActionItem("task $it", remindAtMs = now + (9 + it) * minute) }
         val upcoming = Cap.Upcoming(now)
-        // Nearer than any other, before and after them.
+        // Nearer than any other, read before and after them, and the last ones listed first.
         upcoming.add(meeting("a", List(2) { ActionItem("$long $it", remindAtMs = now + minute) }), 0)
         upcoming.add(meeting("m1", own), 1)
-        upcoming.add(meeting("b", List(2) { ActionItem("$long $it", remindAtMs = now + minute) }), 2)
+        upcoming.add(meeting("b", List(2) { ActionItem("$long $it", remindAtMs = now + minute) }, now + minute), 2)
         assertEquals(own.map { Due("m1", it.task, it.remindAtMs!!) }, upcoming.items())
         assertTrue(upcoming.more)
     }

@@ -158,6 +158,9 @@ class LibraryMemoryTest {
                 assertTrue("$member: $holds bytes", holds in 1..budget)
             }
         }
+        // What the app uses: a quarter of the memory it may have.
+        val used = SearchTexts::class.java.getDeclaredField("budgetBytes").apply { isAccessible = true }
+        assertEquals(Runtime.getRuntime().maxMemory() / 4, used.getLong(SearchTexts.shared))
     }
 
     /** [hours] of transcript as the app writes it, with word timings, a summary and what a user adds. */
@@ -306,6 +309,8 @@ class LibraryMemoryTest {
         cards.forEach(dir, cache, MeetingStore.maxListedBytes(), MeetingStore.ACTION_FIELDS, { false }) { m, _ -> seen.add(m.id) }
         assertEquals(setOf("m0", "m1", "m2", "m3", "big"), seen)
         assertEquals(length, file.length())
+        // What the app uses: a sixth of the memory it may have.
+        assertEquals(Runtime.getRuntime().maxMemory() / 6, MeetingFiles.MAX_TREE_BYTES)
     }
 
     @Test
