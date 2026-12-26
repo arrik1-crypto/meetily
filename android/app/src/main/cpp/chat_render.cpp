@@ -26,7 +26,8 @@
 // new turn: a prompt injection. At v1.1.1 the renderer returns the prompt
 // as parts, each marked as template text or as input (common_chat_prompt),
 // and meetily_tokenize_prompt below lets only template parts produce
-// control tokens.
+// control tokens. A template may also take the model's own earlier answers
+// apart, so meetily_render_chat breaks such text in them before that.
 
 #include "chat_render.h"
 
@@ -105,6 +106,23 @@ special_texts collect_special(const llama_vocab *vocab) {
     }
     std::sort(st.lengths.begin(), st.lengths.end(), std::greater<size_t>());
     st.lengths.erase(std::unique(st.lengths.begin(), st.lengths.end()), st.lengths.end());
+    return st;
+}
+
+// The texts to break in an earlier answer of the model: every control
+// token's, and of the markers only those the template mentions, which it
+// may act on. The other markers stay: Gemma 3's vocabulary has them for
+// "<td>" and "<code>", and an answer with some HTML in it has to reach the
+// model as it is.
+special_texts answer_specials(const llama_vocab *vocab, const std::string &template_source) {
+    special_texts st = collect_special(vocab);
+    for (auto it = st.markers.begin(); it != st.markers.end();) {
+        if (template_source.find(*it) == std::string::npos) {
+            it = st.markers.erase(it);
+        } else {
+            ++it;
+        }
+    }
     return st;
 }
 
@@ -304,11 +322,25 @@ extern "C" char *meetily_render_chat(
         in.add_bos = false;
         in.add_eos = false;
 
+        const llama_vocab *vocab = llama_model_get_vocab(model);
+        special_texts specials;
         in.messages.reserve(static_cast<size_t>(n_msgs));
         for (int i = 0; i < n_msgs; i++) {
             common_chat_msg msg;
             msg.role = roles[i] != nullptr ? roles[i] : "user";
             msg.content = contents[i] != nullptr ? contents[i] : "";
+            // An earlier answer is text the app did not write either, and
+            // the one kind of message a template takes apart, to leave out
+            // the model's thoughts. At v1.1.1 not every piece of it keeps
+            // its mark as input, so what could become a control token is
+            // broken before the template sees it.
+            if (msg.role == "assistant") {
+                if (specials.lengths.empty()) {
+                    specials = answer_specials(vocab, common_chat_templates_source(tmpls.get()));
+                }
+                msg.content = break_hits(msg.content, find_special(specials, msg.content),
+                                         [](const hit &) { return true; }, nullptr);
+            }
             in.messages.push_back(std::move(msg));
         }
 
@@ -318,7 +350,6 @@ extern "C" char *meetily_render_chat(
         // renderer emits one part per template string, not per run. A role
         // name counts as template text (is_template_role), so a marker the
         // template builds from it stays in one template span.
-        const llama_vocab *vocab = llama_model_get_vocab(model);
         std::string prompt;
         std::vector<meetily_prompt_span> spans;
         for (const common_chat_prompt_part &part : params.prompt.parts) {
