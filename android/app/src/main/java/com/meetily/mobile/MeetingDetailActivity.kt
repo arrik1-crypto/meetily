@@ -2749,7 +2749,11 @@ class MeetingDetailActivity : AppCompatActivity() {
 
     private fun offerSpeakerSuggestions() {
         val m = meeting ?: return
-        val staged = com.meetily.mobile.data.SpeakerSuggestions.load(this, m.id)
+        // A run of an earlier version kept the names as the model wrote them.
+        val staged = LlmClient.plainSpeakers(
+            com.meetily.mobile.data.SpeakerSuggestions.load(this, m.id),
+            m.attendees + m.segments.mapNotNull { it.speaker }
+        )
         // Re-filtered against the transcript as it stands now: any line the
         // user tagged themselves while this was running keeps their tag.
         // Indices only mean something against the transcript they came from.

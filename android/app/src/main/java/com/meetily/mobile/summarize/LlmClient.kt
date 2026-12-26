@@ -162,13 +162,35 @@ object LlmClient {
     internal fun speakerFrom(reply: String): String? {
         // A colon at the end is the transcript's own, copied along.
         val name = reply.trim().trimEnd(':', '\uFF1A')
-        if (name.any { it in NOT_IN_A_NAME }) return null
+        if (name.any { it in LINE_BREAKS || it == ':' || it == '\uFF1A' }) return null
         return NameCleaner.clean(name, Int.MAX_VALUE)
             .takeIf { it.isNotEmpty() && it.length <= NameCleaner.MAX_CHARS }
     }
 
-    /** The line breaks of any script, and the two colons. */
-    private const val NOT_IN_A_NAME = "\n\r\u000B\u000C\u0085\u2028\u2029:\uFF1A"
+    /** The line breaks of any script. */
+    private const val LINE_BREAKS = "\n\r\u000B\u000C\u0085\u2028\u2029"
+
+    /**
+     * The names [suggested] by line, each as [speakerFrom] takes it, without
+     * those it refuses. One of [known], the names the meeting has already,
+     * stays as it is whatever it looks like, as long as it is one line.
+     * Asked about every reply, and again before kept suggestions are shown:
+     * a run of an earlier version kept them as the model wrote them. Pure;
+     * unit-tested.
+     */
+    internal fun plainSpeakers(
+        suggested: List<Pair<Int, String>>,
+        known: List<String>
+    ): List<Pair<Int, String>> {
+        val names = known.filter { name -> name.none { it in LINE_BREAKS } }
+            .mapTo(HashSet()) { it.lowercase() }
+        return suggested.mapNotNull { (line, given) ->
+            val name = given.trim()
+            (if (name.lowercase() in names) name else speakerFrom(name))
+                ?.takeIf { it.isNotBlank() }
+                ?.let { line to it }
+        }
+    }
 
     /**
      * Content-based speaker attribution: asks the LLM to label untagged
@@ -256,20 +278,14 @@ object LlmClient {
 
         val response = chat(baseUrl, apiKey, model, messages, localOnly, engine, allowMapReduce = false)
         val arr = parseJsonArray(response) ?: return emptyList()
-        // Names the meeting has already, whatever they look like.
-        val known = (attendees + lines.mapNotNull { it.second }).mapTo(HashSet()) { it.lowercase() }
         return try {
             val out = mutableListOf<Pair<Int, String>>()
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 val index = obj.optInt("line", -1)
-                val given = obj.optString("speaker", "").trim()
-                val name = if (given.lowercase() in known) given else speakerFrom(given)
-                if (index >= 0 && !name.isNullOrBlank()) {
-                    out.add(index to name)
-                }
+                if (index >= 0) out.add(index to obj.optString("speaker", ""))
             }
-            out
+            plainSpeakers(out, attendees + lines.mapNotNull { it.second })
         } catch (_: Exception) {
             // Malformed model output reads as "no confident suggestions",
             // not as an error.

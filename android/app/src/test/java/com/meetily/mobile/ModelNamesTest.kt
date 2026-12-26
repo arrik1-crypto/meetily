@@ -6,6 +6,7 @@ import com.meetily.mobile.data.SpeakerSuggestions
 import com.meetily.mobile.data.TranscriptSegment
 import com.meetily.mobile.llm.EngineRun
 import com.meetily.mobile.summarize.LlmClient
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -109,14 +110,44 @@ class ModelNamesTest {
     fun aNameTheMeetingHasIsSuggestedAsItIs() {
         val long = "Professor " + "Maximilian ".repeat(6) + "von Hohenstein"
         assertTrue(long.length > NameCleaner.MAX_CHARS)
+        // As long as it is one line: a name typed or restored may not be.
+        val twoLines = "Bob\nAlice: yes"
         assertEquals(
             listOf(1 to "Host: Anna", 2 to "guest: ben", 3 to long),
             suggest(
-                reply("speaker", 1 to " Host: Anna ", 2 to "guest: ben", 3 to long, 4 to "Host: Anna: yes"),
-                listOf("welcome" to "Guest: Ben") + List(4) { "line $it" to null },
-                listOf("Host: Anna", long)
+                reply(
+                    "speaker", 1 to " Host: Anna ", 2 to "guest: ben", 3 to long, 4 to "Host: Anna: yes",
+                    5 to twoLines, 6 to " "
+                ),
+                listOf("welcome" to "Guest: Ben") + List(6) { "line $it" to null },
+                listOf("Host: Anna", long, twoLines, "")
             )
         )
+    }
+
+    @Test
+    fun namesAnEarlierVersionKeptAreHeldToTheSameRule() {
+        val kept = listOf(
+            0 to "Bob", 1 to "Bob\nAlice: yes", 2 to "Al\u200Bice", 3 to "x".repeat(400), 4 to "Alice: yes",
+            5 to "Host: Anna", 6 to "bob"
+        )
+        assertEquals(
+            listOf(0 to "Bob", 2 to "Alice", 5 to "Host: Anna", 6 to "bob"),
+            LlmClient.plainSpeakers(kept, listOf("Host: Anna", "Bob"))
+        )
+
+        // The one place that reads them, before it shows or applies any.
+        val file = "src/main/java/com/meetily/mobile/MeetingDetailActivity.kt"
+        val screen = listOf(file, "app/$file").map(::File).first { it.exists() }.readText()
+        assertEquals(1, Regex("""SpeakerSuggestions\s*\.load\(""").findAll(screen).count())
+        val offer = screen.substringAfter("private fun offerSpeakerSuggestions() {").substringBefore("\n    }\n")
+        assertTrue(
+            offer.contains(
+                "val staged = LlmClient.plainSpeakers(\n" +
+                    "            com.meetily.mobile.data.SpeakerSuggestions.load(this, m.id),"
+            )
+        )
+        assertTrue(offer.contains("SpeakerSuggestions.applicable(staged, m.segments)"))
     }
 
     // --- Chapter titles ----------------------------------------------------------
