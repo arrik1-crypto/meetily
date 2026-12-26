@@ -5,9 +5,10 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import com.meetily.mobile.data.AudioStore
+import com.meetily.mobile.data.ForeignSource
 import com.meetily.mobile.data.ImportSpace
 import com.meetily.mobile.data.JobQueue
-import com.meetily.mobile.whisper.MediaOpen
+import com.meetily.mobile.whisper.SourceFile
 import com.meetily.mobile.whisper.VideoAudio
 import com.meetily.mobile.whisper.VideoAudioExtractor
 import java.util.UUID
@@ -155,7 +156,9 @@ object ImportQueue {
      * only its sound, remuxed, when its audio track allows that
      * (VideoAudioExtractor); otherwise, or when the remux fails, the file is
      * copied as it is. Either way what is written has a budget: the space
-     * free on the phone less a reserve (ImportSpace).
+     * free on the phone less a reserve (ImportSpace). A file whose app stops
+     * answering is FAILED and holds up nothing after it, and Cancel does not
+     * wait for that app (ForeignSource).
      *
      * Written under this process's work name (VideoAudioExtractor), and
      * given its queued name by one rename once whole: a copy the process
@@ -178,7 +181,7 @@ object ImportQueue {
         // stream, a full disk) is deleted: no job ever names it.
         var partial: java.io.File? = null
         return try {
-            val keep = VideoAudioExtractor.planFor(app, uri)
+            val keep = VideoAudioExtractor.planFor(app, uri, cancelled) ?: return Result.FAILED
             if (keep == VideoAudio.Keep.NO_SOUND) return Result.NO_SOUND
             var staged: java.io.File? = null
             if (keep.remuxes) {
@@ -189,6 +192,7 @@ object ImportQueue {
                     VideoAudioExtractor.Extract.DONE -> staged = sound
                     // The whole file is larger still: no copy is tried.
                     VideoAudioExtractor.Extract.NO_SPACE -> return Result.NO_SPACE
+                    VideoAudioExtractor.Extract.SILENT -> return Result.FAILED
                     VideoAudioExtractor.Extract.FAILED -> if (cancelled()) return Result.CANCELLED
                 }
             }
@@ -197,14 +201,12 @@ object ImportQueue {
             var end = ImportSpace.End.DONE
             val work = staged ?: VideoAudioExtractor.newWorkFile(app, sourceName).also { copy ->
                 partial = copy
-                val meter = ImportSpace.meterFor(copy.parentFile)
-                end = MediaOpen.stream(app, uri).use { src ->
-                    if (!ImportSpace.fits(src.length, meter.limit)) {
-                        ImportSpace.End.NO_SPACE
-                    } else {
-                        copy.outputStream().use { output ->
-                            ImportSpace.copy(src.stream, output, meter, cancelled)
-                        }
+                end = when (val copied = SourceFile.copy(app, uri, copy, cancelled)) {
+                    is ForeignSource.End.Done -> copied.value
+                    ForeignSource.End.Cancelled -> ImportSpace.End.CANCELLED
+                    is ForeignSource.End.Failed, ForeignSource.End.Silent -> {
+                        copy.delete()
+                        return Result.FAILED
                     }
                 }
             }

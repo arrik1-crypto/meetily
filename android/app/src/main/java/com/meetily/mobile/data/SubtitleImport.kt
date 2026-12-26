@@ -36,7 +36,8 @@ object SubtitleImport {
 
     /**
      * How far before the import a meeting made from captions may be dated,
-     * whatever times the file states ([toMeeting]).
+     * whatever times the file states ([toMeeting]). A recording that states
+     * a greater length is dated at its import (ImportDate).
      */
     const val MAX_BACKDATE_MS = 24L * 60 * 60 * 1000
 

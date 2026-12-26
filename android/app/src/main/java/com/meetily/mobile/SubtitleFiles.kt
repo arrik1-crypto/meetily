@@ -2,6 +2,7 @@ package com.meetily.mobile
 
 import android.content.Context
 import android.net.Uri
+import com.meetily.mobile.data.ForeignSource
 import com.meetily.mobile.data.ImportBatch
 import com.meetily.mobile.data.ImportIntake
 import com.meetily.mobile.data.MeetingStore
@@ -130,24 +131,30 @@ object SubtitleFiles {
 
     /**
      * The file's bytes; [TOO_LARGE] once there are more than [limit];
-     * [CANCELLED] when [cancelled] turned true, asked before each read; null
-     * when the file cannot be opened.
+     * [CANCELLED] when [cancelled] turned true, without waiting for the app
+     * that has the file (ForeignSource); null when the file cannot be opened
+     * or read, or that app stopped answering.
      */
-    private fun read(context: Context, uri: Uri, limit: Long, cancelled: () -> Boolean): ByteArray? {
-        val input = context.contentResolver.openInputStream(uri) ?: return null
-        input.use {
-            val out = ByteArrayOutputStream()
-            val buffer = ByteArray(64 * 1024)
-            var total = 0L
-            while (true) {
-                if (cancelled()) return CANCELLED
-                val n = it.read(buffer)
-                if (n < 0) break
-                total += n
-                if (total > limit) return TOO_LARGE
-                out.write(buffer, 0, n)
+    private fun read(app: Context, uri: Uri, limit: Long, cancelled: () -> Boolean): ByteArray? {
+        val end = ForeignSource.shared.run(cancelled) { step ->
+            MediaOpen.stream(app, uri, step).use {
+                val out = ByteArrayOutputStream()
+                val buffer = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val n = it.stream.read(buffer)
+                    if (n < 0) break
+                    total += n
+                    if (total > limit) return@run TOO_LARGE
+                    out.write(buffer, 0, n)
+                }
+                out.toByteArray()
             }
-            return out.toByteArray()
+        }
+        return when (end) {
+            is ForeignSource.End.Done -> end.value
+            ForeignSource.End.Cancelled -> CANCELLED
+            is ForeignSource.End.Failed, ForeignSource.End.Silent -> null
         }
     }
 }

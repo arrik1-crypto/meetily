@@ -8,6 +8,8 @@ import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
 import com.meetily.mobile.data.AudioStore
+import com.meetily.mobile.data.ForeignSource
+import com.meetily.mobile.data.ForeignSource.End
 import com.meetily.mobile.data.ImportSpace
 import java.io.File
 import java.io.RandomAccessFile
@@ -26,7 +28,9 @@ import java.util.UUID
  * they always have, and AudioFileDecoder reads its sound from that copy.
  * What is written counts against the import's space budget (ImportSpace);
  * a remux that runs out of it is not followed by a copy of the whole file.
- * Blocking: call from a worker thread.
+ * The video is still another app's, so it is read in steps of ForeignSource:
+ * Cancel does not wait for that app, and one that stopped answering is asked
+ * for nothing more, the copy included. Blocking: call from a worker thread.
  */
 object VideoAudioExtractor {
 
@@ -35,10 +39,10 @@ object VideoAudioExtractor {
         UUID.randomUUID().toString().replace("-", "").take(12)
 
     /** The MIME type of each track, or null when the file cannot be opened. */
-    fun probe(context: Context, uri: Uri): List<String>? {
+    private fun probe(context: Context, uri: Uri, step: ForeignSource.Step<*>): List<String>? {
         val extractor = MediaExtractor()
         return try {
-            MediaOpen.into(extractor, context, uri)
+            MediaOpen.into(extractor, context, uri, step)
             (0 until extractor.trackCount).map {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty()
             }
@@ -52,9 +56,20 @@ object VideoAudioExtractor {
         }
     }
 
-    /** What to keep of [uri]; see VideoAudio.plan. */
-    fun planFor(context: Context, uri: Uri): VideoAudio.Keep =
-        VideoAudio.plan(probe(context, uri), Build.VERSION.SDK_INT)
+    /**
+     * What to keep of [uri], a file of another app; see VideoAudio.plan. Null
+     * when that app stopped answering: the import has failed. After a cancel
+     * the answer is the one for a file that could not be opened.
+     */
+    fun planFor(context: Context, uri: Uri, cancelled: () -> Boolean): VideoAudio.Keep? {
+        val app = context.applicationContext
+        val tracks = when (val end = ForeignSource.shared.run(cancelled) { probe(app, uri, it) }) {
+            is End.Done -> end.value
+            End.Silent -> return null
+            is End.Failed, End.Cancelled -> null
+        }
+        return VideoAudio.plan(tracks, Build.VERSION.SDK_INT)
+    }
 
     /**
      * A new file in AudioStore for a remux that an import will adopt by
@@ -69,10 +84,11 @@ object VideoAudioExtractor {
         )
 
     /**
-     * As [newExtractFile], for a file copied whole for the queue
-     * (ImportQueue.stage): this process's work name until the copy is
-     * complete and takes its queued name, so a copy the process did not live
-     * to finish is removed by [sweepStale] and never exported in a backup.
+     * As [newExtractFile], for a file copied whole, for the queue
+     * (ImportQueue.stage) or for a meeting (AudioFileImporter): this
+     * process's work name until the copy is complete and takes its own, so a
+     * copy the process did not live to finish is removed by [sweepStale] and
+     * never exported in a backup.
      */
     fun newWorkFile(context: Context, sourceName: String): File =
         AudioStore.newImportFile(
@@ -99,14 +115,17 @@ object VideoAudioExtractor {
         FAILED,
 
         /** The space budget ran out. Copying the whole file would need more still. */
-        NO_SPACE
+        NO_SPACE,
+
+        /** The app that has the file stopped answering. A copy would only wait for it again. */
+        SILENT
     }
 
     /**
      * Remuxes the first audio track of [uri] into [out] as [keep] says.
      * DONE when [out] holds that sound and reads back as audio; otherwise
      * [out] is deleted, also when [cancelled] turned true. [onProgress] gets
-     * 0..100 from the position in the track.
+     * 0..100 from the position in the track, on this thread.
      */
     fun extract(
         context: Context,
@@ -122,31 +141,40 @@ object VideoAudioExtractor {
             VideoAudio.Keep.WEBM -> MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM
             else -> return Extract.FAILED
         }
+        val app = context.applicationContext
         val meter = ImportSpace.meterFor(out.parentFile)
+        // It fails for an odd file, a muxer that refuses the track, a full
+        // disk, a provider that dropped the stream: the caller copies instead.
+        val end = ForeignSource.shared.run(cancelled, out, onProgress) { step ->
+            remux(app, uri, out, format, meter, step)
+        }
         val ok = try {
-            remux(context, uri, out, format, meter, cancelled, onProgress) && !cancelled() &&
-                readsBackAsAudio(out)
+            end is End.Done && end.value && !cancelled() && readsBackAsAudio(out)
         } catch (_: Throwable) {
-            // An odd file, a muxer that refuses the track, a full disk, a
-            // provider that dropped the stream: the caller copies instead.
             false
         }
         if (!ok) out.delete()
         return when {
             ok -> Extract.DONE
+            end === End.Silent -> Extract.SILENT
             meter.exhausted -> Extract.NO_SPACE
             else -> Extract.FAILED
         }
     }
 
+    /**
+     * [extract]'s step: what it writes goes to [out] only, its progress to the
+     * worker. Given up, [out] is deleted but not emptied while the muxer has
+     * it open: the WebM one writes through a memory map, and a file that gets
+     * shorter under that ends the process.
+     */
     private fun remux(
         context: Context,
         uri: Uri,
         out: File,
         outputFormat: Int,
         meter: ImportSpace.Meter,
-        cancelled: () -> Boolean,
-        onProgress: (Int) -> Unit
+        step: ForeignSource.Step<Int>
     ): Boolean {
         val extractor = MediaExtractor()
         var muxer: MediaMuxer? = null
@@ -155,7 +183,8 @@ object VideoAudioExtractor {
         val file = RandomAccessFile(out, "rw")
         try {
             file.setLength(0L)
-            MediaOpen.into(extractor, context, uri)
+            MediaOpen.into(extractor, context, uri, step)
+            step.check()
             val track = (0 until extractor.trackCount).firstOrNull {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)
                     .orEmpty().startsWith("audio/")
@@ -186,9 +215,9 @@ object VideoAudioExtractor {
             var samples = 0L
             var lastPercent = -1
             while (true) {
-                if (cancelled()) return false
                 buffer.clear()
                 val size = extractor.readSampleData(buffer, 0)
+                step.moved()
                 if (size < 0) break
                 // Protected (DRM) content cannot be read this way.
                 if (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED != 0) return false
@@ -212,10 +241,11 @@ object VideoAudioExtractor {
                     val percent = ((timeUs.coerceAtLeast(0L) * 100) / durationUs).toInt().coerceIn(0, 100)
                     if (percent != lastPercent) {
                         lastPercent = percent
-                        onProgress(percent)
+                        step.give(percent)
                     }
                 }
                 extractor.advance()
+                step.check()
             }
             if (samples == 0L) return false
             m.stop()

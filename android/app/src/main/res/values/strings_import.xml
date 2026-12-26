@@ -109,6 +109,8 @@
         <item quantity="one">In \u201c%1$s\u201d, %2$d caption had a time that could not be read and was left out.</item>
         <item quantity="other">In \u201c%1$s\u201d, %2$d captions had times that could not be read and were left out.</item>
     </plurals>
+    <!-- After import_failed too, for a recording or a video whose app stopped
+         answering while it was read (ForeignSource). -->
     <string name="import_sub_unreadable">the file could not be read.</string>
     <string name="import_sub_save_failed">the meeting could not be saved. Check that the phone has free space.</string>
     <string name="import_sub_empty">it has no captions in it.</string>

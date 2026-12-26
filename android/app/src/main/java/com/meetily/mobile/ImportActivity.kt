@@ -8,7 +8,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
-import android.provider.OpenableColumns
 import android.view.View
 import android.widget.TextView
 import android.widget.Toast
@@ -17,9 +16,11 @@ import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.meetily.mobile.data.AppSettings
+import com.meetily.mobile.data.ForeignSource
 import com.meetily.mobile.data.ImportBatch
 import com.meetily.mobile.data.ImportIntake
 import com.meetily.mobile.security.AppLock
+import com.meetily.mobile.whisper.SourceFile
 
 /**
  * Thin observer over ImportService: starts an import for a shared or picked
@@ -32,10 +33,12 @@ import com.meetily.mobile.security.AppLock
  * Other apps reach it only through the ShareImportActivity alias in the
  * manifest, and a launch through the alias reads nothing from the sending
  * app and adds nothing until the user has agreed, with the app unlocked
- * ([askToAdd]). Which of the two a launch is, and its files, are read once,
- * from the intent this screen was created with ([readIncoming]): onNewIntent
- * is deliberately not overridden and the intent is never replaced, so a
- * later intent delivered to a screen that is already up changes neither.
+ * ([askToAdd]). Files from Recap's own picker need no question, but wait for
+ * the unlock too ([startWhenAllowed]). Which of the two a launch is, and its
+ * files, are read once, from the intent this screen was created with
+ * ([readIncoming]): onNewIntent is deliberately not overridden and the intent
+ * is never replaced, so a later intent delivered to a screen that is already
+ * up changes neither.
  */
 class ImportActivity : AppCompatActivity() {
 
@@ -56,6 +59,9 @@ class ImportActivity : AppCompatActivity() {
 
     /** Set by Cancel before any run started; the queue copy polls it. */
     @Volatile private var abandoned = false
+
+    /** This screen is gone: nobody waits for what its files are called, or how long they are. */
+    @Volatile private var closed = false
 
     /**
      * Handed to the service or the queue. Saved, so a re-created screen
@@ -84,6 +90,12 @@ class ImportActivity : AppCompatActivity() {
 
     /** The files a launch from outside is waiting to be allowed to add. */
     private var awaitingConfirm: List<Uri>? = null
+
+    /**
+     * The files of a launch that needs no question, until this screen goes
+     * on with them: once Recap is unlocked ([startWhenAllowed]).
+     */
+    private var awaitingStart: List<Uri>? = null
 
     /** The question "Add these files?" while it is up; closed with this screen. */
     private var confirmDialog: AlertDialog? = null
@@ -318,9 +330,10 @@ class ImportActivity : AppCompatActivity() {
                 askToAdd(uris)
                 return
             }
-            classifyAndStart(
-                uris, savedInstanceState.getBoolean(STATE_AWAITING_PERMISSION, false)
-            )
+            // The permission dialog's answer, still due from the registry;
+            // kept across another re-creation.
+            awaitingPermission = savedInstanceState.getBoolean(STATE_AWAITING_PERMISSION, false)
+            awaitingStart = uris
             return
         }
         if (uri == null || savedInstanceState != null) {
@@ -349,7 +362,8 @@ class ImportActivity : AppCompatActivity() {
             askToAdd(uris)
             return
         }
-        classifyAndStart(uris, permissionRequested = false)
+        // Picked in Recap: on with them as soon as it is unlocked (onResume).
+        awaitingStart = uris
     }
 
     private fun refuse(text: String) {
@@ -375,14 +389,32 @@ class ImportActivity : AppCompatActivity() {
     }
 
     /**
-     * Where the question is put, and not in onCreate: the app lock decides
-     * whether Recap is locked as a screen starts, which is after onCreate,
-     * and this runs after that on the first launch and again each time the
-     * lock screen closes after an unlock.
+     * Where the question is put, or files that need none are gone on with,
+     * and not in onCreate: the app lock decides whether Recap is locked as a
+     * screen starts, which is after onCreate, and this runs after that on
+     * the first launch and again each time the lock screen closes after an
+     * unlock.
      */
     override fun onResume() {
         super.onResume()
         showConfirmWhenAllowed()
+        startWhenAllowed()
+    }
+
+    /**
+     * Goes on, once, with files picked in Recap, or agreed to before this
+     * screen was re-created, and only while the app is unlocked. The picker
+     * is not one of Recap's screens: opened by the Import shortcut or the
+     * widget it is in front before the lock screen can be, so files can come
+     * from it while Recap is still locked. Nothing is read, copied or added
+     * then until the unlock, and leaving the lock screen adds nothing.
+     */
+    private fun startWhenAllowed() {
+        val uris = awaitingStart ?: return
+        if (isFinishing || isDestroyed) return
+        if (!ImportIntake.mayStart(external, confirmed, AppLock.shouldLock(this))) return
+        awaitingStart = null
+        classifyAndStart(uris, permissionRequested = awaitingPermission)
     }
 
     /**
@@ -501,8 +533,22 @@ class ImportActivity : AppCompatActivity() {
     /** Copying into the queue; nothing was handed to the service. */
     private var queueing = false
 
-    /** One shared or picked file: its name and what it is (ImportBatch.kindOf). */
-    private class Picked(val uri: Uri, val name: String, val kind: ImportBatch.Kind)
+    /**
+     * One shared or picked file: its name and what it is (ImportBatch.kindOf).
+     * [silent]: the app that has it stopped answering (ForeignSource), so it
+     * is asked for nothing more, and the file is listed as one that could not
+     * be read.
+     */
+    private class Picked(
+        val uri: Uri,
+        val name: String,
+        val kind: ImportBatch.Kind,
+        val silent: Boolean = false
+    )
+
+    /** For a file whose app stopped answering. */
+    private fun refuseUnreadable() =
+        refuse(getString(R.string.import_failed, getString(R.string.import_sub_unreadable)))
 
     /**
      * What each file is comes first, off the main thread: its name and type
@@ -513,22 +559,26 @@ class ImportActivity : AppCompatActivity() {
     private fun classifyAndStart(uris: List<Uri>, permissionRequested: Boolean) {
         // The sender's type: what a provider that reports none was shared as.
         val sharedType = intent?.type
-        // Still due from the registry; kept across another re-creation.
-        if (permissionRequested) awaitingPermission = true
         Thread {
             val files = uris.map { u ->
-                val name = displayName(u)
-                // The provider is another app's: whatever it throws, the
-                // file is then of the type it was shared as.
-                val type = ImportIntake.guarded<String?>(null) { contentResolver.getType(u) }
-                    ?: sharedType
-                Picked(u, name, ImportBatch.kindOf(type, name))
+                val asked = SourceFile.named(this, u) { abandoned || closed }
+                val said = (asked as? ForeignSource.End.Done)?.value
+                val name = displayName(u, said?.name)
+                if (asked === ForeignSource.End.Silent) {
+                    Picked(u, name, ImportBatch.Kind.UNSUPPORTED, silent = true)
+                } else {
+                    // With no type of its own, the file is of the type it
+                    // was shared as.
+                    Picked(u, name, ImportBatch.kindOf(said?.type ?: sharedType, name))
+                }
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 val only = files.singleOrNull()
-                if (only != null && only.kind == ImportBatch.Kind.MEDIA) {
-                    resumePreStart(only.uri, permissionRequested)
+                if (only != null && only.silent) {
+                    refuseUnreadable()
+                } else if (only != null && only.kind == ImportBatch.Kind.MEDIA) {
+                    resumePreStart(only, permissionRequested)
                 } else {
                     startBatch(files, permissionRequested)
                 }
@@ -545,7 +595,7 @@ class ImportActivity : AppCompatActivity() {
      * activity-result registry delivers to this one — asking again would
      * show it twice.
      */
-    private fun resumePreStart(uri: Uri, permissionRequested: Boolean) {
+    private fun resumePreStart(file: Picked, permissionRequested: Boolean) {
         val downloaded =
             com.meetily.mobile.whisper.TranscriptionModels.downloadedKeys(this)
         val whisperReady = downloaded.isNotEmpty()
@@ -576,17 +626,17 @@ class ImportActivity : AppCompatActivity() {
             // Answered while this screen was still working out what the file
             // is (a re-created screen asks nothing again): carry on as asked.
             if (permissionAnswered) {
-                beginImport(uri, downloaded)
+                beginImport(file, downloaded)
                 return
             }
-            pendingStart = { beginImport(uri, downloaded) }
+            pendingStart = { beginImport(file, downloaded) }
             awaitingPermission = true
             if (!permissionRequested) {
                 notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             }
             return
         }
-        beginImport(uri, downloaded)
+        beginImport(file, downloaded)
     }
 
     /** Set while the notification-permission dialog is up. */
@@ -612,7 +662,7 @@ class ImportActivity : AppCompatActivity() {
             if (!isFinishing && !isDestroyed) start?.invoke()
         }
 
-    private fun beginImport(uri: Uri, downloaded: List<String>) {
+    private fun beginImport(file: Picked, downloaded: List<String>) {
         // Ask which model should transcribe THIS file (heavier models suit
         // imports better than live capture, so the per-run choice matters
         // here). One downloaded model leaves no model to choose, but the sheet
@@ -623,25 +673,34 @@ class ImportActivity : AppCompatActivity() {
         val ask = downloaded.size > 1 ||
             com.meetily.mobile.whisper.TranscriptionModels.acceptsLanguage(downloaded.first())
 
-        // Both the display name and the duration are read off a content://
-        // URI that may be backed by a cloud provider, where each probe is a
-        // network fetch. They used to run on the main thread inside onCreate —
-        // the query once, and setDataSource once PER DOWNLOADED MODEL, because
-        // ModelPickerSheet calls entriesProvider() synchronously and re-calls
-        // it after every delete. Four models meant four fetches before the
-        // activity drew at all. Probe once, off the main thread, then show.
+        // Both the display name (classifyAndStart) and the duration are read
+        // off a content:// URI that may be backed by a cloud provider, where
+        // each probe is a network fetch. They used to run on the main thread
+        // inside onCreate — the query once, and setDataSource once PER
+        // DOWNLOADED MODEL, because ModelPickerSheet calls entriesProvider()
+        // synchronously and re-calls it after every delete. Four models meant
+        // four fetches before the activity drew at all. Probe once, off the
+        // main thread, then show.
         Thread {
-            val fileName = displayName(uri)
-            val durationMs = if (ask) sourceDurationMs(uri) else 0L
+            // For the model picker's time estimate. Best-effort: a source
+            // that will not report a duration simply gets no estimate rather
+            // than a wrong one.
+            val length =
+                if (ask) SourceFile.lengthMs(this, file.uri) { abandoned || closed } else null
+            val durationMs = (length as? ForeignSource.End.Done)?.value?.coerceAtLeast(0L) ?: 0L
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                fileNameView.text = fileName
+                if (length === ForeignSource.End.Silent) {
+                    refuseUnreadable()
+                    return@runOnUiThread
+                }
+                fileNameView.text = file.name
                 if (ask) {
                     showModelPicker(downloaded, durationMs) { key ->
-                        startImport(uri, fileName, key)
+                        startImport(file.uri, file.name, key)
                     }
                 } else {
-                    startImport(uri, fileName, downloaded.first())
+                    startImport(file.uri, file.name, downloaded.first())
                 }
             }
         }.apply {
@@ -921,6 +980,9 @@ class ImportActivity : AppCompatActivity() {
         val language = importLanguage.orEmpty()
         val app = applicationContext
         val outcomes = arrayOfNulls<Outcome>(files.size)
+        for ((i, file) in files.withIndex()) {
+            if (file.silent) outcomes[i] = Outcome.Queued(ImportQueue.Result.FAILED)
+        }
         progress.isIndeterminate = false
         progress.progress = 0
         Thread {
@@ -1244,25 +1306,6 @@ class ImportActivity : AppCompatActivity() {
         return lines
     }
 
-    /**
-     * Container-reported length of the file being imported, for the model
-     * picker's time estimate. Best-effort: a source that will not report a
-     * duration simply gets no estimate rather than a wrong one.
-     */
-    private fun sourceDurationMs(uri: Uri): Long = try {
-        val mmr = android.media.MediaMetadataRetriever()
-        try {
-            com.meetily.mobile.whisper.MediaOpen.into(mmr, this, uri)
-            mmr.extractMetadata(
-                android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
-            )?.toLongOrNull() ?: 0L
-        } finally {
-            mmr.release()
-        }
-    } catch (_: Throwable) {
-        0L
-    }
-
     /** What a launch brought: see [readIncoming]. */
     private class Incoming(
         /** Not Recap's own launch. */
@@ -1350,17 +1393,10 @@ class ImportActivity : AppCompatActivity() {
         }
 
     /**
-     * What the file is called, as its provider says: one line, of bounded
-     * length (ImportBatch.cleanName). The provider is another app's, so
-     * whatever asking it throws, the file just has no name from it.
+     * What the file is called, as its provider [reported] it (null when it
+     * said nothing): one line, of bounded length (ImportBatch.cleanName).
      */
-    private fun displayName(uri: Uri): String {
-        val reported = ImportIntake.guarded<String?>(null) {
-            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
-            }
-        }
+    private fun displayName(uri: Uri, reported: String?): String {
         val name = reported?.let { ImportBatch.cleanName(it) }.orEmpty()
             .ifEmpty { ImportBatch.cleanName(uri.lastPathSegment.orEmpty()) }
         return name.ifEmpty { getString(R.string.import_title) }
@@ -1405,6 +1441,7 @@ class ImportActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        closed = true
         // Re-created: the next instance takes the batch over (onCreate).
         // Until then, or for good when this screen was closed, the batch's
         // progress has no screen to go to; its summary ends up in a toast.

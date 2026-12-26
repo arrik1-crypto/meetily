@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.AudioStore
+import com.meetily.mobile.data.ForeignSource
+import com.meetily.mobile.data.ImportDate
 import com.meetily.mobile.data.ImportSpace
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingLanguage
@@ -267,6 +269,20 @@ class AudioFileImporter(
             }
         }
 
+        // Set when the app that has the source stopped answering
+        // (ForeignSource). It is asked for nothing more then, and the import
+        // ends where one whose copy was stopped does.
+        var sourceSilent = false
+        fun lengthOf(file: Uri): Long =
+            when (val end = SourceFile.lengthMs(context, file, cancelled)) {
+                is ForeignSource.End.Done -> end.value
+                ForeignSource.End.Silent -> {
+                    sourceSilent = true
+                    -1L
+                }
+                is ForeignSource.End.Failed, ForeignSource.End.Cancelled -> -1L
+            }
+
         // A recheck stays anchored to the meeting it is checking, so the two
         // passes line up on the same audio; nothing is written to that
         // meeting until the user accepts the result.
@@ -286,18 +302,13 @@ class AudioFileImporter(
          *
          * A second probe further down reads the same value for progress and
          * the result; this one exists only because it has to happen earlier.
+         *
+         * A staged copy, or a video's sound, is asked instead of the source:
+         * it is Recap's own and answers.
          */
-        val probedMs = if (recheckTarget != null) -1L else runCatching {
-            val mmr = android.media.MediaMetadataRetriever()
-            try {
-                MediaOpen.into(mmr, context, uri)
-                mmr.extractMetadata(
-                    android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
-                )?.toLongOrNull() ?: -1L
-            } finally {
-                mmr.release()
-            }
-        }.getOrDefault(-1L)
+        val staged = adoptFile?.let { AudioStore.fileFor(context, it) }?.takeIf { it.length() > 0 }
+        val probedMs =
+            if (recheckTarget != null) -1L else lengthOf(staged?.let { Uri.fromFile(it) } ?: uri)
 
         var baseMs = if (recheckTarget != null) {
             // Share the stored transcript's clock exactly. An import
@@ -309,11 +320,12 @@ class AudioFileImporter(
             recheckTarget.segments.firstOrNull { it.audioMs != null }
                 ?.let { it.timestampMs - (it.audioMs ?: 0L) }
                 ?: recheckTarget.createdAtMs
-        } else if (probedMs > 0) {
-            // Reads as having just ended, and correct from the first write.
-            System.currentTimeMillis() - probedMs
         } else {
-            System.currentTimeMillis()
+            // Reads as having just ended, and correct from the first write;
+            // as starting now when the file states no length, or one that
+            // does not count for the date.
+            val now = System.currentTimeMillis()
+            ImportDate.startedAt(now, probedMs) ?: now
         }
         val meeting = Meeting(
             id = recheckTarget?.id ?: UUID.randomUUID().toString(),
@@ -414,8 +426,8 @@ class AudioFileImporter(
 
         // How the copy of the source ended when it did not finish: Cancel
         // came, or the space budget ran out (ImportSpace). Acted on at the
-        // top of the try below; the copy itself must not throw up here, or
-        // the models loaded above are never freed.
+        // top of the try below, as sourceSilent is; the copy itself must not
+        // throw up here, or the models loaded above are never freed.
         var copyStop: ImportSpace.End? = null
         if (recheck) {
             meeting.audioFile = recheckTarget?.audioFile
@@ -431,29 +443,29 @@ class AudioFileImporter(
             // .m4a or the like (VideoAudio), whatever the video was called.
             val audioCopy = AudioStore.newImportFile(context, meeting.id, adoptFile ?: sourceName)
             try {
-                val staged = adoptFile?.let { AudioStore.fileFor(context, it) }
-                if (staged != null && staged.length() > 0 && staged.renameTo(audioCopy)) {
+                if (staged != null && staged.renameTo(audioCopy)) {
                     // Queued import: the bytes are already ours.
                     meeting.audioFile = audioCopy.name
-                } else {
-                    // The source says how long it is, or does not, or never
-                    // ends: the copy stops at what the phone has room for
-                    // less a reserve, and at Cancel.
-                    val meter = ImportSpace.meterFor(audioCopy.parentFile)
-                    val end = MediaOpen.stream(context, uri).use { src ->
-                        if (!ImportSpace.fits(src.length, meter.limit)) {
-                            ImportSpace.End.NO_SPACE
+                } else if (!sourceSilent) {
+                    // The meeting's name for it only once it is whole: until
+                    // then it is this process's work file, which a copy that
+                    // was given up can leave behind (VideoAudioExtractor).
+                    val work = VideoAudioExtractor.newWorkFile(context, adoptFile ?: sourceName)
+                    when (val copied = SourceFile.copy(context, uri, work, cancelled)) {
+                        is ForeignSource.End.Done -> if (
+                            copied.value == ImportSpace.End.DONE && work.length() > 0 &&
+                            work.renameTo(audioCopy)
+                        ) {
+                            meeting.audioFile = audioCopy.name
                         } else {
-                            audioCopy.outputStream().use {
-                                ImportSpace.copy(src.stream, it, meter, cancelled)
-                            }
+                            work.delete()
+                            if (copied.value != ImportSpace.End.DONE) copyStop = copied.value
                         }
-                    }
-                    if (end == ImportSpace.End.DONE && audioCopy.length() > 0) {
-                        meeting.audioFile = audioCopy.name
-                    } else {
-                        audioCopy.delete()
-                        if (end != ImportSpace.End.DONE) copyStop = end
+                        ForeignSource.End.Cancelled -> copyStop = ImportSpace.End.CANCELLED
+                        ForeignSource.End.Silent -> sourceSilent = true
+                        // No audio to keep then, and the words are made from
+                        // the source itself.
+                        is ForeignSource.End.Failed -> work.delete()
                     }
                 }
             } catch (_: Exception) {
@@ -474,19 +486,7 @@ class AudioFileImporter(
 
         // Container-reported length, probed up front so a mid-file failure
         // can still report how much of the recording was covered.
-        var totalMs = -1L
-        try {
-            val mmr = android.media.MediaMetadataRetriever()
-            try {
-                MediaOpen.into(mmr, context, decodeUri)
-                totalMs = mmr.extractMetadata(
-                    android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
-                )?.toLongOrNull() ?: -1L
-            } finally {
-                mmr.release()
-            }
-        } catch (_: Exception) {
-        }
+        var totalMs = if (copyStop != null || sourceSilent) -1L else lengthOf(decodeUri)
 
         // Chunker state (same splitting rules as live recording).
         // Allocated once and filled in place: growing a fresh array per 100 ms
@@ -953,6 +953,11 @@ class AudioFileImporter(
                 )
                 else -> Unit
             }
+            if (sourceSilent) {
+                throw ImportException(
+                    context.getString(com.meetily.mobile.R.string.import_sub_unreadable)
+                )
+            }
             if (settings.vadSpeechGate) {
                 vad = runCatching { SileroVad.open(context) }.getOrNull()
                 speech = vad?.newRun()
@@ -1005,7 +1010,7 @@ class AudioFileImporter(
             // thrown away (TranscriptResume.seekable).
             val seek = seamSample > 0L &&
                 TranscriptResume.seekable(AudioFileDecoder.audioMime(context, decodeUri))
-            fun decodeFrom(seekUs: Long): Long = AudioFileDecoder.decode(
+            fun decodeFrom(seekUs: Long): Long = SourceFile.decode(
                 context,
                 decodeUri,
                 onPcm = { raw ->
@@ -1091,13 +1096,13 @@ class AudioFileImporter(
                 }
             }
 
-            if (!recheck && durationMs > 0 && !persisted) {
+            val newBase = ImportDate.startedAt(System.currentTimeMillis(), durationMs)
+            if (!recheck && newBase != null && !persisted) {
                 // Fallback only: the container gave no duration up front, so
                 // the anchor could not be set before decoding. Safe here
                 // precisely because nothing has been written yet — see the
                 // up-front anchor above for why shifting after a write is
                 // what corrupted finished transcripts.
-                val newBase = System.currentTimeMillis() - durationMs
                 val shift = newBase - baseMs
                 baseMs = newBase
                 for (i in meeting.segments.indices) {
