@@ -1455,10 +1455,13 @@ review are in extra A.
   Before you turn it back on, record 10 seconds without a word and import
   `stereo_44k.wav`: both keep their player, as the text under the switch
   says (3.25.0-beta2 names what stays). Delete these two again, not the
-  "stereo 44k" imported before, which 5.F2 and 5.I4 need. Turn "Keep
-  meeting audio" back on and save.
-  Covers: RF 20 (partial: no cancelled transcription, and the switch not
-  turned back on before a transcript waiting for the charger).
+  "stereo 44k" imported before, which 5.F2 and 5.I4 need. Then record two
+  or three minutes of speech, Finish, and tap **Cancel** on the
+  notification once the first lines are there: the recording still plays;
+  tap **Continue transcription**, and once that has reached the end the
+  recording is gone. Turn "Keep meeting audio" back on and save.
+  Covers: RF 20 (partial: the switch not turned back on before a
+  transcript waiting for the charger).
 
 ### P1-12 AI safety and Report AI output (3 min)
 
@@ -2713,16 +2716,18 @@ to **On-device**.
   address; the server writes the first and the last summary, and on the
   hotspot nothing is sent (3.25.0-beta2).
   Covers: AISEND 5 (full).
-- [ ] **5.F20 (+)** (6 min) The engine changed while a summary is being
+- [ ] **5.F20 (+)** (10 min) The engine changed while a summary is being
   written. Import `team_sync_long.m4a` again, so that it has no summary,
   and summarise the new meeting with the server; while it works, open
-  Settings and tap **On-device**. Then set up **Private endpoint** again,
-  with Save.
+  Settings and tap **On-device**. Then the other way round: summarise it
+  in another style on the phone, and while that works set up **Private
+  endpoint** again, with Save.
   **Expect:** the request already sent may still finish, and nothing more
   goes to the server. Where a request was still to come, the summary is
   made on the phone, headed "The AI settings were changed, so Recap
   stopped and sent nothing more."; a meeting that goes in one request gets
-  the server's summary (3.25.0-beta2).
+  the server's summary. The other summary is finished on the phone: Ollama's
+  terminal shows no new line for it (3.25.0-beta2).
   Covers: AISEND 6 (full).
 
 ### 5.G Exports, copying and AI text (3 min core)
@@ -4507,9 +4512,9 @@ On purpose, and why; the §11 items stay open for another pass.
 12. From 3.25.0-beta2, kept to (+) steps or left out: most of the new
    limits, on files, on imports and on AI replies, which the unit tests on
    a computer cover; an import left alone for the ten minutes after which
-   it ends by itself (5.A7 cancels one); an AI server with an IPv6 address,
-   which few home networks offer (5.F19), and the engine changed during a
-   run (5.F20); a deleted voice (5.E5), more than 50 late reminders
+   it ends by itself (5.A7 cancels one); an AI server at a private IPv6
+   address, which not every router gives out (5.F19), and the engine changed
+   during a run (5.F20); a deleted voice (5.E5), more than 50 late reminders
    (5.C11), a very long meeting (7.F3) and an attachment that finds no
    space (5.I6); a storage app that refuses to let a file be replaced; and
    a photo whose file is damaged.
