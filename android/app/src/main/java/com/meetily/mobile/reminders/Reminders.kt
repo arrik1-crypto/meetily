@@ -199,7 +199,10 @@ object Reminders {
         /** The most alarms one pass looks for beyond the ones it arms; see [plan]. */
         const val SWEEP_MAX = 1000
 
-        /** The most memory the reminders a pass holds may take; see [Upcoming]. */
+        /**
+         * The most memory the reminders a pass holds may take: room for
+         * more than ten thousand of an ordinary length; see [Upcoming].
+         */
         const val HOLD_BYTES = 4L * 1024 * 1024
 
         /** How many of either kind [Upcoming] always keeps: more than a [plan] takes of it. */
