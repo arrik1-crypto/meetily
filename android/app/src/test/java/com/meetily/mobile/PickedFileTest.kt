@@ -164,6 +164,25 @@ class PickedFileTest {
     }
 
     @Test
+    fun aPictureWhoseTagsCannotBeReadCountsAsNotTurned() {
+        // The reader of Android 8 can run out of stack over damaged ones, and
+        // no worker's handler takes that.
+        val readers = sources().walkTopDown()
+            .filter { it.isFile && it.extension == "kt" && "ExifInterface(" in it.readText() }
+            .map { it.name }.toSortedSet()
+        assertEquals(sortedSetOf("PhotoOcr.kt", "PhotoStore.kt"), readers)
+        for (name in readers) {
+            assertEquals(name, 1, count(source("data/$name"), "ExifInterface("))
+            val read = body(source("data/$name"), "fun rotationDegrees(file: File): Int = try {")
+            assertTrue(read, "ExifInterface(file.absolutePath)" in read)
+            for (thrown in listOf("Exception", "StackOverflowError")) {
+                val taken = between("$read\n    }", "} catch (_: $thrown) {\n", "\n    }")
+                assertEquals("$name, $thrown", "0", taken.lines().last().trim())
+            }
+        }
+    }
+
+    @Test
     fun aNameIsShownAsItsAppGaveIt() {
         val names = listOf(
             "Quarterly report (final).pdf",
