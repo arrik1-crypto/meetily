@@ -242,9 +242,23 @@ class DigestActivity : AppCompatActivity() {
                     Toast.makeText(this, R.string.digest_llm_failed, Toast.LENGTH_SHORT)
                         .show()
                     followEngine(failed = true)
+                    sayWhy(done)
                 }
             }
         }
+    }
+
+    /**
+     * Puts why the endpoint wrote no digest above the line beside the button,
+     * in the words that may be saved (LocalNetworkUi.savedFailureText). It
+     * can name what to do in Settings, which a toast does not hold and does
+     * not wait for. The next [followEngine] sets the line without it.
+     */
+    private fun sayWhy(run: RetainedRun.Run<Written>) {
+        if (offeredHost == null) return
+        val why = failureOf(run)?.let { LocalNetworkUi.savedFailureText(this, it) } ?: return
+        val line = findViewById<TextView>(R.id.digestWriteSends)
+        A11y.setStatusText(line, "$why\n\n${line.text}", announce = true)
     }
 
     /** A written digest, and what wrote it ([AiReport.modelKey]). */
@@ -275,6 +289,10 @@ class DigestActivity : AppCompatActivity() {
         /** What a finished [run] wrote, or null when it failed. */
         private fun digestOf(run: RetainedRun.Run<Written>): Written? =
             try { run.get() } catch (_: Exception) { null }
+
+        /** Why a finished [run] failed, or null when it did not. */
+        private fun failureOf(run: RetainedRun.Run<Written>): Throwable? =
+            try { run.get(); null } catch (e: Exception) { e }
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {

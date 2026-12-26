@@ -1,5 +1,7 @@
 package com.meetily.mobile
 
+import com.meetily.mobile.security.EndpointFailures
+import com.meetily.mobile.security.LlmEndpointException
 import com.meetily.mobile.summarize.DigestOffer
 import com.meetily.mobile.summarize.DigestOffer.Step
 import java.io.File
@@ -159,6 +161,30 @@ class DigestOfferTest {
         assertTrue(next > show.indexOf("} else {"))
         // The button is back only once no digest counts as being written.
         assertTrue(show.indexOf("writing = false\n                progress.visibility = View.GONE\n") in 0 until next)
+    }
+
+    @Test
+    fun aDigestTheEndpointDidNotWriteSaysWhyBesideTheButton() {
+        // What a failed run holds leads to the sentence that may be shown.
+        val run = RetainedRun.Run<String> { throw LlmEndpointException("the server's words", "the fixed sentence") }
+        run.run()
+        val held = try { run.get(); null } catch (e: Exception) { e }
+        assertEquals("the fixed sentence", held?.let { EndpointFailures.savedText(it) })
+
+        val code = file("java/com/meetily/mobile/DigestActivity.kt")
+        // Once the line names the host a tap would send to now.
+        assertTrue(
+            code.function("show").contains("followEngine(failed = true)\n                    sayWhy(done)\n")
+        )
+        val why = code.function("sayWhy")
+        assertTrue(why, why.contains("if (offeredHost == null) return\n"))
+        assertTrue(
+            why, why.contains("failureOf(run)?.let { LocalNetworkUi.savedFailureText(this, it) } ?: return\n")
+        )
+        // The line itself stays: it is what a tap is asked by.
+        assertTrue(why, why.contains("findViewById<TextView>(R.id.digestWriteSends)"))
+        assertTrue(why, why.contains("\"\$why\\n\\n\${line.text}\""))
+        assertTrue(code.contains("try { run.get(); null } catch (e: Exception) { e }"))
     }
 
     @Test
