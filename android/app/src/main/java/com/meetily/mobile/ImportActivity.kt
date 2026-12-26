@@ -33,10 +33,12 @@ import com.meetily.mobile.whisper.SourceFile
  * Other apps reach it only through the ShareImportActivity alias in the
  * manifest, and a launch through the alias reads nothing from the sending
  * app and adds nothing until the user has agreed, with the app unlocked
- * ([askToAdd]). Which of the two a launch is, and its files, are read once,
- * from the intent this screen was created with ([readIncoming]): onNewIntent
- * is deliberately not overridden and the intent is never replaced, so a
- * later intent delivered to a screen that is already up changes neither.
+ * ([askToAdd]). Files from Recap's own picker need no question, but wait for
+ * the unlock too ([startWhenAllowed]). Which of the two a launch is, and its
+ * files, are read once, from the intent this screen was created with
+ * ([readIncoming]): onNewIntent is deliberately not overridden and the intent
+ * is never replaced, so a later intent delivered to a screen that is already
+ * up changes neither.
  */
 class ImportActivity : AppCompatActivity() {
 
@@ -88,6 +90,12 @@ class ImportActivity : AppCompatActivity() {
 
     /** The files a launch from outside is waiting to be allowed to add. */
     private var awaitingConfirm: List<Uri>? = null
+
+    /**
+     * The files of a launch that needs no question, until this screen goes
+     * on with them: once Recap is unlocked ([startWhenAllowed]).
+     */
+    private var awaitingStart: List<Uri>? = null
 
     /** The question "Add these files?" while it is up; closed with this screen. */
     private var confirmDialog: AlertDialog? = null
@@ -322,9 +330,10 @@ class ImportActivity : AppCompatActivity() {
                 askToAdd(uris)
                 return
             }
-            classifyAndStart(
-                uris, savedInstanceState.getBoolean(STATE_AWAITING_PERMISSION, false)
-            )
+            // The permission dialog's answer, still due from the registry;
+            // kept across another re-creation.
+            awaitingPermission = savedInstanceState.getBoolean(STATE_AWAITING_PERMISSION, false)
+            awaitingStart = uris
             return
         }
         if (uri == null || savedInstanceState != null) {
@@ -353,7 +362,8 @@ class ImportActivity : AppCompatActivity() {
             askToAdd(uris)
             return
         }
-        classifyAndStart(uris, permissionRequested = false)
+        // Picked in Recap: on with them as soon as it is unlocked (onResume).
+        awaitingStart = uris
     }
 
     private fun refuse(text: String) {
@@ -379,14 +389,32 @@ class ImportActivity : AppCompatActivity() {
     }
 
     /**
-     * Where the question is put, and not in onCreate: the app lock decides
-     * whether Recap is locked as a screen starts, which is after onCreate,
-     * and this runs after that on the first launch and again each time the
-     * lock screen closes after an unlock.
+     * Where the question is put, or files that need none are gone on with,
+     * and not in onCreate: the app lock decides whether Recap is locked as a
+     * screen starts, which is after onCreate, and this runs after that on
+     * the first launch and again each time the lock screen closes after an
+     * unlock.
      */
     override fun onResume() {
         super.onResume()
         showConfirmWhenAllowed()
+        startWhenAllowed()
+    }
+
+    /**
+     * Goes on, once, with files picked in Recap, or agreed to before this
+     * screen was re-created, and only while the app is unlocked. The picker
+     * is not one of Recap's screens: opened by the Import shortcut or the
+     * widget it is in front before the lock screen can be, so files can come
+     * from it while Recap is still locked. Nothing is read, copied or added
+     * then until the unlock, and leaving the lock screen adds nothing.
+     */
+    private fun startWhenAllowed() {
+        val uris = awaitingStart ?: return
+        if (isFinishing || isDestroyed) return
+        if (!ImportIntake.mayStart(external, confirmed, AppLock.shouldLock(this))) return
+        awaitingStart = null
+        classifyAndStart(uris, permissionRequested = awaitingPermission)
     }
 
     /**
@@ -531,8 +559,6 @@ class ImportActivity : AppCompatActivity() {
     private fun classifyAndStart(uris: List<Uri>, permissionRequested: Boolean) {
         // The sender's type: what a provider that reports none was shared as.
         val sharedType = intent?.type
-        // Still due from the registry; kept across another re-creation.
-        if (permissionRequested) awaitingPermission = true
         Thread {
             val files = uris.map { u ->
                 val asked = SourceFile.named(this, u) { abandoned || closed }

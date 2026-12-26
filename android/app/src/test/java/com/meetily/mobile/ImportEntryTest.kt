@@ -327,14 +327,20 @@ class ImportEntryTest {
         assertFalse(text.contains("setIntent("))
     }
 
+    private fun function(text: String, header: String): String {
+        assertTrue(header, text.contains(header))
+        return text.substringAfter(header).substringBefore("\n    }\n")
+    }
+
     @Test
     fun aLaunchFromOutsideAsksBeforeItClassifiesAnything() {
         val onCreate = sourceOf(real)
             .substringAfter("override fun onCreate(savedInstanceState: Bundle?) {")
             .substringBefore("\n    private fun refuse(")
-        // Every start of work in onCreate is behind a check that the launch
-        // is Recap's own, or was agreed to.
-        val starts = Regex("""classifyAndStart\(""").findAll(onCreate).map { it.range.first }.toList()
+        assertFalse(onCreate.contains("classifyAndStart("))
+        // Every file onCreate leaves to be gone on with is behind a check
+        // that the launch is Recap's own, or was agreed to.
+        val starts = Regex("""awaitingStart = uris""").findAll(onCreate).map { it.range.first }.toList()
         assertEquals(2, starts.size)
         for (at in starts) {
             val before = onCreate.substring(0, at)
@@ -345,7 +351,38 @@ class ImportEntryTest {
             assertTrue(guard >= 0)
             val between = before.substring(guard)
             assertTrue(between, between.contains("askToAdd(uris)") && between.contains("return"))
-            assertFalse(between, between.contains("classifyAndStart("))
+            assertFalse(between, between.contains("awaitingStart ="))
         }
+    }
+
+    /**
+     * Recap's picker is another app's screen, and a file can come from it
+     * while Recap is still locked. Files are gone on with in two places: when
+     * the user taps Add, and from onResume, which runs again after the
+     * unlock. Both ask the app lock first, and neither goes on twice.
+     */
+    @Test
+    fun noFileIsGoneOnWithWhileRecapIsLocked() {
+        val text = sourceOf(real)
+        // The two calls, and the function itself.
+        assertEquals(3, Regex("""classifyAndStart\(""").findAll(text).count())
+
+        assertTrue(function(text, "override fun onResume() {").contains("\n        startWhenAllowed()"))
+        val start = function(text, "private fun startWhenAllowed() {")
+        val steps = listOf(
+            "val uris = awaitingStart ?: return",
+            "if (!ImportIntake.mayStart(external, confirmed, AppLock.shouldLock(this))) return",
+            "awaitingStart = null",
+            "classifyAndStart(uris, "
+        )
+        assertEquals(steps.map { start.indexOf(it) }.sorted(), steps.map { start.indexOf(it) })
+        assertTrue(start, start.contains(steps.first()))
+        assertEquals(2, Regex("""startWhenAllowed\(\)""").findAll(text).count())
+
+        val added = function(text, "private fun onConfirmed(")
+        val asked = added.indexOf(
+            "if (!ImportIntake.mayAsk(external, confirmed, AppLock.shouldLock(this))) return"
+        )
+        assertTrue(added, asked >= 0 && added.indexOf("classifyAndStart(uris, ") > asked)
     }
 }

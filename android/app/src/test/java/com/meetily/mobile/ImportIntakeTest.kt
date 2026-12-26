@@ -134,6 +134,25 @@ class ImportIntakeTest {
     }
 
     @Test
+    fun nothingGoesOnUnaskedFromOutsideOrWhileLocked() {
+        for (outside in listOf(false, true)) {
+            for (confirmed in listOf(false, true)) {
+                val launch = "outside $outside, confirmed $confirmed"
+                // Locked: neither asked about nor gone on with, Recap's own included.
+                assertFalse(launch, ImportIntake.mayStart(outside, confirmed, locked = true))
+                assertFalse(launch, ImportIntake.mayAsk(outside, confirmed, locked = true))
+                // Unlocked: always the one or the other.
+                assertEquals(
+                    launch, outside && !confirmed, ImportIntake.mayAsk(outside, confirmed, locked = false)
+                )
+                assertEquals(
+                    launch, !outside || confirmed, ImportIntake.mayStart(outside, confirmed, locked = false)
+                )
+            }
+        }
+    }
+
+    @Test
     fun addWaitsAboutHalfASecond() {
         assertTrue(ImportIntake.ADD_DELAY_MS in 400L..1000L)
     }

@@ -80,6 +80,14 @@ object ImportIntake {
         outside && !confirmed && !locked
 
     /**
+     * Whether a launch may go on with its files, without a question, now:
+     * one of Recap's own, or one from outside that was agreed to, and never
+     * while the app lock is engaged ([locked]).
+     */
+    fun mayStart(outside: Boolean, confirmed: Boolean, locked: Boolean): Boolean =
+        (!outside || confirmed) && !locked
+
+    /**
      * How long Add stays greyed out each time the question comes into view,
      * in ms. The app that sent the files is the one in front when the
      * question appears, and could time it so that a tap the user was about
