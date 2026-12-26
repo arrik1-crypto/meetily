@@ -1958,8 +1958,9 @@ and 200,000 lines, and one share or pick to 20 caption files, 16 MB and
   import goes on instead, the whole file had arrived already: take a larger
   one. The cloud app may give up before you do: the message then begins
   "Import failed:". (Left alone, an import whose app sends nothing ends
-  after ten minutes with "Import failed: the file could not be read."; PD:
-  apps that do not answer.)
+  after ten minutes with "Import failed: the app the file comes from did
+  not answer in time. Save the file on this phone first, then import it.";
+  PD: apps that do not answer.)
   Covers: SEC 15 (partial: Cancel while copying), IMPORTS 2 (full).
 
 - [ ] **5.A8 (+)** (3 min) The Add button's wait. In Files share
@@ -3877,19 +3878,23 @@ the private endpoint in 5.F. This part has the rest. Gates: 7.F1 and 7.F2.
   that names the server: "Couldn't reach the AI endpoint at <IP>. Check
   that its server is running …". It is still there after the unlock.
   Covers: AISEND 3 (full).
-- [ ] **7.F3 (+)** (10 min) A very long meeting and many tags.
+- [ ] **7.F3 (+)** (12 min) A very long meeting and many tags.
   `python3 make_long.py long.zip` (S0.5), push and restore it. Open the
   long meeting, scroll through its notes and action items, and export it as
-  Markdown. On home look at the tag chips and search for "tag 60". Delete
-  the 61 meetings afterwards: search for "tagged", long-press one, **Select
-  all**, **Delete**, and the long one by itself.
+  Markdown. On home look at the tag chips and search for "tag 60"; open the
+  **Weekly digest** and **Follow-ups**. Delete the 61 meetings afterwards:
+  search for "tagged", long-press one, **Select all**, **Delete**, and the
+  long one by itself.
   **Expect:** on home the long title ends in "…", and in the meeting it
   stands in full. The meeting opens as fast as others; the first 500 lines
   of the notes have boxes and bold words, and the rest stands as it was
   typed; under the action items' 300 rows "50 more action items are not
   shown here. They are kept, and exports include them.", and the export has
   all 350. Home has at most 50 tag chips and none for "tag 60", which the
-  search finds (3.25.0-beta2).
+  search finds. The digest's listing (with On-device the written digest
+  takes its place after a while) has 300 open items, then "…and 50 more",
+  or more than 50 if the week's other meetings have some; Follow-ups has
+  them all (3.25.0-beta2).
   Covers: AITEXT 2 (full), RESTORE 5 (full).
 
 ## W. Wrap-up: clean-install restore (8 min; gates of 3.25.0-beta2)
