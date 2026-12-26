@@ -437,7 +437,8 @@
     <string name="voice_name_hint">Whose voice is this?</string>
     <string name="enroll_title">Recording %1$s\'s voice</string>
     <string name="enroll_instructions">Speak naturally for 10–15 seconds — normal sentences, normal volume, the phone at a comfortable distance. Recording stops automatically.</string>
-    <string name="enroll_read_hint">Up to a minute of speech is kept with the voiceprint, on this phone and in backups. Read this in your normal speaking voice — no need to rush or finish it:</string>
+    <!-- Short: this dialog does not scroll, and its countdown comes last. -->
+    <string name="enroll_read_hint">The recording is kept with the voiceprint. Read this in your normal voice — no need to rush or finish:</string>
     <string name="enroll_script">“Hi, this is my voice. I\'m recording a short sample so Recap can learn how I sound. Each week we join the call, say our goals out loud, review the numbers, and agree on next steps. Good questions and a moment to think usually help — so does coffee.”</string>
     <string name="enroll_start">Start voiceprint recording</string>
     <string name="enroll_stop">Done</string>

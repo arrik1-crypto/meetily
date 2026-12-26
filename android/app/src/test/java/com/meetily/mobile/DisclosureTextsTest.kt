@@ -130,12 +130,13 @@ class DisclosureTextsTest {
     fun savingAVoiceSaysThatSpeechIsKeptWithIt() {
         // 16 kHz, two bytes a sample: a minute of one person's speech at most.
         assertEquals(60L, VoiceProfileStore.MAX_AUDIO_BYTES / (16_000L * 2))
-        for (name in listOf("voice_save_prompt", "setting_voices_desc", "enroll_read_hint")) {
+        for (name in listOf("voice_save_prompt", "setting_voices_desc")) {
             val said = string(name)
             assertSays(said, "up to a minute of")
             assertSays(said, "speech")
             assertSays(said, "backups")
         }
+        assertSays(string("enroll_read_hint"), "The recording is kept with the voiceprint")
         assertSays(string("voice_save_prompt"), "Ask them first")
         assertSays(string("setting_voices_desc"), "Ask people before saving their voice")
         assertSays(string("voice_delete_confirm"), "any speech kept with it")
