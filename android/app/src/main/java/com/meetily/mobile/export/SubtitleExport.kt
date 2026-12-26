@@ -366,28 +366,22 @@ object SubtitleExport {
         val firstAt = tokens.first().start
         val lastAt = tokens.last().end
         val times = LongArray(tokens.size)
+        // Tokens and located words both follow the text: next is the first
+        // word that starts in the token or after it.
+        var next = 0
         for ((k, token) in tokens.withIndex()) {
-            var exact: Long? = null
-            var beforeAt = firstAt
-            var beforeMs = start
-            var afterAt = lastAt
-            var afterMs = end
-            for (a in anchorAt.indices) {
-                val at = anchorAt[a]
-                if (at >= token.start && at < token.end) {
-                    exact = anchorMs[a]
-                    break
-                }
-                if (at < token.start && at >= beforeAt) {
-                    beforeAt = at
-                    beforeMs = anchorMs[a]
-                }
-                if (at >= token.end && at < afterAt) {
-                    afterAt = at
-                    afterMs = anchorMs[a]
-                }
+            while (next < anchorAt.size && anchorAt[next] < token.start) next++
+            if (next < anchorAt.size && anchorAt[next] < token.end) {
+                times[k] = anchorMs[next]
+                continue
             }
-            times[k] = exact ?: if (afterAt > beforeAt) {
+            val hasBefore = next > 0 && anchorAt[next - 1] >= firstAt
+            val beforeAt = if (hasBefore) anchorAt[next - 1] else firstAt
+            val beforeMs = if (hasBefore) anchorMs[next - 1] else start
+            val hasAfter = next < anchorAt.size && anchorAt[next] < lastAt
+            val afterAt = if (hasAfter) anchorAt[next] else lastAt
+            val afterMs = if (hasAfter) anchorMs[next] else end
+            times[k] = if (afterAt > beforeAt) {
                 beforeMs + (afterMs - beforeMs) * (token.start - beforeAt) / (afterAt - beforeAt)
             } else {
                 beforeMs

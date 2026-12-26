@@ -411,6 +411,29 @@ class SubtitleExportTest {
     }
 
     @Test
+    fun wordsWithoutATime_arePlacedBetweenTheirTimedNeighbours() {
+        val words = listOf(WordStamp(0L, "one"), WordStamp(10_000L, "three"), WordStamp(40_000L, "six"))
+        val times = mapOf(
+            "one" to 0L, "two" to 5_000L, "three" to 10_000L, "four" to 20_588L, "five" to 29_411L, "(six)" to 40_000L
+        )
+        val cues = SubtitleExport.cues(listOf(line(2_000L, times.keys.joinToString(" "), words = words)))
+        assertEquals(times.toList(), cues.map { it.text to it.startMs - 2_000L })
+    }
+
+    @Test(timeout = 20_000)
+    fun aVeryLongLineWithATimeForEveryCharacter_takesTimeWithItsLength() {
+        val words = List(300_000) { WordStamp(it * 200L, "会") }
+        val text = words.joinToString("") { it.text }
+        val cues = SubtitleExport.cues(listOf(line(0L, text, words = words)))
+        assertEquals(text, cues.joinToString("") { it.text })
+        var at = 0
+        for (cue in cues) {
+            assertEquals(at * 200L, cue.startMs)
+            at += cue.text.length
+        }
+    }
+
+    @Test
     fun spacedLineWithAStrayWordStamp_isNotCutInsideAWord() {
         // An edit left a stamp ("ohn") that is found inside "John".
         val words = listOf(WordStamp(0L, "Ask"), WordStamp(300L, "ohn"), WordStamp(600L, "today"))
