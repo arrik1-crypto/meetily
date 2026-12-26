@@ -110,4 +110,9 @@ voiceprints are biometric data (GDPR Art. 9, Illinois BIPA). If ever built:
 explicit opt-in per person, on-device only, excluded from backups by default,
 one-tap deletion. Not before the core diarization has proven itself.
 
+Built since (see the status above), and not all as planned here: the
+voiceprints are kept on the phone with up to a minute of each person's
+speech, and both are in backups. A voice is deleted in Settings → Voice
+profiles, from 3.25.0-beta2 with all the speech kept of it.
+
 [sherpa-onnx]: https://github.com/k2-fsa/sherpa-onnx
