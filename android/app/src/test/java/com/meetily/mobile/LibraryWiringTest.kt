@@ -71,6 +71,35 @@ class LibraryWiringTest {
     }
 
     @Test
+    fun theAppStartDropsWhatCutOffSavesLeft() {
+        val pass = body(source("OrphanSweep.kt"), "private fun pass(app: Context, nowMs: Long)")
+        // At every pass, not only when one that deletes files is due.
+        val every = pass.substringBefore("val due = ")
+        for (store in listOf("MeetingStore(app).dropTempLeftovers()", "TranscriptDraft.dropTempLeftovers(app)", "SpeakerSuggestions.dropTempLeftovers(app)")) {
+            assertTrue(store, "runCatching { $store }" in every)
+        }
+    }
+
+    @Test
+    fun whatIsStagedIsWrittenAndDeletedAsTestedOnFolders() {
+        // StagedResultsTest runs these on folders.
+        val draft = source("data/TranscriptDraft.kt")
+        assertTrue("            write(dir(context), meetingId, obj.toString(), ready = complete && segments.isNotEmpty())\n" in draft)
+        val names = source("data/SpeakerSuggestions.kt")
+        assertTrue("            write(dir(context), meetingId, obj.toString())\n" in names)
+        for (store in listOf(draft, names)) {
+            assertTrue("            delete(dir(context), meetingId)\n" in store)
+            assertTrue("fun dropTempLeftovers(context: Context): Int = MeetingStore.dropTempLeftovers(dir(context))" in store)
+            // No other way to write a file.
+            assertFalse("writeSynced" in store)
+            assertFalse("renameTo" in store)
+        }
+        val byId = body(source("data/MeetingAssets.kt"), "fun deleteById(context: Context, meetingId: String)")
+        assertTrue("        TranscriptDraft.delete(context, meetingId)\n" in byId)
+        assertTrue("        SpeakerSuggestions.delete(context, meetingId)\n" in byId)
+    }
+
+    @Test
     fun recentlyDeletedPutsBackOnlyTheMeetingAFileIsNamedFor() {
         val restore = body(source("data/MeetingTrash.kt"), "fun restore(entry: Trash.Entry): Restore")
         val read = restore.indexOf("val stated = folder.read(entry, emptySet())?.id")

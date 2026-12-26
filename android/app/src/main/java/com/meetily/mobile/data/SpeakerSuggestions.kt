@@ -23,8 +23,9 @@ object SpeakerSuggestions {
     private fun dir(context: Context): File =
         File(context.filesDir, "speaker-suggestions").apply { mkdirs() }
 
-    private fun fileFor(context: Context, meetingId: String): File =
-        SafeFiles.child(dir(context), "$meetingId.json")
+    private fun fileFor(context: Context, meetingId: String): File = fileFor(dir(context), meetingId)
+
+    private fun fileFor(dir: File, meetingId: String): File = SafeFiles.child(dir, "$meetingId.json")
 
     /**
      * Identity of the transcript a set of suggestions was computed against.
@@ -58,9 +59,6 @@ object SpeakerSuggestions {
             delete(context, meetingId)
             return
         }
-        // A run that finishes after its meeting was deleted must not leave
-        // attendee names behind for a meeting that no longer exists.
-        if (MeetingStore.wasDeleted(meetingId)) return
         val arr = JSONArray()
         for ((line, name) in suggestions) {
             arr.put(JSONObject().put("line", line).put("speaker", name))
@@ -69,18 +67,26 @@ object SpeakerSuggestions {
             .put("meetingId", meetingId)
             .put("suggestions", arr)
             .put("transcript", fingerprint(segments))
-        val file = fileFor(context, meetingId)
-        val tmp = File(file.parentFile, "${file.name}.tmp")
         try {
-            // Synced before the rename, for the same reason as AtomicJson.
-            val bytes = obj.toString().toByteArray(Charsets.UTF_8)
-            AtomicJson.writeSynced(tmp, bytes)
-            if (!tmp.renameTo(file)) {
-                AtomicJson.writeSynced(file, bytes)
-                tmp.delete()
-            }
+            write(dir(context), meetingId, obj.toString())
         } catch (_: Exception) {
         }
+    }
+
+    /**
+     * Writes [json] into [dir]; a write that fails leaves the file there
+     * was, and no temporary one. A run that finishes after its meeting was
+     * deleted must not leave attendee names behind for a meeting that no
+     * longer exists: asked and written in one hold of the lock a deletion
+     * is remembered under, as TranscriptDraft.write.
+     */
+    internal fun write(
+        dir: File,
+        meetingId: String,
+        json: String,
+        deleted: () -> Boolean = { MeetingStore.wasDeleted(meetingId) }
+    ): Boolean = AtomicJson.exclusive {
+        !deleted() && AtomicJson.write(dir, fileFor(dir, meetingId).name, json)
     }
 
     /** The transcript identity these suggestions were computed against. */
@@ -111,10 +117,20 @@ object SpeakerSuggestions {
 
     fun delete(context: Context, meetingId: String) {
         try {
-            fileFor(context, meetingId).delete()
+            delete(dir(context), meetingId)
         } catch (_: Exception) {
         }
     }
+
+    /** The suggestions, and the temporary file of a save the process did not live to finish. */
+    internal fun delete(dir: File, meetingId: String) {
+        val file = fileFor(dir, meetingId)
+        file.delete()
+        File(dir, "${file.name}.tmp").delete()
+    }
+
+    /** Deletes what such saves left for any meeting; see MeetingStore.dropTempLeftovers. */
+    fun dropTempLeftovers(context: Context): Int = MeetingStore.dropTempLeftovers(dir(context))
 
     /**
      * The suggestions still worth showing: a line that is in range and has no

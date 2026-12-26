@@ -12,16 +12,18 @@ import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.MeetingTrash
 import com.meetily.mobile.data.OrphanFiles
 import com.meetily.mobile.data.PassageSwap
+import com.meetily.mobile.data.SpeakerSuggestions
+import com.meetily.mobile.data.TranscriptDraft
 import com.meetily.mobile.data.Trash
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Finishes what an earlier process left half done (a "Keep meeting audio"
- * removal, a removal of audio, a meeting save), then deletes files in the
- * photo, attachment and audio folders that nothing refers to (OrphanFiles).
- * At app start (RecapApp's worker) and after the daily clean-up
- * (RetentionJobService). Worker threads only.
+ * removal, a removal of audio, a save of a meeting or of a result waiting
+ * for review), then deletes files in the photo, attachment and audio folders
+ * that nothing refers to (OrphanFiles). At app start (RecapApp's worker) and
+ * after the daily clean-up (RetentionJobService). Worker threads only.
  *
  * The deleting part runs at most once in [MIN_INTERVAL_MS], deletes
  * [OrphanFiles.MAX_PER_PASS] files at most, and only while nothing runs that
@@ -71,6 +73,8 @@ object OrphanSweep {
         // nothing to do.
         runCatching { UnkeptAudio.retryDue(app) }
         runCatching { MeetingStore(app).dropTempLeftovers() }
+        runCatching { TranscriptDraft.dropTempLeftovers(app) }
+        runCatching { SpeakerSuggestions.dropTempLeftovers(app) }
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val due = due(prefs.getLong(KEY_LAST, 0L), nowMs)
         runCatching { settleRemovals(app, prefs, due) }

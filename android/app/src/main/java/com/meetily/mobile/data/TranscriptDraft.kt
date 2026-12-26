@@ -55,16 +55,18 @@ object TranscriptDraft {
     private fun dir(context: Context): File =
         File(context.filesDir, "transcript-drafts").apply { mkdirs() }
 
-    private fun fileFor(context: Context, meetingId: String): File =
-        SafeFiles.child(dir(context), "$meetingId.json")
+    private fun fileFor(context: Context, meetingId: String): File = fileFor(dir(context), meetingId)
+
+    private fun fileFor(dir: File, meetingId: String): File = SafeFiles.child(dir, "$meetingId.json")
 
     /**
      * Sidecar written only once a pass finishes cleanly, so screens can ask
      * "is there a check waiting?" with a file-exists test instead of parsing
      * a whole second transcript on the main thread.
      */
-    private fun readyFor(context: Context, meetingId: String): File =
-        SafeFiles.child(dir(context), "$meetingId.ok")
+    private fun readyFor(context: Context, meetingId: String): File = readyFor(dir(context), meetingId)
+
+    private fun readyFor(dir: File, meetingId: String): File = SafeFiles.child(dir, "$meetingId.ok")
 
     fun save(
         context: Context,
@@ -79,10 +81,6 @@ object TranscriptDraft {
         /** The pass reads the clear-voice copy; see [Draft.clearVoice]. */
         clearVoice: Boolean = false
     ) {
-        // A check still running on a meeting the user has deleted must not
-        // write its draft back: deleteAll just removed it, and a stray draft
-        // is transcript text that would ride along in every later backup.
-        if (MeetingStore.wasDeleted(meetingId)) return
         val obj = JSONObject()
         obj.put("meetingId", meetingId)
         obj.put("model", modelKey)
@@ -94,21 +92,35 @@ object TranscriptDraft {
         val arr = JSONArray()
         for (segment in segments) arr.put(Meeting.segmentToJson(segment))
         obj.put("segments", arr)
-        val file = fileFor(context, meetingId)
-        val tmp = File(file.parentFile, "${file.name}.tmp")
         try {
-            // Synced before the rename, for the same reason as AtomicJson.
-            val bytes = obj.toString().toByteArray(Charsets.UTF_8)
-            AtomicJson.writeSynced(tmp, bytes)
-            if (!tmp.renameTo(file)) {
-                AtomicJson.writeSynced(file, bytes)
-                tmp.delete()
-            }
-            // Only after the content is on disk, so the marker can never
-            // promise a draft that is not there.
-            val ready = readyFor(context, meetingId)
-            if (complete && segments.isNotEmpty()) ready.writeText("1") else ready.delete()
+            write(dir(context), meetingId, obj.toString(), ready = complete && segments.isNotEmpty())
         } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Writes the draft [json] into [dir], marked [ready] or not. A write
+     * that fails leaves the draft there was, and no temporary file.
+     *
+     * A check still running on a meeting the user has deleted must not
+     * write its draft back: deleting the meeting for good removed it, and a
+     * stray draft is transcript text no screen shows. So it is asked and
+     * written in one hold of the lock a deletion is remembered under: the
+     * deletion comes before both, and nothing is written, or after both,
+     * and finds the whole draft.
+     */
+    internal fun write(
+        dir: File,
+        meetingId: String,
+        json: String,
+        ready: Boolean,
+        deleted: () -> Boolean = { MeetingStore.wasDeleted(meetingId) }
+    ) = AtomicJson.exclusive {
+        // Only after the content is on disk, so the marker can never
+        // promise a draft that is not there.
+        if (!deleted() && AtomicJson.write(dir, fileFor(dir, meetingId).name, json)) {
+            val marker = readyFor(dir, meetingId)
+            if (ready) marker.writeText("1") else marker.delete()
         }
     }
 
@@ -152,9 +164,19 @@ object TranscriptDraft {
 
     fun delete(context: Context, meetingId: String) {
         try {
-            readyFor(context, meetingId).delete()
-            fileFor(context, meetingId).delete()
+            delete(dir(context), meetingId)
         } catch (_: Exception) {
         }
     }
+
+    /** The draft, its marker, and the temporary file of a save the process did not live to finish. */
+    internal fun delete(dir: File, meetingId: String) {
+        readyFor(dir, meetingId).delete()
+        val file = fileFor(dir, meetingId)
+        file.delete()
+        File(dir, "${file.name}.tmp").delete()
+    }
+
+    /** Deletes what such saves left of any meeting's draft; see MeetingStore.dropTempLeftovers. */
+    fun dropTempLeftovers(context: Context): Int = MeetingStore.dropTempLeftovers(dir(context))
 }
