@@ -283,7 +283,8 @@ object LlmClient {
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 val index = obj.optInt("line", -1)
-                if (index >= 0) out.add(index to obj.optString("speaker", ""))
+                // A null is no name; read as text it would be the word "null".
+                if (index >= 0 && !obj.isNull("speaker")) out.add(index to obj.optString("speaker", ""))
             }
             plainSpeakers(out, attendees + lines.mapNotNull { it.second })
         } catch (_: Exception) {
@@ -513,7 +514,8 @@ object LlmClient {
                 val obj = arr.optJSONObject(i) ?: continue
                 val index = obj.optInt("line", -1)
                 val title = PlainLine.of(obj.optString("title", ""), CHAPTER_MAX_CHARS)
-                if (index >= 0 && title.isNotEmpty()) {
+                // A null is no title either.
+                if (index >= 0 && title.isNotEmpty() && !obj.isNull("title")) {
                     out.add(index to title)
                 }
             }

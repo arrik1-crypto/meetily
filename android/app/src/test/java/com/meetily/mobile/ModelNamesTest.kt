@@ -37,6 +37,12 @@ class ModelNamesTest {
         LlmClient.suggestSpeakersWindowed(endpoint.address, "key", "m", true, run, lines, attendees)
     }
 
+    private fun chapters(reply: String, lines: List<String>): List<Pair<Int, String>> =
+        FakeEndpoint(reply).use { endpoint ->
+            val run = EngineRun.begin(endpoint.inUse())
+            LlmClient.chaptersWindowed(endpoint.address, "key", "m", true, run, lines)
+        }
+
     private fun unseen(text: String): Boolean = text.codePoints().anyMatch {
         Character.isISOControl(it) || Character.getType(it) == Character.FORMAT.toInt() ||
             it == 0x2028 || it == 0x2029
@@ -154,8 +160,7 @@ class ModelNamesTest {
 
     @Test(timeout = 60_000)
     fun aChapterTitleIsOnePlainLineOfTheLengthKept() {
-        val lines = List(40) { "line $it" }
-        val chapters = FakeEndpoint(
+        val chapters = chapters(
             reply(
                 "title",
                 0 to " Welcome\n",
@@ -165,11 +170,9 @@ class ModelNamesTest {
                 20 to "x".repeat(300),
                 25 to "a" + "\uD83D\uDE00".repeat(40),
                 30 to "会議のまとめ"
-            )
-        ).use { endpoint ->
-            val run = EngineRun.begin(endpoint.inUse())
-            LlmClient.chaptersWindowed(endpoint.address, "key", "m", true, run, lines)
-        }
+            ),
+            List(40) { "line $it" }
+        )
         assertEquals(
             listOf(
                 0 to "Welcome", 5 to "Budget ## Decisions - approved", 10 to "Q3 plan: next steps",
@@ -182,5 +185,19 @@ class ModelNamesTest {
             // What the meeting screen keeps of it is all of it.
             assertEquals(title, title.take(60))
         }
+    }
+
+    // --- Neither -----------------------------------------------------------------
+
+    @Test(timeout = 60_000)
+    fun aNullIsNoNameAndNoTitle() {
+        fun given(key: String): String = JSONArray()
+            .put(JSONObject().put("line", 0).put(key, JSONObject.NULL))
+            .put(JSONObject().put("line", 1).put(key, "Null and void"))
+            .put(JSONObject().put("line", 2))
+            .toString()
+        val lines = List(3) { "line $it" }
+        assertEquals(listOf(1 to "Null and void"), suggest(given("speaker"), lines.map { it to null }))
+        assertEquals(listOf(1 to "Null and void"), chapters(given("title"), lines))
     }
 }
