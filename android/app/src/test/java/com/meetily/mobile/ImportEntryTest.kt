@@ -371,9 +371,10 @@ class ImportEntryTest {
         val start = function(text, "private fun startWhenAllowed() {")
         val steps = listOf(
             "val uris = awaitingStart ?: return",
+            "if (isFinishing || isDestroyed) return",
             "if (!ImportIntake.mayStart(external, confirmed, AppLock.shouldLock(this))) return",
             "awaitingStart = null",
-            "classifyAndStart(uris, "
+            "classifyAndStart(uris, permissionRequested = awaitingPermission)"
         )
         assertEquals(steps.map { start.indexOf(it) }.sorted(), steps.map { start.indexOf(it) })
         assertTrue(start, start.contains(steps.first()))
@@ -384,5 +385,29 @@ class ImportEntryTest {
             "if (!ImportIntake.mayAsk(external, confirmed, AppLock.shouldLock(this))) return"
         )
         assertTrue(added, asked >= 0 && added.indexOf("classifyAndStart(uris, ") > asked)
+    }
+
+    /**
+     * A screen re-created while Android asks whether Recap may show
+     * notifications gets the answer to that. It does not ask once more.
+     */
+    @Test
+    fun theQuestionAboutNotificationsIsPutOnce() {
+        val text = sourceOf(real)
+        val state = "STATE_AWAITING_PERMISSION"
+        val kept = function(text, "override fun onSaveInstanceState(outState: Bundle) {")
+        assertTrue(kept, kept.contains("outState.putBoolean($state, awaitingPermission)"))
+        val back = text.substringAfter(
+            "awaitingPermission = savedInstanceState.getBoolean($state, false)", ""
+        )
+        assertTrue(back.trimStart().startsWith("awaitingStart = uris"))
+        for (asking in listOf("private fun resumePreStart(", "private fun startBatch(")) {
+            val body = function(text, asking)
+            assertTrue(
+                body, body.contains(
+                    "if (!permissionRequested) {\n                notificationPermission.launch("
+                )
+            )
+        }
     }
 }

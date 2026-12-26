@@ -114,6 +114,10 @@ class ImportDateTest {
         val calls = Regex("""ImportDate\.startedAt\(([^()]*(?:\(\))?[^()]*)\)""")
             .findAll(text).map { it.groupValues[1] }.toList()
         assertEquals(listOf("now, probedMs", "System.currentTimeMillis(), durationMs"), calls)
+        // With no length to go by it is dated at its import, and lines that
+        // are written already keep the date they were stamped by.
+        assertTrue(text.contains("ImportDate.startedAt(now, probedMs) ?: now\n"))
+        assertTrue(text.contains("if (!recheck && newBase != null && !persisted) {\n"))
         assertTrue(
             text.indexOf("ImportDate.startedAt(now, probedMs)") < text.indexOf("createdAtMs = baseMs")
         )

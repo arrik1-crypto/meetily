@@ -64,12 +64,28 @@ class ForeignAddressTest {
         return text.substring(open, close(text, open, '{', '}'))
     }
 
+    private val run = Regex("""ForeignSource\.shared\.run(<[^>]*>)?\(""")
+
     /** What each step does: the blocks handed to ForeignSource in [text]. */
     private fun steps(text: String): List<String> =
-        Regex("""ForeignSource\.shared\.run(<[^>]*>)?\(""").findAll(text).map {
+        run.findAll(text).map {
             val open = text.indexOf('{', close(text, it.range.last, '(', ')'))
             text.substring(open, close(text, open, '{', '}'))
         }.toList()
+
+    /** What each step in [text] is started with, before its block. */
+    private fun starts(text: String): List<String> =
+        run.findAll(text).map {
+            flat(text.substring(it.range.last + 1, close(text, it.range.last, '(', ')') - 1))
+        }.toList()
+
+    /** [text] as one line, so that only its words are compared. */
+    private fun flat(text: String): String = text.replace(Regex("""\s+"""), " ").trim()
+
+    /** That [text] has each of [parts], wherever its lines are broken. */
+    private fun has(text: String, vararg parts: String) {
+        for (part in parts) assertTrue("not found: $part", flat(text).contains(part))
+    }
 
     @Test
     fun onlyTheOpenerAndTheStepsAskAnotherAppsProvider() {
@@ -226,5 +242,252 @@ class ForeignAddressTest {
         assertEquals(2, asks.size)
         for (ask in asks) assertEquals("{ abandoned || closed }", ask.groupValues[2])
         assertTrue(body(text, "onDestroy").trimStart('{', ' ', '\n').startsWith("closed = true"))
+    }
+
+    /**
+     * Cancel ends a wait at once only when it gets as far as the step: each
+     * is started with the Cancel it was asked with, and whoever asks, from
+     * the screen and the service down, hands on the one of its own run.
+     */
+    @Test
+    fun cancelReachesEveryStep() {
+        val starts = importPath.values.flatMap { starts(it) }
+        assertEquals(7, starts.size)
+        for (start in starts) assertEquals(start, "cancelled", start.substringBefore(','))
+
+        val screen = importPath.getValue("ImportActivity.kt")
+        val service = importPath.getValue("ImportService.kt")
+        val queue = importPath.getValue("ImportQueue.kt")
+        val importer = importPath.getValue("AudioFileImporter.kt")
+        val asked = listOf(
+            screen to "SourceFile.named(this, u) { abandoned || closed }",
+            screen to "SourceFile.lengthMs(this, file.uri) { abandoned || closed }",
+            screen to
+                "SubtitleFiles.import(app, file.uri, file.name, maxBytes, maxLines) { run.cancelled }",
+            service to "extractor.planFor(this, uri) { cancelled }",
+            service to "extractor.extract(this, uri, keep, out, { cancelled })",
+            queue to "VideoAudioExtractor.planFor(app, uri, cancelled)",
+            queue to "VideoAudioExtractor.extract(app, uri, keep, sound, cancelled)",
+            queue to "SourceFile.copy(app, uri, copy, cancelled)",
+            importer to "SourceFile.lengthMs(context, file, cancelled)",
+            importer to "SourceFile.copy(context, uri, work, cancelled)",
+            importer to "cancelled = cancelled, startUs = seekUs,"
+        )
+        for ((text, call) in asked) has(text, call)
+        // Those are all that ask, the last being SourceFile.decode's.
+        val asking = Regex(
+            """\b(SourceFile|(VideoAudioE|e)xtractor|SubtitleFiles)\.""" +
+                """(named|lengthMs|copy|decode|planFor|extract|import)\("""
+        )
+        assertEquals(asked.size, importPath.values.sumOf { asking.findAll(it).count() })
+
+        // And on the way there. A batch is also stopped by "Cancel all" on
+        // one of its files.
+        has(
+            screen,
+            "JobGate.requestImport( this, uri, name, modelKey, cancelled = { abandoned },",
+            "ImportQueue.stageAndQueue( this, uri, name, modelKey, { abandoned },"
+        )
+        has(calls(screen, "ImportQueue.stageBatch").single(), "cancelled = { run.cancelled },")
+        has(
+            calls(service, "AudioFileImporter(this, settings).import").single(),
+            "cancelled = { cancelled }"
+        )
+        has(
+            importPath.getValue("JobGate.kt"),
+            "context, uri, sourceName, modelKey, cancelled, language, onQueued )"
+        )
+        has(body(queue, "stageAndQueue"), "stage(app, uri, sourceName, modelKey, cancelled, language)")
+        has(
+            body(queue, "stageBatch"), "val stopped = { cancelled() || batchId in stoppedBatches }",
+            "stage( app, file.uri, file.sourceName, modelKey, stopped, language,"
+        )
+        val captions = importPath.getValue("SubtitleFiles.kt")
+        has(body(captions, "import"), "importFile(app, uri, fileName, maxBytes, maxLines, cancelled)")
+        has(body(captions, "importFile"), "read(app, uri, SubtitleImport.MAX_BYTES.toLong(), cancelled)")
+    }
+
+    /** What a wait that Cancel ended gives back is no answer, and nothing big is started after it. */
+    @Test
+    fun aCancelledWaitEndsItsFileAsCancelled() {
+        val nothingKept = "throw AudioFileImporter.ImportException(" +
+            "getString(R.string.import_cancelled_nothing_kept))"
+        has(
+            body(importPath.getValue("ImportService.kt"), "extractSound"),
+            "planFor(this, uri) { cancelled } if (cancelled) { $nothingKept }",
+            "if (cancelled) { out.delete() $nothingKept }"
+        )
+        has(
+            body(importPath.getValue("ImportQueue.kt"), "stage"),
+            "Extract.FAILED -> if (cancelled()) return Result.CANCELLED",
+            "ForeignSource.End.Cancelled -> ImportSpace.End.CANCELLED",
+            "if (end == ImportSpace.End.CANCELLED || cancelled()) { work.delete() Result.CANCELLED }"
+        )
+        has(
+            importPath.getValue("AudioFileImporter.kt"),
+            "ForeignSource.End.Cancelled -> copyStop = ImportSpace.End.CANCELLED",
+            "when (copyStop) { ImportSpace.End.CANCELLED -> throw ImportException("
+        )
+        has(body(importPath.getValue("SourceFile.kt"), "decode"), "End.Cancelled -> -1L")
+        val captions = importPath.getValue("SubtitleFiles.kt")
+        has(body(captions, "read"), "ForeignSource.End.Cancelled -> CANCELLED")
+        has(body(captions, "importFile"), "if (bytes === CANCELLED) return Outcome.Cancelled")
+    }
+
+    /**
+     * What shows that a source still answers, and what ends a step that is
+     * stuck in one: without these a long copy would be given up while its
+     * bytes still come, or a stuck one would stay open and go on asking.
+     */
+    @Test
+    fun aStepSaysWhenItsSourceMovesAndCanBeEnded() {
+        val opener = importPath.getValue("MediaOpen.kt")
+        has(body(opener, "open"), "val signal = step?.let { CancellationSignal() }")
+        has(body(opener, "stream"), "Opened(step?.watch(input) ?: input, length)")
+        val source = importPath.getValue("SourceFile.kt")
+        has(body(source, "lengthMs"), "{ step -> statedLength(app, uri, step) }")
+        has(body(source, "copy"), "{ step -> copyInto(work, app, uri, step) { step.stopped } }")
+        has(
+            body(source, "displayName"),
+            "step.ifStuck { signal.cancel() }", "query(uri, null, null, null, null, signal)"
+        )
+        // The name and the type are two questions, and may each fail alone.
+        has(
+            body(source, "named"),
+            "val name = ImportIntake.guarded<String?>(null) { displayName(app, uri, step) } step.check() " +
+                "Named(name, ImportIntake.guarded<String?>(null) { app.contentResolver.getType(uri) })"
+        )
+        has(
+            body(importPath.getValue("VideoAudioExtractor.kt"), "remux"),
+            "MediaOpen.into(extractor, context, uri, step) step.check()",
+            "extractor.readSampleData(buffer, 0) step.moved()",
+            "extractor.advance() step.check()"
+        )
+        has(importPath.getValue("AudioFileDecoder.kt"), "Long = Reader(context, uri, step).use {")
+        // What the decoder brings is handed over: it is the worker's to use.
+        has(
+            body(source, "decode"),
+            "take = { if (it.pcm != null) onPcm(it.pcm) else onProgress(it.percent) }",
+            "onPcm = { step.give(Decoded(it, 0)) }, onProgress = { step.give(Decoded(null, it)) }, " +
+                "cancelled = { step.stopped }, step = step )"
+        )
+    }
+
+    /**
+     * Asking an app again that stopped answering would wait as long once
+     * more, with everything behind the file. So its file ends there, as one
+     * that could not be read.
+     */
+    @Test
+    fun aSourceThatStoppedAnsweringIsNotAskedAgain() {
+        val extractor = importPath.getValue("VideoAudioExtractor.kt")
+        has(body(extractor, "planFor"), "End.Silent -> return null")
+        has(body(extractor, "extract"), "ok -> Extract.DONE end === End.Silent -> Extract.SILENT")
+
+        val stage = body(importPath.getValue("ImportQueue.kt"), "stage")
+        has(
+            stage,
+            "VideoAudioExtractor.planFor(app, uri, cancelled) ?: return Result.FAILED",
+            "Extract.SILENT -> return Result.FAILED",
+            "ForeignSource.End.Silent -> { copy.delete() return Result.FAILED }"
+        )
+        // Counted as being copied for that long, wherever it returned.
+        assertTrue(stage, flat(stage).startsWith("{ staging.incrementAndGet() "))
+        assertTrue(stage, flat(stage).endsWith("} finally { staging.decrementAndGet() } }"))
+        // Whatever became of one file of a batch, the next has its turn.
+        has(
+            body(importPath.getValue("ImportQueue.kt"), "stageBatch"),
+            "results.add(result) if (result == Result.QUEUED) main.post { JobGate.drain(app) } } " +
+                "stoppedBatches.remove(batchId)"
+        )
+
+        val unreadable =
+            "throw AudioFileImporter.ImportException(getString(R.string.import_sub_unreadable))"
+        has(
+            body(importPath.getValue("ImportService.kt"), "extractSound"),
+            "if (keep == null) { $unreadable }", "Extract.SILENT) { $unreadable }"
+        )
+
+        // The importer learns of it from the length or from the copy.
+        has(
+            importPath.getValue("AudioFileImporter.kt"),
+            "ForeignSource.End.Silent -> { sourceSilent = true -1L }",
+            "lengthOf(staged?.let { Uri.fromFile(it) } ?: uri)",
+            "} else if (!sourceSilent) { val work =",
+            "ForeignSource.End.Silent -> sourceSilent = true",
+            "if (copyStop != null || sourceSilent) -1L else lengthOf(decodeUri)",
+            "if (sourceSilent) { throw ImportException("
+        )
+        has(body(importPath.getValue("SourceFile.kt"), "decode"), "End.Silent -> throw IOException(")
+        has(body(importPath.getValue("SubtitleFiles.kt"), "read"), "ForeignSource.End.Silent -> null")
+
+        val screen = importPath.getValue("ImportActivity.kt")
+        has(
+            body(screen, "classifyAndStart"),
+            "val name = displayName(u, said?.name) if (asked === ForeignSource.End.Silent) { " +
+                "Picked(u, name, ImportBatch.Kind.UNSUPPORTED, silent = true) } else { " +
+                "Picked(u, name, ImportBatch.kindOf(said?.type ?: sharedType, name)) }",
+            "if (only != null && only.silent) { refuseUnreadable() }"
+        )
+        has(
+            body(screen, "beginImport"),
+            "if (length === ForeignSource.End.Silent) { refuseUnreadable() return@runOnUiThread }"
+        )
+        has(
+            body(screen, "runBatch"),
+            "if (file.silent) outcomes[i] = Outcome.Queued(ImportQueue.Result.FAILED)"
+        )
+    }
+
+    /** What a copy, a remux or a decode left that did not get to the end is no recording. */
+    @Test
+    fun nothingCutShortIsKept() {
+        val source = importPath.getValue("SourceFile.kt")
+        val extractor = importPath.getValue("VideoAudioExtractor.kt")
+        // The step deletes what it was given to write, however it ends.
+        assertEquals(listOf("cancelled, work"), starts(body(source, "copy")))
+        assertEquals(listOf("cancelled, out, onProgress"), starts(body(extractor, "extract")))
+        has(
+            body(extractor, "extract"),
+            "end is End.Done && end.value && !cancelled() && readsBackAsAudio(out)",
+            "if (!ok) out.delete()"
+        )
+        has(
+            body(source, "copyInto"),
+            "if (!ImportSpace.fits(src.length, meter.limit)) { ImportSpace.End.NO_SPACE }",
+            "ImportSpace.copy(src.stream, out, meter, cancelled)"
+        )
+        has(
+            importPath.getValue("AudioFileImporter.kt"),
+            "is ForeignSource.End.Done -> if ( copied.value == ImportSpace.End.DONE && " +
+                "work.length() > 0 && work.renameTo(audioCopy) ) { meeting.audioFile = audioCopy.name } " +
+                "else { work.delete() if (copied.value != ImportSpace.End.DONE) copyStop = copied.value }",
+            "is ForeignSource.End.Failed -> work.delete()",
+            "ImportSpace.End.NO_SPACE -> throw ImportException("
+        )
+        // Words made from a part would read as all of them.
+        has(body(source, "decode"), "is End.Failed -> throw end.error")
+        has(
+            body(importPath.getValue("SubtitleFiles.kt"), "read"),
+            "if (total > limit) return@run TOO_LARGE",
+            "is ForeignSource.End.Failed, ForeignSource.End.Silent -> null"
+        )
+    }
+
+    /** What is Recap's own already is read directly, with all that was asked for. */
+    @Test
+    fun aFileOfRecapsOwnIsReadAsItIs() {
+        val source = importPath.getValue("SourceFile.kt")
+        has(
+            body(source, "copy"),
+            "return try { End.Done(copyInto(work, app, uri, null, cancelled)) } " +
+                "catch (t: Throwable) { End.Failed(t) }"
+        )
+        assertEquals(
+            "context, uri, onPcm, onProgress, cancelled, startUs, onStartUs",
+            flat(calls(body(source, "decode"), "AudioFileDecoder.decode").first())
+        )
+        // A length that cannot be read is an unknown one.
+        has(source, "} catch (_: Throwable) { -1L }")
     }
 }
