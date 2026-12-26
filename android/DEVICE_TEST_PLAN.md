@@ -33,10 +33,10 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
     P1-1b (with **Import a recording**);
   - an export over a file that is there already: 7.F1;
   - a model download that is stopped and goes on: P2-3;
-  - with the AI server of S0.4, on a Wi-Fi network that has IPv6: 5.F1
-    and 5.F4 (sending to it) and 7.F2 (the weekly digest). Without a
-    server these three stay open, and the release needs a written
-    decision.
+  - with the AI server of S0.4, on a Wi-Fi network with IPv6 if you have
+    one: 5.F1 and 5.F4 (sending to it) and 7.F2 (the weekly digest).
+    Without a server these three stay open, and the release needs a
+    written decision.
 - **Release gates of 3.25.0-beta1, still open:** none of its changes has
   run on a phone either, and 3.25.0-beta2 carries them all, so run them on
   its build. They block a Play upload just as much: **section 7**: an
@@ -170,27 +170,28 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
   `'3.24.0-beta1'`. For section 6's comparisons with
   3.23.0-beta1 also `git show a12c5d7:android/dist/meetily-android.apk >
   old323.apk` (the build of `901b335`, versionCode 118). Then check the
-  signer of all three with `apksigner verify --print-certs <file> | grep
-  SHA-256`, and compare with the upload certificate in PLAY_RELEASE.md §1
-  (`83:97:D1:…:F0:34`). `apksigner` prints the digest as lowercase hex
-  without colons and `keytool -list -v -keystore <upload keystore>` as
-  colon-separated uppercase, so compare the hex digits only. For the new
-  APK also run `python3 android/scripts/apk_cert.py meetily-android.apk`
-  and `sha256sum meetily-android.apk`.
-  **Expect:** `apksigner` prints the same certificate SHA-256 for all
-  three. It is the check: a file changed after it was signed gives `DOES
-  NOT VERIFY` and no digest. `apk_cert.py` prints the same fingerprint with
-  colons, followed by `[v2]`, but it only reads the certificate and does
-  not check the signature; it refuses a file whose certificate can be read
-  in two ways (3.25.0-beta2). `sha256sum` equals the
-  "SHA-256:" line of the `v3.25.0-beta2` release notes, which also name
-  the commit it was built from. A different certificate means a
+  signer of the new APK and of each older one with `apksigner verify
+  --print-certs <file> | grep SHA-256`, and compare with the upload
+  certificate in PLAY_RELEASE.md §1 (`83:97:D1:…:F0:34`). `apksigner`
+  prints the digest as lowercase hex without colons and `keytool -list -v
+  -keystore <upload keystore>` as colon-separated uppercase, so compare
+  the hex digits only. For the new APK also run `python3
+  android/scripts/apk_cert.py meetily-android.apk` and `sha256sum
+  meetily-android.apk`.
+  **Expect:** `apksigner` prints the same certificate SHA-256 for every
+  one of them. It is the check: a file changed after it was signed gives
+  `DOES NOT VERIFY` and no digest. `apk_cert.py` prints the same
+  fingerprint with colons, followed by `[v2]`, but it only reads the
+  certificate and does not check the signature; it refuses a file whose
+  certificate can be read in two ways (3.25.0-beta2). `sha256sum` equals
+  the "SHA-256:" line of the `v3.25.0-beta2` release notes, which also
+  name the commit it was built from. A different certificate means a
   debug-signed APK, such as the `meetily-android-apk-debug-signed` run
   artifact: from 3.23.0-beta1 CI publishes only what its sign job signed
-  with the upload key and verified, and a run without the signing
-  secrets fails its publish job ("Not publishing: the sign job did not
-  sign this build with the upload key…"). Get the published APK, or fix
-  the signing secrets first.
+  with the upload key and verified, and a run without the signing secrets
+  fails its publish job ("Not publishing: the sign job did not sign this
+  build with the upload key…"). Get the published APK, or fix the signing
+  secrets first.
   Covers: SEC 9 (partial: the computer half; the install is S1.3 and
   S1.4). The related owner item is §11 "Android developer verification":
   register the upload key's SHA-256.
@@ -266,11 +267,12 @@ spaces ("team sync long"), and the VTT must become "zoom call". The
   without one, skip them: the approved-certificate feature then stays
   described as untested, and three gates of 3.25.0-beta2 stay open). The
   computer must be on the same Wi-Fi as the phone; `<IP>` below is its
-  address there (for example 192.168.1.50). Use a Wi-Fi network with IPv6,
-  as most home networks have: Android's details of the network then list an
-  address with colons beside the one with dots. It needs Ollama, `socat`
-  and OpenSSL 1.1.1 or later (on a Mac, Homebrew's). These commands were
-  not tried here.
+  address there (for example 192.168.1.50). If you can, use a Wi-Fi
+  network with IPv6: Android's details of the network then list, beside
+  the address with dots, one with colons that does not begin with `fe80`.
+  Without one do the steps all the same, and note it beside 5.F1 and 5.F4.
+  The server needs Ollama, `socat` and OpenSSL 1.1.1 or later (on a Mac,
+  Homebrew's). These commands were not tried here.
 
 ```bash
 OLLAMA_HOST=0.0.0.0:11434 ollama serve        # terminal 1: one [GIN] line per request

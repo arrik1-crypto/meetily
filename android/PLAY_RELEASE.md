@@ -1812,10 +1812,10 @@ Work through it before the first targetSdk 36 upload to any track.
   library of your own). Imports: by a share, with Import a recording, and
   from the icon's shortcut (P0-12b, P1-1b, P0-11c). An export over a file
   that is there already (7.F1). A model download that is stopped and goes
-  on (P2-3). With an AI server, on a Wi-Fi network that has IPv6: sending
-  to it after Save, and the weekly digest (5.F1, 5.F4, 7.F2); without a
-  server these three need a written decision. Nothing in 3.25.0-beta2 has
-  run on a phone.
+  on (P2-3). With an AI server, on a Wi-Fi network with IPv6 if there is
+  one: sending to it after Save, and the weekly digest (5.F1, 5.F4, 7.F2);
+  without a server these three need a written decision. Nothing in
+  3.25.0-beta2 has run on a phone.
 - [ ] Check the published security advisories of every library in the app
   (section 8, step 2) for this release, and write the date and the result
   here. The engines and libraries are those of 3.25.0-beta1.

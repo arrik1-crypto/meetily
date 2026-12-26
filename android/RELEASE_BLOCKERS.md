@@ -438,10 +438,10 @@ Not triaged here:
       - **An export** over a file that is there already (7.F1).
       - **A model download** that is stopped and goes on (P2-3).
       - **The AI server**, for whoever has one: used only after Save, still
-        trusted on a home network with IPv6 addresses, and given the weekly
-        digest only at a tap (5.F1, 5.F4, 7.F2). Without a server, write
-        the decision to release without these three beside them in
-        PLAY_RELEASE.md §11.
+        trusted at home afterwards (if possible on a network with IPv6
+        addresses too), and given the weekly digest only at a tap (5.F1,
+        5.F4, 7.F2). Without a server, write the decision to release
+        without these three beside them in PLAY_RELEASE.md §11.
     - The gates of 3.25.0-beta1 (§11 Device checks, its four groups;
       DEVICE_TEST_PLAN.md section 7), on the same 3.25.0-beta2 build, which
       carries all of its changes, block any Play upload just as much:
