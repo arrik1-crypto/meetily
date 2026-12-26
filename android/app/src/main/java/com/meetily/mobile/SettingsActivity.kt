@@ -724,7 +724,7 @@ class SettingsActivity : AppCompatActivity() {
                 checkPlainHttp(plan)
             }
             .setOnCancelListener { abandonSave() }
-            .show()
+            .showSecure() // names the server
     }
 
     /**
@@ -829,7 +829,7 @@ class SettingsActivity : AppCompatActivity() {
             }
             .setNegativeButton(R.string.endpoint_http_not_now) { _, _ -> askAutoSend(plan) }
             .setOnCancelListener { abandonSave() }
-            .show()
+            .showSecure() // names the server
     }
 
     /**
@@ -919,7 +919,7 @@ class SettingsActivity : AppCompatActivity() {
                 // Saves everything else; nothing is approved.
                 .setNegativeButton(R.string.platform_lan_not_now) { _, _ -> askAutoSend(plan) }
                 .setOnCancelListener { abandonSave() }
-                .show()
+                .showSecure() // names the server
             return
         }
         plan.certificateNotice = when (question) {
@@ -995,7 +995,7 @@ class SettingsActivity : AppCompatActivity() {
                 renderCertificateStatus()
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .showSecure() // names the server
     }
 
     /**
@@ -1052,7 +1052,7 @@ class SettingsActivity : AppCompatActivity() {
                 commitSave(plan)
             }
             .setOnCancelListener { abandonSave() }
-            .show()
+            .showSecure() // names the server
     }
 
     /**
@@ -1082,7 +1082,7 @@ class SettingsActivity : AppCompatActivity() {
             .setMessage(notice)
             .setPositiveButton(android.R.string.ok, null)
             .setOnDismissListener { if (!isFinishing && !isDestroyed) finishSave(toast = false) }
-            .show()
+            .showSecure() // names the server
     }
 
     /** Back on one of Save's questions: nothing is saved. */
@@ -1464,7 +1464,7 @@ class SettingsActivity : AppCompatActivity() {
                 findViewById<MaterialSwitch>(R.id.autoSummarySwitch).isChecked = true
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .showSecure() // names the server
         return false
     }
 
@@ -1493,7 +1493,7 @@ class SettingsActivity : AppCompatActivity() {
             .setNegativeButton(R.string.auto_title_endpoint_no) { _, _ ->
                 settings.declineAutoSend(origin.key)
             }
-            .show()
+            .showSecure() // names the server
     }
 
     /**

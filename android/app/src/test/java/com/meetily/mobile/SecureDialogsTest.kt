@@ -10,7 +10,8 @@ import org.junit.Test
  * "Hide content from screenshots" reaches a dialog only when the dialog asks
  * for it, as it has a window of its own (SecureDialogs.kt). In Settings and
  * on a meeting, those that show something of the user's have to: a
- * passphrase or a name being typed, a person's name, a summary style.
+ * passphrase or a name being typed, a person's name, a summary style, the
+ * address of the user's AI server.
  */
 class SecureDialogsTest {
 
@@ -58,13 +59,18 @@ class SecureDialogsTest {
             "SettingsActivity.kt" to listOf(
                 "promptExportPassphrase", "promptRestorePassphrase",
                 "startEnrollment", "recordEnrollment",
-                "showVoicesDialog", "confirmDeleteVoice",
+                "showVoicesDialog", "confirmDeleteVoice", "deleteVoice",
                 // A headset is often named after its owner.
-                "showMicDeviceDialog"
+                "showMicDeviceDialog",
+                // The address of the user's AI server, which the screen
+                // behind them shows and hides.
+                "askKeyMove", "confirmPlainHttp", "onCertificate", "askAutoSend", "commitSave",
+                "confirmForgetCertificate", "confirmEndpointSummaries", "confirmEndpointTitles"
             ),
             "MeetingDetailActivity.kt" to listOf(
                 "chooseTemplateAndSummarize", "showCustomTemplateMenu", "showNewTemplateDialog"
-            )
+            ),
+            "LocalNetworkUi.kt" to listOf("showPermissionDialog")
         )
         for ((file, functions) in covered) {
             val shown = dialogs(source(file)).groupBy({ it.first }, { it.second })
@@ -82,15 +88,13 @@ class SecureDialogsTest {
 
     @Test
     fun everyOtherDialogShowsNothingOfTheUsers() {
-        // Looked at one by one: fixed texts, counts, dates, models, the
-        // address of the user's server. A new dialog that shows more than
-        // that needs showSecure(); one that does not is added here.
+        // Looked at one by one: fixed texts, counts, dates, models. A new
+        // dialog that shows more than that needs showSecure(); one that
+        // does not is added here.
         val plain = mapOf(
             "SettingsActivity.kt" to setOf(
-                "askAutoSend", "askKeepOrReplace", "askKeyMove", "askToAttachCrash", "beginSave",
-                "commitSave", "confirmEndpointSummaries", "confirmEndpointTitles",
-                "confirmForgetCertificate", "confirmOfflineOff", "confirmPlainHttp",
-                "confirmSystemEngine", "doRestore", "onCertificate", "runRestore",
+                "askKeepOrReplace", "askToAttachCrash", "beginSave", "confirmOfflineOff",
+                "confirmSystemEngine", "doRestore", "runRestore",
                 // When automatic summaries run; the styles are tested above.
                 "setUpAutoWork",
                 "showDiarizeModelDialog", "showExportChoice", "showMicTuningDialog"

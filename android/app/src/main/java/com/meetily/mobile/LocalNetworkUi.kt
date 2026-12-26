@@ -98,7 +98,7 @@ object LocalNetworkUi {
             }
             .setNegativeButton(R.string.platform_lan_not_now, null)
             .setOnDismissListener { onClose?.invoke() }
-            .show()
+            .showSecure() // the message names the server
     }
 
     /** [url]'s host, brackets and all for an IPv6 literal; null when it has none. */
