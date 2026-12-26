@@ -5,7 +5,6 @@ import android.content.Context
 import android.database.Cursor
 import android.net.Uri
 import android.provider.CalendarContract
-import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -309,8 +308,8 @@ object CalendarHelper {
     }
 
     /**
-     * Non-declined attendee display names (falls back to prettified email),
-     * each through [cleanName], at most [MAX_ATTENDEES] of them.
+     * Names of the attendees who have not declined, each through
+     * [guestName], at most [MAX_ATTENDEES] of them.
      */
     fun attendeesFor(context: Context, eventId: Long): List<String> {
         val names = mutableListOf<String>()
@@ -327,8 +326,7 @@ object CalendarHelper {
                 while (cursor.moveToNext()) {
                     val status = cursor.getInt(2)
                     if (status == CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED) continue
-                    val display = cleanName(cursor.getString(0))
-                        .ifBlank { cleanName(prettifyEmail(cursor.getString(1))) }
+                    val display = guestName(cursor.getString(0), cursor.getString(1))
                     if (display.isNotBlank() &&
                         names.none { it.equals(display, ignoreCase = true) }
                     ) {
@@ -343,12 +341,26 @@ object CalendarHelper {
     }
 
     /**
-     * A guest's name as the calendar gave it, made fit to keep: one line
-     * (PlainLine) of at most [MAX_NAME_CHARS]. Anyone can send an invitation,
-     * and its guest list is theirs to write; the names are saved with the
-     * meeting and read by the AI engine, so each stays the length of a name.
+     * The name to keep for a guest whose row has this [name] and [email]:
+     * [cleanName] of the name, or without one a name made from the address.
+     * The address itself is never kept as the name.
      */
-    fun cleanName(raw: String?): String = PlainLine.of(raw.orEmpty(), MAX_NAME_CHARS)
+    internal fun guestName(name: String?, email: String?): String {
+        val shown = cleanName(name)
+        val address = PlainLine.of(email.orEmpty(), READ_CHARS)
+        if (shown.isNotEmpty() && !GuestName.spells(shown, address)) return shown
+        return PlainLine.of(GuestName.fromAddress(address), MAX_NAME_CHARS)
+    }
+
+    /**
+     * A guest's name as the calendar gave it, made fit to keep: one line
+     * (PlainLine) of at most [MAX_NAME_CHARS], without an e-mail address
+     * (GuestName). Anyone can send an invitation, and its guest list is
+     * theirs to write; the names are saved with the meeting and read by the
+     * AI engine, so each stays the length of a name.
+     */
+    fun cleanName(raw: String?): String =
+        PlainLine.of(GuestName.of(PlainLine.of(raw.orEmpty(), READ_CHARS)), MAX_NAME_CHARS)
 
     /** An event's title likewise: one line of at most [MAX_TITLE_CHARS]. */
     fun cleanTitle(raw: String?): String = PlainLine.of(raw.orEmpty(), MAX_TITLE_CHARS)
@@ -359,16 +371,12 @@ object CalendarHelper {
     /** Longest guest name kept, in characters. */
     const val MAX_NAME_CHARS = 60
 
+    /**
+     * Characters read of a guest's name and of their address: an address has
+     * at most 254, and a name may stand before it.
+     */
+    private const val READ_CHARS = 400
+
     /** Longest event title kept, in characters. */
     const val MAX_TITLE_CHARS = 200
-
-    private fun prettifyEmail(email: String?): String {
-        val local = email?.substringBefore('@')?.trim().orEmpty()
-        if (local.isBlank()) return ""
-        return local.split(Regex("[._-]+"))
-            .filter { it.isNotBlank() }
-            .joinToString(" ") { part ->
-                part.replaceFirstChar { it.uppercase(Locale.getDefault()) }
-            }
-    }
 }

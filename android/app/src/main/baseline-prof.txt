@@ -406,7 +406,7 @@ HPLcom/meetily/mobile/LanguagePicker;->bindChip(Landroid/widget/TextView;Lcom/me
 HPLcom/meetily/mobile/LanguagePicker;->displayName(Ljava/lang/String;)Ljava/lang/String;
 HPLcom/meetily/mobile/MeetingDetailActivity;-><clinit>()V
 HPLcom/meetily/mobile/MeetingDetailActivity;-><init>()V
-HPLcom/meetily/mobile/MeetingDetailActivity;->addQaView(Ljava/lang/String;Ljava/lang/String;)Landroid/widget/TextView;
+HPLcom/meetily/mobile/MeetingDetailActivity;->addQaView(Ljava/lang/String;Lcom/meetily/mobile/data/QaEntry;)Lkotlin/jvm/functions/Function1;
 HPLcom/meetily/mobile/MeetingDetailActivity;->adoptSynced(Lcom/meetily/mobile/data/Meeting;Lcom/meetily/mobile/data/Meeting;)Z
 HPLcom/meetily/mobile/MeetingDetailActivity;->applyStrike(Landroid/widget/TextView;Z)V
 HPLcom/meetily/mobile/MeetingDetailActivity;->applyTabState()V

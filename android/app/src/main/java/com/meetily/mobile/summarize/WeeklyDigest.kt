@@ -3,6 +3,7 @@ package com.meetily.mobile.summarize
 import com.meetily.mobile.data.LibraryScan
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingFiles
+import com.meetily.mobile.data.PlainLine
 import com.meetily.mobile.data.TranscriptSegment
 
 /**
@@ -95,12 +96,15 @@ object WeeklyDigest {
         return Reduced(copy, wordCount(m), excerptOf(m))
     }
 
-    /** (owner or null for unassigned) -> open tasks with their meeting title. */
+    /** (owner or null for unassigned) -> open tasks with their meeting title, each one line. */
     fun openActionItems(meetings: List<Meeting>): Map<String?, List<Pair<String, String>>> =
         meetings.flatMap { meeting ->
             meeting.actionItems
                 .filter { !it.done && it.task.isNotBlank() }
-                .map { item -> item.owner?.trim()?.ifBlank { null } to (item.task to meeting.title) }
+                .map { item ->
+                    item.owner?.let(PlainLine::clean)?.ifBlank { null } to
+                        (PlainLine.clean(item.task) to meeting.title)
+                }
         }.groupBy({ it.first }, { it.second })
 
     /** Offline digest text; [formatDate] renders a createdAtMs timestamp. */
@@ -172,8 +176,8 @@ object WeeklyDigest {
             if (open.isNotEmpty()) {
                 append("Open action items:\n")
                 for (item in open) {
-                    append("- ").append(item.task)
-                    item.owner?.let { append(" (").append(it).append(')') }
+                    append("- ").append(PlainLine.clean(item.task))
+                    item.owner?.let { append(" (").append(PlainLine.clean(it)).append(')') }
                     append('\n')
                 }
             }

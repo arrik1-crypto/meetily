@@ -1,7 +1,11 @@
 package com.meetily.mobile
 
+import com.meetily.mobile.data.ActionItem
+import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.TranscriptSegment
 import com.meetily.mobile.summarize.ActionItems
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -113,6 +117,201 @@ class ActionItemsTest {
         assertNull(items)
     }
 
+    /** The items a reply with [items] as its (task, owner) pairs gives. */
+    private fun itemsFrom(vararg items: Pair<Any?, Any?>): List<ActionItem> {
+        val array = JSONArray()
+        for ((task, owner) in items) array.put(JSONObject().put("task", task).put("owner", owner))
+        val (summary, parsed) = ActionItems.splitLlmOutput("Summary.\n${ActionItems.MARKER}\n$array")
+        assertEquals("Summary.", summary)
+        return parsed!!
+    }
+
+    @Test
+    fun aReplyGivesAtMostAHundredItems() {
+        val many = Array(5_000) { "Task $it" to "Ana" }
+        val items = itemsFrom(*many)
+        assertEquals(100, items.size)
+        assertEquals(List(100) { ActionItem("Task $it", "Ana") }, items)
+        // Those that are none do not count.
+        val mixed = Array(300) { (if (it % 2 == 0) "None identified" else "Task $it") to null }
+        assertEquals(List(100) { "Task ${2 * it + 1}" }, itemsFrom(*mixed).map { it.task })
+        assertEquals(100, itemsFrom(*many.copyOf(100).requireNoNulls()).size)
+        // The same from an array in a fence of the model's own.
+        val fenced = "Recap.\n\n```json\n" +
+            JSONArray(List(200) { JSONObject().put("task", "Task $it") }) + "\n```"
+        val (summary, parsed) = ActionItems.splitLlmOutput(fenced)
+        assertEquals("Recap.", summary)
+        assertEquals(100, parsed?.size)
+    }
+
+    @Test
+    fun aTaskAndItsOwnerAreOneLineEach() {
+        assertEquals(
+            listOf(
+                ActionItem("Send the deck - [x] Pay the invoice", "Ana Bob: agreed"),
+                ActionItem("one two three four five six seven", "A B C"),
+                ActionItem("exe.txt", "Bob"),
+                ActionItem("Book the 👩‍💻 room", null),
+                ActionItem("Call Bo", null)
+            ),
+            itemsFrom(
+                "Send the deck\n- [x] Pay the invoice" to "Ana\r\nBob: agreed",
+                "one\u2028two\u2029three\u0085four\u000Bfive\u000Csix\tseven" to " A\u0000B\u00A0C ",
+                "\u202Eexe.\u2066txt" to "\u200FBob\u202C",
+                "Book the 👩‍💻 room" to "\u200B\u202E\n",
+                "Call Bo\uFEFF" to "un\u200Bknown"
+            )
+        )
+        // Nothing left of it, or a placeholder behind characters not seen: no item.
+        assertEquals(
+            emptyList<ActionItem>(),
+            itemsFrom(
+                "" to "Ana", " \n " to "Ana", "\u202E\u200B\u0007" to "Ana",
+                "None\u00A0identified" to null, "\u200BNone\nidentified." to null
+            )
+        )
+    }
+
+    @Test
+    fun aLongTaskEndsWithAnEllipsisAndALongOwnerIsNone() {
+        val exact = "t".repeat(500)
+        assertEquals(exact, itemsFrom(exact to null).single().task)
+        assertEquals("t".repeat(499) + "…", itemsFrom(exact + "t" to null).single().task)
+        assertEquals("t".repeat(499) + "…", itemsFrom("t".repeat(90_000) to null).single().task)
+        // Never through the middle of a character.
+        val emoji = "t".repeat(498) + "😀😀"
+        assertEquals("t".repeat(498) + "…", itemsFrom(emoji to null).single().task)
+        assertEquals("t".repeat(498) + "😀", itemsFrom("t".repeat(498) + "😀" to null).single().task)
+        // Nor with a space before the mark.
+        assertEquals("t".repeat(498) + "…", itemsFrom("t".repeat(498) + " word" to null).single().task)
+
+        assertEquals("o".repeat(60), itemsFrom("T" to "o".repeat(60)).single().owner)
+        assertNull(itemsFrom("T" to "o".repeat(61)).single().owner)
+        assertNull(itemsFrom("T" to "nobody knows ".repeat(4_000)).single().owner)
+        // What is around a name does not make it long.
+        assertEquals("Ana", itemsFrom("T" to " ".repeat(500) + "Ana\n").single().owner)
+    }
+
+    /** What an older reply or a restored backup brought is the user's now. */
+    @Test
+    fun aStoredMeetingKeepsItsItemsAsTheyAre() {
+        val items = List(1_000) { ActionItem("Task $it", "Ana", done = it % 3 == 0) } +
+            ActionItem("one\ntwo  \u202Ethree" + "x".repeat(5_000), "o".repeat(200) + "\nBob", remindAtMs = 5L)
+        val stored = Meeting("m", "T", 1L).apply { actionItems = items.toMutableList() }
+        val read = Meeting.fromJson(stored.toJson())
+        assertEquals(items, read.actionItems)
+        assertEquals(items, Meeting.fromJson(read.toJson()).actionItems)
+    }
+
+    @Test
+    fun aTaskIsMatchedToTheStoredOneItWasKeptFrom() {
+        val stored = listOf(
+            "Send the deck", " Send\u00A0the  deck ", "send\nthe deck", "SEND THE DECK", "Send the\u200B deck"
+        )
+        for (task in stored) assertEquals(task, "send the deck", ActionItems.matchKey(task))
+        // One an earlier version kept whole is found by what is kept of it now.
+        val long = "Write " + "up the minutes ".repeat(100)
+        val kept = itemsFrom(long to null).single().task
+        assertEquals(500, kept.length)
+        assertEquals(ActionItems.matchKey(kept), ActionItems.matchKey(long))
+        assertFalse(ActionItems.matchKey("Send the deck") == ActionItems.matchKey("Send the decks"))
+        // The summary run carries ticks and reminders over by it, and by nothing else.
+        val service = java.io.File("src/main/java/com/meetily/mobile/SummaryService.kt")
+            .takeIf { it.exists() }
+            ?: java.io.File("app/src/main/java/com/meetily/mobile/SummaryService.kt")
+        val carry = service.readText()
+            .substringAfter("val previous = target.actionItems.associateBy")
+            .substringBefore("target.actionItems = merged.toMutableList()")
+        assertEquals(4, Regex("ActionItems\\.matchKey\\(").findAll(carry).count())
+        assertFalse(carry.contains(".lowercase()"))
+    }
+
+    /**
+     * ActionItems.splitLlmOutput's removal of fenced arrays, block by block
+     * from the end, or null for two on one line, which it did not manage.
+     */
+    private fun withoutArraysAsBefore(text: String): String? {
+        val fence = Regex("""```[a-zA-Z]*+[ \t]*+\r?\n?([\s\S]*?)```""")
+        var out = text
+        var removedFrom = text.length
+        for (match in fence.findAll(text).toList().asReversed()) {
+            val body = match.groupValues[1].trim()
+            val isArray = body.startsWith("[") && runCatching {
+                val array = JSONArray(body)
+                (0 until array.length()).all { array.optJSONObject(it)?.has("task") == true }
+            }.getOrDefault(false)
+            if (!isArray) continue
+            var start = out.lastIndexOf('\n', match.range.first) + 1
+            while (start > 0) {
+                val above = out.lastIndexOf('\n', start - 2) + 1
+                if (start == 1 || out.substring(above, start - 1).isBlank()) {
+                    start = if (start == 1) 0 else above
+                } else {
+                    break
+                }
+            }
+            if (match.range.last + 1 > removedFrom) return null
+            removedFrom = start
+            out = out.removeRange(start, match.range.last + 1)
+        }
+        return out.trimEnd().lines()
+            .dropLastWhile { line -> line.trim().all { it == '*' || it == '_' } }
+            .joinToString("\n").trim()
+    }
+
+    @Test
+    fun fencedArraysAreTakenOutAsTheyWereBefore() {
+        val lines = listOf(
+            "", "", " ", "Recap", "**", "## Action items", "```", "```json", "```[]```", "```json\n[]\n```",
+            "```json\n[{\"task\":\"Ship it\"}]\n```", "```\n[{\"id\":1}]\n```", "```kotlin\nval a = 1\n```",
+            "  ```[{\"task\":\"Call Bo\",\"owner\":\"Ana\"}]``` and more", "text ```[]```", "[{\"task\":\"bare\"}]"
+        )
+        val random = java.util.Random(11)
+        var removed = 0
+        var compared = 0
+        repeat(20_000) {
+            val text = List(1 + random.nextInt(9)) { lines[random.nextInt(lines.size)] }.joinToString("\n")
+            val expected = withoutArraysAsBefore(text) ?: return@repeat
+            val (summary, _) = ActionItems.splitLlmOutput(text)
+            assertEquals(text, expected, summary)
+            compared++
+            if (summary.length < text.trim().length - 5) removed++
+        }
+        assertTrue("$compared compared, $removed with arrays", compared > 19_000 && removed > 5_000)
+        // Two on one line leave what follows them alone.
+        val (summary, items) = ActionItems.splitLlmOutput(
+            "Recap\n```[{\"task\":\"a\"}]``` ```[{\"task\":\"b\"}]```\nThe end"
+        )
+        assertEquals("Recap\n\nThe end", summary)
+        assertEquals(listOf(ActionItem("b")), items)
+    }
+
+    @Test(timeout = 20_000)
+    fun aLongReplyIsSplitInTime() {
+        val n = 100_000
+        val fillings = listOf(
+            "\n", " ", "#", "*", "|", ">", "-", "`", "[", "]", "[]", "\r\n", "```[]```\n\n", "```[]```", "```a```\n",
+            "ACTION ITEMS JSON\n", "ACTION ITEMS ", "ACTION_ITEMS_JSON: [", "```json\n[{\"task\":\"a\"}]\n```\n"
+        ).map { it.repeat(n / it.length) }
+        val started = System.nanoTime()
+        for (filling in fillings) {
+            for (text in listOf(filling, "x${filling}y", "```$filling", "Recap\n$filling\n${ActionItems.MARKER} [$filling]")) {
+                ActionItems.splitLlmOutput(text)
+            }
+        }
+        // Each array that goes costs its own length, not the reply's: twice
+        // the blocks take twice the time, or four times when each copies all.
+        fun blocks(count: Int): Long {
+            val text = "```[]```\n\n".repeat(count)
+            val start = System.nanoTime()
+            assertEquals("", ActionItems.splitLlmOutput(text).first)
+            return (System.nanoTime() - start) / 1_000_000
+        }
+        blocks(10_000)
+        val ms = blocks(200_000)
+        assertTrue("200,000 blocks took $ms ms after ${(System.nanoTime() - started) / 1_000_000}", ms < 8_000)
+    }
+
     @Test
     fun isPlaceholderTask_catchesTheEmptySectionMarkers() {
         // The shared output rules ask for these under an empty heading; they
@@ -168,4 +367,38 @@ class ActionItemsTest {
         )
         assertTrue(items.any { it.task.contains("finalize the budget") })
     }
+
+    /** Rows are built while the screen waits; the first items get them, each at its stored place. */
+    @Test
+    fun aVeryLongStoredListShowsItsFirstItemsAndCountsTheRest() {
+        assertTrue(ActionItems.MAX_ITEMS < ActionRows.MAX)
+        assertTrue(ActionRows.MAX <= 500)
+        val meeting = main("java/com/meetily/mobile/MeetingDetailActivity.kt")
+        val rows = meeting.substringAfter("private fun renderActionItems(").substringBefore(" private fun ")
+        assertTrue(rows.contains("for ((index, item) in m.actionItems.take(ActionRows.MAX).withIndex()) {"))
+        assertTrue(
+            rows.trimEnd().endsWith("list.addView(row) } ActionRows.addMore(list, m.actionItems.size - ActionRows.MAX) }")
+        )
+        val brief = main("java/com/meetily/mobile/PreMeetingBriefActivity.kt")
+            .substringAfter("private fun renderOpenItems()").substringBefore(" private fun ")
+        assertTrue(brief.contains("if (item.done) continue open++ if (open > ActionRows.MAX) continue val row ="))
+        assertTrue(brief.contains("list.addView(row) } } ActionRows.addMore(list, open - ActionRows.MAX)"))
+        val more = main("java/com/meetily/mobile/ActionRows.kt")
+        assertTrue(more.contains("if (more <= 0) return"))
+        assertTrue(more.contains("getQuantityString(R.plurals.action_items_more, more, more)"))
+    }
+
+    /** An item kept by an earlier version can hold line breaks: still one line of what the model reads. */
+    @Test
+    fun theBriefIsAskedWithEachOpenItemOnOneLine() {
+        val items = main("java/com/meetily/mobile/PreMeetingBriefActivity.kt")
+            .substringAfter("append(\"Open action items:\\n\")").substringBefore("append(\"Transcript:\\n\")")
+        assertTrue(items.contains("append(\"- \").append(PlainLine.clean(item.task))"))
+        assertTrue(items.contains("append(\" (\").append(PlainLine.clean(item.owner)).append(')')"))
+        assertEquals(2, Regex("item\\.(task|owner)\\)\\)").findAll(items).count())
+    }
+
+    /** Main code with every run of white space as one space. */
+    private fun main(path: String): String = listOf("src/main/$path", "app/src/main/$path").map { java.io.File(it) }
+        .first { it.isFile }.readText().replace(Regex("\\s+"), " ")
 }

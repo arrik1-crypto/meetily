@@ -37,6 +37,7 @@ import com.meetily.mobile.data.CalendarHelper
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.PhotoStore
 import com.meetily.mobile.data.TranscriptSegment
+import com.meetily.mobile.notes.ModelText
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -927,7 +928,7 @@ class RecordingActivity : AppCompatActivity(), RecordingService.Observer {
                 catchUpRunning = false
                 if (isFinishing || isDestroyed || !sheet.isShowing) return@runOnUiThread
                 progress.visibility = View.GONE
-                body.text = result
+                ModelText.show(body, result)
                 // The extractive fallback picks sentences from the transcript;
                 // no model wrote it, so there is nothing to report.
                 if (modelKey == com.meetily.mobile.summarize.AiProvenance.EXTRACTIVE) {

@@ -15,6 +15,7 @@ import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.llm.EngineRun
 import com.meetily.mobile.llm.IdleHold
 import com.meetily.mobile.llm.LocalLlm
+import com.meetily.mobile.notes.ModelText
 import com.meetily.mobile.search.LibrarySearch
 import com.meetily.mobile.security.LocalNetworkAccess
 import com.meetily.mobile.summarize.AiDisclaimers
@@ -217,11 +218,12 @@ class AskLibraryActivity : AppCompatActivity() {
             answerView.visibility = View.VISIBLE
             return
         }
-        answerView.text = when {
+        val text = when {
             answer != null -> answer
             failure != null -> failureText(failure)
             else -> getString(R.string.ask_matches_only)
         }
+        ModelText.show(answerView, text)
         answerView.visibility = View.VISIBLE
         sourcesHeader.visibility = View.VISIBLE
 

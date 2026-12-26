@@ -51,6 +51,7 @@ import com.meetily.mobile.export.MeetingExporter
 import com.meetily.mobile.export.SubtitleExport
 import com.meetily.mobile.llm.EngineRun
 import com.meetily.mobile.llm.IdleHold
+import com.meetily.mobile.notes.ModelText
 import com.meetily.mobile.notes.NotesMarkdown
 import com.meetily.mobile.notes.NotesRenderer
 import com.meetily.mobile.reminders.Reminders
@@ -623,7 +624,7 @@ class MeetingDetailActivity : AppCompatActivity() {
                 m.notes = merged.notes
                 m.notesOriginal = merged.notesOriginal
                 if (live) {
-                    notesInput.setText(m.notes)
+                    ModelText.show(notesInput, m.notes)
                     setNotesMode(viewMode = m.notes.isNotBlank())
                 }
             }
@@ -1148,7 +1149,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         renderPhotos(m)
         backfillPhotoOcr(m)
         renderAttachments(m)
-        notesInput.setText(m.notes)
+        ModelText.show(notesInput, m.notes)
         setNotesMode(viewMode = m.notes.isNotBlank())
         attendeesInput.setText(m.attendeesText())
         tagsInput.setText(m.tags.joinToString(", "))
@@ -1393,7 +1394,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             // The view carried the progress line; its last announcement must
             // not carry over and read the whole summary aloud.
             A11y.endAnnouncement(summaryView)
-            summaryView.text = com.meetily.mobile.notes.MarkdownSpans.render(summary)
+            ModelText.show(summaryView, com.meetily.mobile.notes.MarkdownSpans.render(summary))
             summaryView.visibility = View.VISIBLE
             aiPanel.visibility = View.GONE
         }
@@ -1985,12 +1986,12 @@ class MeetingDetailActivity : AppCompatActivity() {
         renderActionNotice()
         if (!visible) return
         val inflater = LayoutInflater.from(this)
-        for ((index, item) in m.actionItems.withIndex()) {
+        for ((index, item) in m.actionItems.take(ActionRows.MAX).withIndex()) {
             val row = inflater.inflate(R.layout.item_action, list, false)
             val check = row.findViewById<CheckBox>(R.id.actionCheck)
             val text = row.findViewById<TextView>(R.id.actionText)
             val owner = row.findViewById<TextView>(R.id.actionOwner)
-            text.text = item.task
+            ModelText.show(text, item.task)
             applyStrike(text, item.done)
             check.isChecked = item.done
             val remindAt = item.remindAtMs
@@ -2008,7 +2009,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             if (ownerLine.isEmpty()) {
                 owner.visibility = View.GONE
             } else {
-                owner.text = ownerLine
+                ModelText.show(owner, ownerLine)
                 owner.visibility = View.VISIBLE
             }
             check.setOnCheckedChangeListener { _, checked ->
@@ -2053,6 +2054,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             )
             list.addView(row)
         }
+        ActionRows.addMore(list, m.actionItems.size - ActionRows.MAX)
     }
 
     private fun applyStrike(view: TextView, done: Boolean) {
@@ -2589,29 +2591,35 @@ class MeetingDetailActivity : AppCompatActivity() {
     private fun renderQaHistory(m: Meeting) {
         qaList.removeAllViews()
         for (entry in m.qa) {
-            addQaView(entry.question, entry.answer)
+            addQaView(entry.question, entry)
         }
     }
 
-    /** Adds a question/answer pair to the thread; returns the answer view for updating. */
-    private fun addQaView(question: String, answer: String): TextView {
+    /**
+     * Adds a question to the thread with its [entry], or with a waiting line
+     * while it has none; returns what puts the entry in the row later.
+     */
+    private fun addQaView(question: String, entry: QaEntry?): (QaEntry) -> Unit {
         val item = LayoutInflater.from(this).inflate(R.layout.item_qa, qaList, false)
         item.findViewById<TextView>(R.id.qaQuestion).text = question
         val answerView = item.findViewById<TextView>(R.id.qaAnswer)
-        answerView.text = answer
-        // Reads the answer when tapped: a pending question's row is filled
-        // in later.
+        ModelText.show(answerView, entry?.answer ?: getString(R.string.ask_thinking))
+        // Asked when tapped: a pending question's row is filled in later.
+        var shown = entry
         val report = AiReport.addButton(answerView, R.string.aisafety_report_short) {
-            val shown = answerView.text.toString()
-            if (shown == getString(R.string.ask_thinking) || !QaEntry(question, shown).isAnswer) {
+            val answered = shown?.takeIf { it.isAnswer }
+            if (answered == null) {
                 Toast.makeText(this, R.string.aisafety_nothing_to_report, Toast.LENGTH_SHORT).show()
             } else {
-                AiReport.show(this, answerSubject(question, shown))
+                AiReport.show(this, answerSubject(answered.question, answered.answer))
             }
         }
         report.contentDescription = getString(R.string.aisafety_report_answer_desc)
         qaList.addView(item)
-        return answerView
+        return { done ->
+            shown = done
+            ModelText.show(answerView, done.answer)
+        }
     }
 
     private fun sendQuestion() {
@@ -2622,7 +2630,7 @@ class MeetingDetailActivity : AppCompatActivity() {
 
         askInput.setText("")
         askSend.isEnabled = false
-        val answerView = addQaView(question, getString(R.string.ask_thinking))
+        val showAnswer = addQaView(question, null)
 
         val baseUrl = settings.llmBaseUrl
         val apiKey = settings.llmApiKey
@@ -2646,7 +2654,7 @@ class MeetingDetailActivity : AppCompatActivity() {
                     attendees, history, question, languageClause,
                     reader = IdleHold.meeting(m.id)
                 )
-                QaEntry(question, answer)
+                QaEntry(question, answer, failed = false)
             } catch (e: Exception) {
                 // Saved in the answer's place, so it is the endpoint's fixed sentence,
                 // never the error's own text: that can quote the API key, the
@@ -2675,7 +2683,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                answerView.text = entry.answer
+                showAnswer(entry)
                 askSend.isEnabled = true
                 if (saved) {
                     // Taken in from disk like any other background write;
@@ -4303,7 +4311,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         renderStats(m)
         renderSummary(m.summary)
         renderActionItems(m)
-        notesInput.setText(m.notes)
+        ModelText.show(notesInput, m.notes)
         if (headerView.findViewById<View>(R.id.notesViewMode).visibility == View.VISIBLE) {
             renderNotes(m)
         }
@@ -4868,7 +4876,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         m.notes = m.notesOriginal
         m.notesOriginal = ""
         persist(m)
-        notesInput.setText(m.notes)
+        ModelText.show(notesInput, m.notes)
         renderNotes(m)
         syncNotesButtons()
         Toast.makeText(this, R.string.notes_reverted, Toast.LENGTH_SHORT).show()
@@ -4886,7 +4894,7 @@ class MeetingDetailActivity : AppCompatActivity() {
                 return@render
             }
             m.notes = NotesMarkdown.toggleCheck(m.notes, line)
-            notesInput.setText(m.notes)
+            ModelText.show(notesInput, m.notes)
             persist(m)
             renderNotes(m)
         }

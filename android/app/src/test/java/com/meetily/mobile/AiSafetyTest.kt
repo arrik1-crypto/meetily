@@ -137,6 +137,69 @@ class AiSafetyTest {
         )
     }
 
+    /** [AiDisclaimers.guessFromText] while its marks could run on over line breaks. */
+    private fun guessedByTheOldPatterns(summary: String): Set<Category> {
+        val lower = summary.lowercase()
+        fun count(vararg names: String) =
+            names.count { Regex("(?m)^[\\s#*_\\-•\\d.)]*$it\\b").containsMatchIn(lower) }
+        val out = LinkedHashSet<Category>()
+        if (count("subjective", "objective", "assessment", "plan") >= 3 ||
+            count("medications?", "tests?\\s+ordered", "warning\\s+signs?") >= 2
+        ) {
+            out.add(Category.CLINICAL)
+        }
+        if (count("parties", "chronology", "evidence", "arguments", "strategy") >= 3 ||
+            count("legal\\s+issues?", "(?:advice|options)", "information\\s+still\\s+needed") >= 2
+        ) {
+            out.add(Category.LEGAL)
+        }
+        return out
+    }
+
+    @Test
+    fun legacySummariesAreRecognisedAsTheyWereBefore() {
+        val names = listOf(
+            "Subjective", "Objective", "Assessment", "Plan", "plans", "Medication", "Medications", "Tests ordered",
+            "test\nordered", "Warning signs", "warning", "Parties", "Chronology", "Evidence", "Arguments", "Strategy",
+            "Legal issues", "legal \n issue", "Advice", "Options", "Information still needed", "words"
+        )
+        val marks = listOf("## ", "**", "- ", "* ", "• ", "3. ", "2) ", " ", "\t", "_", "\n", "\n\n", "\r\n", "\r", "x", "a ")
+        val random = java.util.Random(5)
+        val found = HashMap<Set<Category>, Int>()
+        repeat(20_000) {
+            val text = buildString {
+                repeat(1 + random.nextInt(9)) {
+                    repeat(random.nextInt(4)) { append(marks[random.nextInt(marks.size)]) }
+                    append(names[random.nextInt(names.size)])
+                    append(if (random.nextInt(4) == 0) ": " else "\n")
+                }
+            }
+            val expected = guessedByTheOldPatterns(text)
+            assertEquals(text, expected, AiDisclaimers.guessFromText(text))
+            found[expected] = (found[expected] ?: 0) + 1
+        }
+        assertEquals("every answer came up: $found", 4, found.size)
+    }
+
+    @Test(timeout = 20_000)
+    fun aLongSummaryIsCheckedInTime() {
+        val n = 100_000
+        val fillings = listOf(
+            "\n".repeat(n), "\r".repeat(n), "\r\n".repeat(n / 2), " ".repeat(n), "\t".repeat(n), "#".repeat(n),
+            "*".repeat(n), "\n \t#*\r".repeat(n / 6), "- 1.\n".repeat(n / 5), "plan ".repeat(n / 5), "test\n".repeat(n / 5)
+        )
+        val soap = "## Subjective\nA cough.\n**Objective**\n38.\n- Plan: rest"
+        val notice = "Draft written by AI. Check it."
+        for (filling in fillings) {
+            assertTrue(AiDisclaimers.categories("x" + filling + "y", null, null).isEmpty())
+            // What stands around it still counts.
+            assertEquals(setOf(Category.CLINICAL), AiDisclaimers.categories("$soap\n$filling\ny", null, null))
+            assertEquals(setOf(Category.CLINICAL), AiDisclaimers.categories("x$filling\n$soap", null, null))
+            assertFalse(AiDisclaimers.carries(filling, notice))
+            assertTrue(AiDisclaimers.carries("$filling draft  written by\nAI. check it.", notice))
+        }
+    }
+
     @Test
     fun unionCoversEveryMeetingOnce() {
         val a = Meeting(id = "a", title = "A", createdAtMs = 1L, summary = "s").apply {

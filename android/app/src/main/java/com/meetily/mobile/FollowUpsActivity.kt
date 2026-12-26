@@ -17,6 +17,7 @@ import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.export.ExportFile
 import com.meetily.mobile.export.TaskExport
+import com.meetily.mobile.notes.ModelText
 import com.meetily.mobile.reminders.Reminders
 import com.meetily.mobile.summarize.AiDisclaimers
 import com.meetily.mobile.summarize.QuotedAiText
@@ -272,8 +273,8 @@ class FollowUpsActivity : AppCompatActivity() {
         fun bind(row: FollowUpRows.Row) {
             val item = row.item
             val ticked = rows.isTicked(item)
-            text.text = item.task
-            meta.text = row.meta
+            ModelText.show(text, item.task)
+            ModelText.show(meta, row.meta)
             meta.visibility = View.VISIBLE
             // Off first: a recycled box would tick off the item it showed before.
             check.setOnCheckedChangeListener(null)

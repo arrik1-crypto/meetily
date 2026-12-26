@@ -17,7 +17,9 @@ import com.meetily.mobile.data.CompleteActionItem
 import com.meetily.mobile.data.LibraryScan
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
+import com.meetily.mobile.data.PlainLine
 import com.meetily.mobile.llm.EngineRun
+import com.meetily.mobile.notes.ModelText
 import com.meetily.mobile.reminders.Reminders
 import com.meetily.mobile.search.MeetingGroups
 import com.meetily.mobile.summarize.AiDisclaimers
@@ -167,7 +169,8 @@ class PreMeetingBriefActivity : AppCompatActivity() {
         )
         // A clinical or legal summary keeps its fixed notice here too, in
         // front, where the card's line limit cannot cut it off.
-        findViewById<TextView>(R.id.briefLastBody).text =
+        ModelText.show(
+            findViewById(R.id.briefLastBody),
             if (body.isBlank()) {
                 getString(R.string.pre_brief_no_summary)
             } else {
@@ -175,6 +178,7 @@ class PreMeetingBriefActivity : AppCompatActivity() {
                     body, AiDisclaimers.texts(this, AiDisclaimers.summaryCategories(last))
                 )
             }
+        )
         card.setOnClickListener {
             startActivity(
                 Intent(this, MeetingDetailActivity::class.java)
@@ -227,12 +231,13 @@ class PreMeetingBriefActivity : AppCompatActivity() {
             for ((index, item) in meeting.actionItems.withIndex()) {
                 if (item.done) continue
                 open++
+                if (open > ActionRows.MAX) continue
                 val row = inflater.inflate(R.layout.item_action, list, false)
                 val check = row.findViewById<CheckBox>(R.id.actionCheck)
                 val text = row.findViewById<TextView>(R.id.actionText)
                 val meta = row.findViewById<TextView>(R.id.actionOwner)
-                text.text = item.task
-                meta.text = buildString {
+                ModelText.show(text, item.task)
+                val metaLine = buildString {
                     if (!item.owner.isNullOrBlank()) {
                         append(item.owner).append(" · ")
                     }
@@ -241,6 +246,7 @@ class PreMeetingBriefActivity : AppCompatActivity() {
                             .format(Date(meeting.createdAtMs))
                     )
                 }
+                ModelText.show(meta, metaLine)
                 meta.visibility = View.VISIBLE
                 check.isChecked = false
                 check.setOnCheckedChangeListener { _, checked ->
@@ -262,6 +268,7 @@ class PreMeetingBriefActivity : AppCompatActivity() {
                 list.addView(row)
             }
         }
+        ActionRows.addMore(list, open - ActionRows.MAX)
         if (open > 0) {
             findViewById<View>(R.id.briefOpenLabel).visibility = View.VISIBLE
         }
@@ -319,7 +326,7 @@ class PreMeetingBriefActivity : AppCompatActivity() {
                 progress.visibility = View.GONE
                 button.isEnabled = true
                 output.visibility = View.VISIBLE
-                output.text = result.text
+                ModelText.show(output, result.text)
                 showBriefReport(result.raw, result.modelKey)
             }
         }
@@ -462,9 +469,9 @@ class PreMeetingBriefActivity : AppCompatActivity() {
                     if (openItems.isNotEmpty()) {
                         append("Open action items:\n")
                         for (item in openItems) {
-                            append("- ").append(item.task)
+                            append("- ").append(PlainLine.clean(item.task))
                             if (!item.owner.isNullOrBlank()) {
-                                append(" (").append(item.owner).append(')')
+                                append(" (").append(PlainLine.clean(item.owner)).append(')')
                             }
                             append('\n')
                         }

@@ -100,10 +100,12 @@ object AiDisclaimers {
     /**
      * Section names opening a line, after any heading, bullet, bold or
      * numbering marks ("## Subjective", "**Objective**", "3. Assessment").
-     * Each name is a regex over lowercased text.
+     * Each name is a regex over lowercased text. The marks are those of the
+     * name's own line ("\\h" is white space without the line breaks) and are
+     * taken once, so the time this takes follows the length of the text.
      */
     private fun headings(vararg names: String): List<Regex> = names.map {
-        Regex("(?m)^[\\s#*_\\-•\\d.)]*$it\\b")
+        Regex("(?m)^[\\h#*_\\-•\\d.)]*+$it\\b")
     }
 
     /** The soap template's four sections. */

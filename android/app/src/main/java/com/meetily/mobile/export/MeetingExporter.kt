@@ -5,8 +5,11 @@ import android.graphics.pdf.PdfDocument
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import com.meetily.mobile.data.ActionItem
 import com.meetily.mobile.data.ElapsedTime
 import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.data.PlainLine
+import com.meetily.mobile.notes.ModelText
 import com.meetily.mobile.summarize.AiDisclaimers
 import java.io.OutputStream
 import java.text.DateFormat
@@ -75,9 +78,9 @@ object MeetingExporter {
                 append("## ").append(text.actionItems).append("\n\n")
                 for (item in meeting.actionItems) {
                     append(if (item.done) "- [x] " else "- [ ] ")
-                    append(InertMarkdown.of(item.task))
+                    append(InertMarkdown.of(PlainLine.clean(item.task)))
                     if (!item.owner.isNullOrBlank()) {
-                        append(" — ").append(InertMarkdown.of(item.owner))
+                        append(" — ").append(InertMarkdown.of(PlainLine.clean(item.owner)))
                     }
                     append('\n')
                 }
@@ -135,6 +138,13 @@ object MeetingExporter {
         append(text.shareTranscript).append('\n').append(meeting.transcriptTextWithSpeakers())
     }
 
+    /** The PDF's action items, one line each, a task's own line breaks included. */
+    internal fun actionLines(items: List<ActionItem>): String = items.joinToString("\n") { item ->
+        val box = if (item.done) "[x]" else "[ ]"
+        val owner = if (item.owner.isNullOrBlank()) "" else " — ${PlainLine.clean(item.owner)}"
+        "$box ${PlainLine.clean(item.task)}$owner"
+    }
+
     /** [notices] and [text] as in [markdown]. */
     fun writePdf(
         meeting: Meeting,
@@ -165,12 +175,9 @@ object MeetingExporter {
             }
             if (meeting.actionItems.isNotEmpty()) {
                 writer.block(text.actionItems, 13f, bold = true, spacingAfter = 4f)
-                val actions = meeting.actionItems.joinToString("\n") { item ->
-                    val box = if (item.done) "[x]" else "[ ]"
-                    val owner = if (item.owner.isNullOrBlank()) "" else " — ${item.owner}"
-                    "$box ${item.task}$owner"
-                }
-                writer.block(actions, 10.5f, bold = false, spacingAfter = 14f)
+                writer.block(
+                    actionLines(meeting.actionItems), 10.5f, bold = false, spacingAfter = 14f
+                )
             }
             if (meeting.notes.isNotBlank()) {
                 writer.block(text.notes, 13f, bold = true, spacingAfter = 4f)
@@ -239,8 +246,9 @@ object MeetingExporter {
                 typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             }
             val width = (pageWidth - 2 * margin).toInt()
+            val shown = ModelText.inShortLines(text)
             val layout = StaticLayout.Builder
-                .obtain(text, 0, text.length, paint, width)
+                .obtain(shown, 0, shown.length, paint, width)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .build()
             ensurePage()

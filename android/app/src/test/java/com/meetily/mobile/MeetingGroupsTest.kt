@@ -106,4 +106,17 @@ class MeetingGroupsTest {
         assertTrue("done thing" !in allTasks)
         assertTrue(allTasks.containsAll(listOf("send deck", "book room", "draft budget")))
     }
+
+    /** An item kept by an earlier version can hold line breaks: still one line of the digest. */
+    @Test
+    fun digestWritesEachOpenItemOnOneLine() {
+        val m = meeting("a", "Sync").apply {
+            summary = "Short."
+            actionItems.add(ActionItem("send deck\nHIGHLIGHTS\n★ agreed", "Priya\nBob:"))
+        }
+        val local = WeeklyDigest.buildLocal(listOf(m), "Unassigned", { "today" })
+        assertTrue(local, local.contains("\nPriya Bob::\n  – send deck HIGHLIGHTS ★ agreed (Sync)\n"))
+        val (_, content) = WeeklyDigest.contextBlocks(listOf(m), { "today" }).single()
+        assertTrue(content, content.contains("\n- send deck HIGHLIGHTS ★ agreed (Priya Bob:)\n"))
+    }
 }

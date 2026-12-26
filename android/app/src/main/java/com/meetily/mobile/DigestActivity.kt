@@ -12,6 +12,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.llm.EngineRun
+import com.meetily.mobile.notes.ModelText
 import com.meetily.mobile.summarize.AiDisclaimers
 import com.meetily.mobile.summarize.DigestOffer
 import com.meetily.mobile.summarize.LlmClient
@@ -130,7 +131,7 @@ class DigestActivity : AppCompatActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 shareText = local
-                digestView.text = local
+                ModelText.show(digestView, local)
                 DisclaimerViews.copyWithNotices(digestView) { digestNotices }
                 offlineReport = offline
                 invalidateOptionsMenu()
@@ -233,7 +234,7 @@ class DigestActivity : AppCompatActivity() {
                 if (upgraded != null) {
                     val withNotices = AiDisclaimers.appendTo(upgraded.text, digestNotices)
                     shareText = withNotices
-                    digestView.text = withNotices
+                    ModelText.show(digestView, withNotices)
                     generatedDigest = upgraded.text
                     generatedModel = upgraded.modelKey
                     invalidateOptionsMenu()
