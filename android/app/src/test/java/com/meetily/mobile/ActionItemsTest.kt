@@ -373,8 +373,6 @@ class ActionItemsTest {
     fun aVeryLongStoredListShowsItsFirstItemsAndCountsTheRest() {
         assertTrue(ActionItems.MAX_ITEMS < ActionRows.MAX)
         assertTrue(ActionRows.MAX <= 500)
-        fun main(path: String) = listOf("src/main/$path", "app/src/main/$path").map { java.io.File(it) }
-            .first { it.isFile }.readText().replace(Regex("\\s+"), " ")
         val meeting = main("java/com/meetily/mobile/MeetingDetailActivity.kt")
         val rows = meeting.substringAfter("private fun renderActionItems(").substringBefore(" private fun ")
         assertTrue(rows.contains("for ((index, item) in m.actionItems.take(ActionRows.MAX).withIndex()) {"))
@@ -389,4 +387,18 @@ class ActionItemsTest {
         assertTrue(more.contains("if (more <= 0) return"))
         assertTrue(more.contains("getQuantityString(R.plurals.action_items_more, more, more)"))
     }
+
+    /** An item kept by an earlier version can hold line breaks: still one line of what the model reads. */
+    @Test
+    fun theBriefIsAskedWithEachOpenItemOnOneLine() {
+        val items = main("java/com/meetily/mobile/PreMeetingBriefActivity.kt")
+            .substringAfter("append(\"Open action items:\\n\")").substringBefore("append(\"Transcript:\\n\")")
+        assertTrue(items.contains("append(\"- \").append(PlainLine.clean(item.task))"))
+        assertTrue(items.contains("append(\" (\").append(PlainLine.clean(item.owner)).append(')')"))
+        assertEquals(2, Regex("item\\.(task|owner)\\)\\)").findAll(items).count())
+    }
+
+    /** Main code with every run of white space as one space. */
+    private fun main(path: String): String = listOf("src/main/$path", "app/src/main/$path").map { java.io.File(it) }
+        .first { it.isFile }.readText().replace(Regex("\\s+"), " ")
 }
