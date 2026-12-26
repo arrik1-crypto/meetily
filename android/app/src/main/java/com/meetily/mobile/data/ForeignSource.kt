@@ -70,8 +70,8 @@ class ForeignSource(
         fun give(item: I)
 
         /**
-         * [close] is called, on another thread, when the step is given up
-         * while it is stuck; what was named last goes first.
+         * As [check]; and [close] is called, on another thread, when the step
+         * is given up while it is stuck. What was named last goes first.
          */
         fun ifStuck(close: Closeable)
 

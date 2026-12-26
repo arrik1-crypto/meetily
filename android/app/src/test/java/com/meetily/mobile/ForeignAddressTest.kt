@@ -83,7 +83,11 @@ class ForeignAddressTest {
         assertEquals(1, Regex("ontentResolver").findAll(opener).count())
         val open = body(opener, "open")
         assertTrue(open, open.contains("step?.ifStuck { signal?.cancel() }"))
-        assertTrue(open.indexOf("step?.check()") > open.indexOf("openAssetFileDescriptor("))
+        // What it opened is the step's to close, also when a reader is stuck
+        // in it; and it is closed at once when the step was given up before.
+        val handed = open.indexOf("step?.ifStuck(opened)")
+        assertTrue(open, handed > open.indexOf("openAssetFileDescriptor("))
+        assertTrue(open, open.substring(handed).substringBefore("throw t").contains("opened.close()"))
         // Its callers pass on the step they were given.
         assertEquals(List(3) { "context, uri, step" }, calls(opener, "open").filter { it.contains("uri") }
             .filterNot { it.contains(':') })

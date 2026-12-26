@@ -77,7 +77,7 @@ object MediaOpen {
     /**
      * What the provider of [uri] opens. When [step] is given up while the
      * provider is busy with it (fetching the file, say), it is told to stop;
-     * and what it opens after that is closed again.
+     * and what it has opened by then, or opens after that, is closed.
      */
     private fun open(context: Context, uri: Uri, step: ForeignSource.Step<*>?): AssetFileDescriptor {
         val signal = step?.let { CancellationSignal() }
@@ -85,7 +85,10 @@ object MediaOpen {
         val opened = context.contentResolver.openAssetFileDescriptor(uri, "r", signal)
             ?: throw FileNotFoundException(MSG_NOT_OPENED)
         try {
-            step?.check()
+            // Also for a step that is stuck with it, in a reader that waits
+            // for the file's start: while this is open, Recap's process
+            // depends on the app that serves the file.
+            step?.ifStuck(opened)
         } catch (t: Throwable) {
             try {
                 opened.close()
