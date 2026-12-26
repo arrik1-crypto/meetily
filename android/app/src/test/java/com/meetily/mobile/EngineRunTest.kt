@@ -2,20 +2,10 @@ package com.meetily.mobile
 
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.llm.EngineRun
-import com.meetily.mobile.security.EndpointApproval
-import com.meetily.mobile.security.EndpointOrigin
-import com.meetily.mobile.security.EndpointTrust
 import com.meetily.mobile.security.LlmEndpointException
 import com.meetily.mobile.summarize.LlmClient
-import java.io.ByteArrayOutputStream
-import java.io.Closeable
 import java.io.File
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.net.Socket
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -33,13 +23,6 @@ class EngineRunTest {
 
     private val lan = "http://192.168.1.20:11434/v1"
     private val cloud = "https://api.example.com/v1"
-
-    @After
-    fun forgetTheContext() {
-        val field = EndpointTrust::class.java.getDeclaredField("appContext")
-        field.isAccessible = true
-        field.set(null, null)
-    }
 
     // --- The decision ------------------------------------------------------------
 
@@ -112,71 +95,6 @@ class EngineRunTest {
 
     // --- Requests ----------------------------------------------------------------
 
-    /** A plain http endpoint on this machine: counts connections, keeps requests, finds nothing. */
-    private class Endpoint : Closeable {
-        private val server = ServerSocket(0, 50, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
-        val connections = AtomicInteger()
-        val requests = CopyOnWriteArrayList<String>()
-        val address = "http://127.0.0.1:${server.localPort}/v1"
-
-        init {
-            Thread {
-                while (true) {
-                    val socket = try {
-                        server.accept()
-                    } catch (_: Exception) {
-                        return@Thread
-                    }
-                    connections.incrementAndGet()
-                    Thread { answer(socket) }.apply { isDaemon = true }.start()
-                }
-            }.apply { isDaemon = true }.start()
-        }
-
-        private fun answer(socket: Socket) {
-            try {
-                socket.use { s ->
-                    s.soTimeout = 10_000
-                    val read = ByteArrayOutputStream()
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = s.getInputStream().read(buffer)
-                        if (n < 0) return
-                        read.write(buffer, 0, n)
-                        val text = read.toString("ISO-8859-1")
-                        val head = text.indexOf("\r\n\r\n")
-                        val length = Regex("(?i)content-length: *(\\d+)").find(text)?.groupValues?.get(1)?.toInt()
-                        if (head > 0 && length != null && text.length >= head + 4 + length) break
-                    }
-                    requests.add(read.toString("UTF-8"))
-                    val body = """{"choices":[{"message":{"content":"[]"}}]}"""
-                    s.getOutputStream().write(
-                        "HTTP/1.1 200 OK\r\nContent-Length: ${body.length}\r\n\r\n$body".toByteArray()
-                    )
-                }
-            } catch (_: Exception) {
-            }
-        }
-
-        override fun close() = server.close()
-    }
-
-    /** Settings with [address] saved and confirmed as the endpoint in use. */
-    private fun endpointInUse(address: String): FakeContext {
-        val context = FakeContext()
-        val origin = EndpointOrigin.parse(address)!!.key
-        AppSettings(context).apply {
-            useLlm = true
-            llmEngine = "endpoint"
-            saveEndpoint(
-                address, "key", origin, null, "",
-                EndpointApproval.Record(origin = origin, httpAck = "loopback")
-            )
-        }
-        EndpointTrust.init(context)
-        return context
-    }
-
     private val lines = List(400) { "line $it " + "word ".repeat(15) }
 
     /** Every way to ask an engine anything, by name. */
@@ -206,9 +124,9 @@ class EngineRunTest {
 
     @Test(timeout = 60_000)
     fun nothingARunOnTheDeviceAsksReachesTheEndpoint() {
-        Endpoint().use { endpoint ->
+        FakeEndpoint().use { endpoint ->
             // The endpoint is chosen by now, saved and confirmed.
-            endpointInUse(endpoint.address)
+            endpoint.inUse()
             val run = EngineRun(onDevice = true) { endpoint.address }
             for ((name, ask) in everyRequest(endpoint.address, run)) {
                 try {
@@ -225,8 +143,8 @@ class EngineRunTest {
 
     @Test(timeout = 60_000)
     fun aRunWhoseEndpointIsNoLongerChosenSendsNothing() {
-        Endpoint().use { endpoint ->
-            val context = endpointInUse(endpoint.address)
+        FakeEndpoint().use { endpoint ->
+            val context = endpoint.inUse()
             val run = EngineRun.begin(context)
             AppSettings(context).llmEngine = "local"
             for ((name, ask) in everyRequest(endpoint.address, run)) {
@@ -244,8 +162,8 @@ class EngineRunTest {
 
     @Test(timeout = 60_000)
     fun everyRequestOfARunWhoseEndpointStaysChosenIsSent() {
-        Endpoint().use { endpoint ->
-            val run = EngineRun.begin(endpointInUse(endpoint.address))
+        FakeEndpoint().use { endpoint ->
+            val run = EngineRun.begin(endpoint.inUse())
             for ((name, ask) in everyRequest(endpoint.address, run)) {
                 val before = endpoint.requests.size
                 ask()
@@ -256,8 +174,8 @@ class EngineRunTest {
 
     @Test(timeout = 60_000)
     fun aRunInWindowsStopsBeforeTheNextOneOnceTheDeviceIsChosen() {
-        Endpoint().use { endpoint ->
-            val context = endpointInUse(endpoint.address)
+        FakeEndpoint().use { endpoint ->
+            val context = endpoint.inUse()
             val run = EngineRun.begin(context)
             var windows = 0
             try {
@@ -278,8 +196,8 @@ class EngineRunTest {
 
     @Test(timeout = 60_000)
     fun aChoiceMadeWhileConnectingStillStopsTheRequest() {
-        Endpoint().use { endpoint ->
-            endpointInUse(endpoint.address)
+        FakeEndpoint().use { endpoint ->
+            endpoint.inUse()
             // Chosen when the request began, and no longer once connected.
             val asked = AtomicInteger()
             val run = EngineRun(onDevice = false) {

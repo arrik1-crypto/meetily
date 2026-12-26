@@ -1,6 +1,7 @@
 package com.meetily.mobile.summarize
 
 import com.meetily.mobile.R
+import com.meetily.mobile.data.NameCleaner
 import com.meetily.mobile.data.PlainLine
 import com.meetily.mobile.data.QaEntry
 import com.meetily.mobile.llm.EngineRun
@@ -151,6 +152,25 @@ object LlmClient {
     private const val TITLE_MAX_CHARS = 80
 
     /**
+     * What a model's reply gives as a line's speaker, as the name to
+     * suggest: one plain line (NameCleaner), or null when it is no name,
+     * that is empty, longer than any real one, or with a line break or a
+     * colon in it. The transcript writes a name and a colon in front of what
+     * was said, so with either inside, the rest of the name would read as
+     * words somebody said. Pure; unit-tested.
+     */
+    internal fun speakerFrom(reply: String): String? {
+        // A colon at the end is the transcript's own, copied along.
+        val name = reply.trim().trimEnd(':', '\uFF1A')
+        if (name.any { it in NOT_IN_A_NAME }) return null
+        return NameCleaner.clean(name, Int.MAX_VALUE)
+            .takeIf { it.isNotEmpty() && it.length <= NameCleaner.MAX_CHARS }
+    }
+
+    /** The line breaks of any script, and the two colons. */
+    private const val NOT_IN_A_NAME = "\n\r\u000B\u000C\u0085\u2028\u2029:\uFF1A"
+
+    /**
      * Content-based speaker attribution: asks the LLM to label untagged
      * transcript lines from conversational context (names addressed,
      * self-references, role cues). Already-tagged lines are shown as anchors
@@ -236,13 +256,16 @@ object LlmClient {
 
         val response = chat(baseUrl, apiKey, model, messages, localOnly, engine, allowMapReduce = false)
         val arr = parseJsonArray(response) ?: return emptyList()
+        // Names the meeting has already, whatever they look like.
+        val known = (attendees + lines.mapNotNull { it.second }).mapTo(HashSet()) { it.lowercase() }
         return try {
             val out = mutableListOf<Pair<Int, String>>()
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 val index = obj.optInt("line", -1)
-                val name = obj.optString("speaker", "").trim()
-                if (index >= 0 && name.isNotBlank()) {
+                val given = obj.optString("speaker", "").trim()
+                val name = if (given.lowercase() in known) given else speakerFrom(given)
+                if (index >= 0 && !name.isNullOrBlank()) {
                     out.add(index to name)
                 }
             }
@@ -473,8 +496,8 @@ object LlmClient {
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 val index = obj.optInt("line", -1)
-                val title = obj.optString("title", "").trim()
-                if (index >= 0 && title.isNotBlank()) {
+                val title = PlainLine.of(obj.optString("title", ""), CHAPTER_MAX_CHARS)
+                if (index >= 0 && title.isNotEmpty()) {
                     out.add(index to title)
                 }
             }
@@ -483,6 +506,9 @@ object LlmClient {
             emptyList()
         }
     }
+
+    /** A chapter's title is kept at this length (MeetingDetailActivity.detectTopics). */
+    private const val CHAPTER_MAX_CHARS = 60
 
     private const val CHAPTERS_PROMPT =
         "You split a meeting transcript into topical chapters. Reply with " +
