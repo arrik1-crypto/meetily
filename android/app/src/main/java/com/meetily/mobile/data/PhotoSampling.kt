@@ -34,9 +34,9 @@ object PhotoSampling {
 
     /**
      * The most pixels a picture is decoded to for a view: 104 million bytes
-     * at the eight a pixel that more than 8 bits a colour take. Most Android
-     * versions refuse to draw a bitmap above 100 MB, which is 105 million
-     * bytes (16 allows 150 MB), and throw while the screen draws, where
+     * at the eight a pixel that more than 8 bits a colour take. Android up to
+     * 14 refuses to draw a bitmap above 100 MB, which is 105 million bytes
+     * (15 and later allow 150 MB), and throws while the screen draws, where
      * nothing can catch it: the app would end each time that photo came up.
      */
     private const val MAX_PIXELS = 13_000_000L
@@ -44,10 +44,11 @@ object PhotoSampling {
     /**
      * [sample], doubled until a [width] x [height] image has at most
      * [MAX_PIXELS] left. An ordinary photo has fewer already in a thumbnail
-     * and in the full view of a phone. In the full view of a large tablet
-     * some, such as one of 16 million pixels, are sampled once more, which
-     * hardly shows. A picture hundreds of times longer than wide fills a
-     * thumbnail only at its full size, and is shown less sharp instead.
+     * and in the full view of most phones. In that of a larger screen some,
+     * such as one of 16 million pixels on a large tablet, are sampled once
+     * more, which hardly shows. A picture hundreds of times longer than wide
+     * fills a thumbnail only at its full size, and is shown less sharp
+     * instead.
      */
     fun withinLimit(width: Int, height: Int, sample: Int): Int {
         var within = sample

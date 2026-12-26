@@ -89,7 +89,7 @@ object PhotoStore {
     /**
      * Clockwise rotation the EXIF orientation tag asks for; 0 when absent,
      * or when the tags cannot be read. Over damaged ones the reader of
-     * Android 8 can run out of stack, which is no Exception.
+     * Android 8 and 9 can run out of stack, which is no Exception.
      */
     fun rotationDegrees(file: File): Int = try {
         when (

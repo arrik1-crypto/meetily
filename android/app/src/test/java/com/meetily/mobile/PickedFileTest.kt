@@ -175,8 +175,8 @@ class PickedFileTest {
 
     @Test
     fun aPictureWhoseTagsCannotBeReadCountsAsNotTurned() {
-        // The reader of Android 8 can run out of stack over damaged ones, and
-        // no worker's handler takes that.
+        // The reader of Android 8 and 9 can run out of stack over damaged
+        // ones, and no worker's handler takes that.
         val readers = sources().walkTopDown()
             .filter { it.isFile && it.extension == "kt" && "ExifInterface(" in it.readText() }
             .map { it.name }.toSortedSet()

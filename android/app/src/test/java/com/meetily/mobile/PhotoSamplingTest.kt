@@ -41,8 +41,8 @@ class PhotoSamplingTest {
 
     @Test
     fun aPictureOfAnyShapeIsDecodedSmallEnoughToDraw() {
-        // Android ends the app when it is to draw a larger bitmap. Eight
-        // bytes a pixel, as for a picture with more than 8 bits a colour.
+        // Android up to 14 ends the app when it is to draw a larger bitmap.
+        // Eight bytes a pixel, as for one with more than 8 bits a colour.
         val refusedAbove = 100L * 1024 * 1024
         fun bytes(w: Int, h: Int, sample: Int) =
             maxOf(w / sample, 1).toLong() * maxOf(h / sample, 1) * 8
