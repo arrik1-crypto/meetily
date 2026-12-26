@@ -185,11 +185,14 @@ class ActionItemsTest {
         // Nor with a space before the mark.
         assertEquals("t".repeat(498) + "…", itemsFrom("t".repeat(498) + " word" to null).single().task)
 
-        assertEquals("o".repeat(60), itemsFrom("T" to "o".repeat(60)).single().owner)
-        assertNull(itemsFrom("T" to "o".repeat(61)).single().owner)
+        assertEquals("o".repeat(200), itemsFrom("T" to "o".repeat(200)).single().owner)
+        assertNull(itemsFrom("T" to "o".repeat(201)).single().owner)
         assertNull(itemsFrom("T" to "nobody knows ".repeat(4_000)).single().owner)
         // What is around a name does not make it long.
         assertEquals("Ana", itemsFrom("T" to " ".repeat(500) + "Ana\n").single().owner)
+        // Several people can share a task, each with a full name.
+        val four = "Maria Gonzalez, Priya Raman, Johannes Schneider, Emily Carter"
+        assertEquals(four, itemsFrom("T" to four).single().owner)
     }
 
     /** What an older reply or a restored backup brought is the user's now. */

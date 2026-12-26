@@ -1,7 +1,6 @@
 package com.meetily.mobile.summarize
 
 import com.meetily.mobile.data.ActionItem
-import com.meetily.mobile.data.NameCleaner
 import com.meetily.mobile.data.PlainLine
 import com.meetily.mobile.data.TranscriptSegment
 import org.json.JSONArray
@@ -99,6 +98,9 @@ object ActionItems {
 
     /** Longest task kept from a reply, its "…" included. */
     internal const val MAX_TASK_CHARS = 500
+
+    /** Longest owner kept from a reply: room for the full names of several people. */
+    internal const val MAX_OWNER_CHARS = 200
 
     /** Longest phrase [NONE_WORDS] can open and still be a placeholder. */
     private const val MAX_NONE_PHRASE_WORDS = 3
@@ -214,7 +216,7 @@ object ActionItems {
      *
      * A task and an owner are kept as plain lines (PlainLine): a line break
      * in a task read as one more task in a shared list. An owner longer than
-     * a name may be (NameCleaner) is no owner.
+     * [MAX_OWNER_CHARS] is no owner.
      */
     private fun parseItems(json: String): List<ActionItem>? = if (!JsonNesting.within(json)) {
         null
@@ -228,7 +230,7 @@ object ActionItems {
             if (task.isBlank() || isPlaceholderTask(task)) continue
             val owner = PlainLine.clean(obj.optString("owner", ""))
             val cleanOwner = owner.takeIf {
-                it.isNotBlank() && it.length <= NameCleaner.MAX_CHARS &&
+                it.isNotBlank() && it.length <= MAX_OWNER_CHARS &&
                     !it.equals("null", true) && !it.equals("unknown", true)
             }
             items.add(ActionItem(shortened(task), cleanOwner))
