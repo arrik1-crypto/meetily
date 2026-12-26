@@ -102,10 +102,9 @@ class LibraryWiringTest {
     @Test
     fun recentlyDeletedPutsBackOnlyTheMeetingAFileIsNamedFor() {
         val restore = body(source("data/MeetingTrash.kt"), "fun restore(entry: Trash.Entry): Restore")
-        val read = restore.indexOf("val stated = folder.read(entry, emptySet())?.id")
-        val refused = restore.indexOf("if (stated != null && stated != entry.id) return Restore.FAILED")
+        val refused = restore.indexOf("if (statesAnother(folder, entry)) return Restore.FAILED")
         val moved = restore.indexOf("store.moveIn(file, entry.id)")
-        assertTrue(restore, read >= 0 && refused > read && moved > refused)
+        assertTrue(restore, refused >= 0 && moved > refused)
     }
 
     @Test

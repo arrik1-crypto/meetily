@@ -2,6 +2,7 @@ package com.meetily.mobile
 
 import com.meetily.mobile.data.Attachment
 import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.data.MeetingTrash
 import com.meetily.mobile.data.Retention
 import com.meetily.mobile.data.StorageUsage
 import com.meetily.mobile.data.TranscriptSegment
@@ -362,7 +363,7 @@ class TrashTest {
 
     @Test
     fun folder_readOfNoMembersStillSaysWhichMeetingItIs() {
-        // What MeetingTrash.restore asks before it puts a file back under its entry's id.
+        // What MeetingTrash.statesAnother asks first.
         val dir = folder.newFolder("trash")
         val trash = Trash.Folder(dir)
         val own = Trash.Entry(id, now)
@@ -372,6 +373,32 @@ class TrashTest {
         put(dir, another, meeting())
         assertEquals(id, trash.read(another, emptySet())!!.id)
         assertNull(trash.read(another, emptySet())!!.audioFile)
+    }
+
+    @Test
+    fun aFileThatStatesAnotherMeetingIsNotPutBack() {
+        // What MeetingTrash.restore asks before it puts a file back under its entry's id.
+        val dir = folder.newFolder("trash")
+        val trash = Trash.Folder(dir)
+        val own = Trash.Entry(id, now)
+        put(dir, own, meeting())
+        assertFalse(MeetingTrash.statesAnother(trash, own))
+        val another = Trash.Entry("m3", now)
+        put(dir, another, meeting())
+        assertTrue(MeetingTrash.statesAnother(trash, another))
+        // A file that the listings cannot read, and that opens all the same:
+        // it is the meeting it would open as.
+        val odd = Trash.Entry("m4", now)
+        for ((first, opensAs) in listOf("m4" to id, id to "m4")) {
+            File(dir, odd.fileName).writeText("{\"id\":\"$first\",\"title\":\"t\",\"id\":\"$opensAs\"}")
+            assertNull(trash.read(odd, emptySet()))
+            assertEquals(opensAs, trash.read(odd, null)!!.id)
+            assertEquals(opensAs != odd.id, MeetingTrash.statesAnother(trash, odd))
+        }
+        // One cut short states nothing, and neither does one that is gone.
+        File(dir, odd.fileName).writeText("{\"id\":\"$id\",\"title\":\"t")
+        assertFalse(MeetingTrash.statesAnother(trash, odd))
+        assertFalse(MeetingTrash.statesAnother(trash, Trash.Entry("m5", now)))
     }
 
     @Test

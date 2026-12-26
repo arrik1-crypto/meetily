@@ -173,9 +173,7 @@ class MeetingTrash(private val context: Context) {
             if (!file.isFile) return Restore.GONE
             val store = MeetingStore(context)
             if (store.exists(entry.id)) return Restore.IN_LIBRARY
-            // Only its id is read. One that cannot be read goes back as it is.
-            val stated = folder.read(entry, emptySet())?.id
-            if (stated != null && stated != entry.id) return Restore.FAILED
+            if (statesAnother(folder, entry)) return Restore.FAILED
             if (!store.moveIn(file, entry.id)) return Restore.FAILED
             changes++
             return Restore.RESTORED
@@ -412,6 +410,19 @@ class MeetingTrash(private val context: Context) {
          */
         fun hadReminders(items: List<ActionItem>?): Boolean =
             items == null || items.any { it.remindAtMs != null && !it.done }
+
+        /**
+         * Whether [entry]'s file in [folder] states another id than the one
+         * it is kept under. Only the id is read; where that fails, because
+         * the file is not as this app writes one, it is read whole as
+         * MeetingStore.load reads it, which accepts more. False for a
+         * damaged file that neither can read: it goes back as it is. Pure
+         * apart from reading the file; unit-tested.
+         */
+        internal fun statesAnother(folder: Trash.Folder, entry: Trash.Entry): Boolean {
+            val meeting = folder.read(entry, emptySet()) ?: folder.read(entry, null)
+            return meeting != null && meeting.id != entry.id
+        }
 
         /**
          * One move, restore or erase at a time, process-wide: a restore must
