@@ -1773,21 +1773,24 @@ While each job below runs, run
   Recap for more than 30 s, and look at its Recents card, then return
   from it. Leave for more than 30 s again and return from a notification
   (play a meeting and tap the media notification, as in P1-5c), and once
-  more from the launcher icon.
+  more from the launcher icon. Then record the screen, as for a **Video**,
+  while you open the passphrase dialog of an encrypted export (Settings →
+  Data → **Export backup** → **Encrypt**, then save in the picker) and
+  cancel it, and while Save asks about an AI address: tap **Private
+  endpoint**, type `http://192.168.1.50:11434/v1` as the address, tap
+  **Save settings**, press Back at the question and leave Settings, which
+  saves nothing.
   **Expect:** the Recents card is blank, and so is the picture Android
   shows while Recap reopens; then the lock screen, with no slide-in
   animation, each way in. Recap's last screen may still show for a moment
   before the lock covers it: Hide content keeps it out of screenshots and
   previews, not off the screen (PD: app lock and the Recents preview).
-  Turn both off again: each asks "Unlock to turn this off" first
-  (3.23.0-beta1). Cancel that prompt for Hide content once: the switch
-  goes back on and a screenshot still comes out black; then unlock, and a
-  screenshot of Settings works at once. Before you turn Hide content off,
-  take a screenshot of the passphrase dialog of an encrypted export too
-  (Settings → Data → **Export backup** → **Encrypt**), then cancel it:
-  Android refuses the screenshot or it is black (3.25.0-beta2). With the
-  server of S0.4, do the same with a question that Save asks about the
-  address.
+  In the recording Recap and both dialogs are black (3.25.0-beta2; a
+  screenshot could not tell, since Android refuses it as a whole while any
+  hidden window is up). Turn both off again: each asks "Unlock to turn this
+  off" first (3.23.0-beta1). Cancel that prompt for Hide content once: the
+  switch goes back on and a screenshot still comes out black; then unlock,
+  and a screenshot of Settings works at once.
   Covers: RF 10 (full, with P0-11b and P1-5c), SEC 12 (partial: Hide
   content off), FILES 5 (full).
 

@@ -6144,9 +6144,11 @@ this order: 7.F1 (both gates); 5.I6; P1-7; P2-5.
 - [ ] Lock the phone during a pause, with notification contents hidden: the
   card reads "Recording paused" and shows no running time. After Resume it
   reads "Recording in progress" again.
-- [ ] With "Hide content from screenshots" on, a screenshot of the
-  passphrase dialog of an encrypted export, and of a question that Save
-  asks about an AI address, is refused or black.
+- [ ] With "Hide content from screenshots" on, a recording of the screen
+  shows the passphrase dialog of an encrypted export, and a question that
+  Save asks about an AI address, as black as the screen behind them. (A
+  screenshot cannot tell: Android refuses it as a whole while any hidden
+  window is up.)
 
 AI engines, the private endpoint, the weekly digest and model downloads
 (3.25.0-beta2). Not run on a phone. Gates: the first four items; the first
@@ -6203,9 +6205,11 @@ first, 5.A7 for the second.
   and the icon's Import audio shortcut, each also with the app lock
   engaged: nothing is added before the unlock, only the share asks "Add N
   files to Recap?", and each file is imported once.
-- [ ] Tap Cancel while the app that provides the file sends nothing (a
+- [ ] Tap Cancel at "Preparing…": the screen closes at once. Tap it at
+  "Transcribing… 0%", while the app that provides the file sends nothing (a
   cloud drive with airplane mode on): "Import cancelled. Nothing was kept."
-  at once, no new meeting, and the next import works.
+  within a second or two. Neither leaves a new meeting, and the next import
+  works.
 
 Accessibility:
 
