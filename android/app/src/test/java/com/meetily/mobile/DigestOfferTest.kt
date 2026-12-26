@@ -7,6 +7,7 @@ import com.meetily.mobile.summarize.DigestOffer.Step
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -172,19 +173,48 @@ class DigestOfferTest {
         assertEquals("the fixed sentence", held?.let { EndpointFailures.savedText(it) })
 
         val code = file("java/com/meetily/mobile/DigestActivity.kt")
-        // Once the line names the host a tap would send to now.
-        assertTrue(
-            code.function("show").contains("followEngine(failed = true)\n                    sayWhy(done)\n")
-        )
-        val why = code.function("sayWhy")
-        assertTrue(why, why.contains("if (offeredHost == null) return\n"))
-        assertTrue(
-            why, why.contains("failureOf(run)?.let { LocalNetworkUi.savedFailureText(this, it) } ?: return\n")
-        )
-        // The line itself stays: it is what a tap is asked by.
-        assertTrue(why, why.contains("findViewById<TextView>(R.id.digestWriteSends)"))
-        assertTrue(why, why.contains("\"\$why\\n\\n\${line.text}\""))
+        assertTrue(code.contains("failureOf(run)?.let { LocalNetworkUi.savedFailureText(this, it) }\n"))
         assertTrue(code.contains("try { run.get(); null } catch (e: Exception) { e }"))
+        val offer = code.offer()
+        assertTrue(offer, offer.contains("val why = runs.existing(blocks)?.let { whyNone(it) }\n"))
+        // The line itself stays: it is what a tap is asked by.
+        assertTrue(offer, offer.contains("val sends = getString(R.string.digest_write_ai_sends, host)\n"))
+        assertTrue(offer, offer.contains("if (why == null) sends else \"\$why\\n\\n\$sends\",\n"))
+        assertTrue(offer, offer.contains("announce = failed && why != null\n"))
+    }
+
+    private fun String.offer() =
+        function("followEngine").substringAfter("DigestOffer.Step.OFFER -> {\n", "").substringBefore("\n            }\n")
+
+    /**
+     * A user who was elsewhere when the run failed, or who went to Settings
+     * to do what the reason says, finds it when they come back.
+     */
+    @Test
+    fun whyThereIsNoDigestStandsUntilTheNextTry() {
+        // The run that failed is found again by its week, by the same screen
+        // and by one re-created meanwhile, until another is started.
+        val runs = RetainedRun<String, String>()
+        val ended = java.util.concurrent.CountDownLatch(1)
+        val failed = runs.start("this week", "digest-offer-test") { throw IllegalStateException("no digest") }
+        failed.whenDone { ended.countDown() }
+        assertTrue(ended.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        assertSame(failed, runs.existing("this week"))
+        val next = runs.start("this week", "digest-offer-test") { "the digest" }
+        assertSame(next, runs.existing("this week"))
+
+        val code = file("java/com/meetily/mobile/DigestActivity.kt")
+        // The line has one writer, which looks the run up each time: a way
+        // back to the screen cannot leave the reason out.
+        assertEquals(1, code.count("R.id.digestWriteSends"))
+        assertTrue(code.offer().contains("findViewById(R.id.digestWriteSends),\n"))
+        // Only a screen left for good lets go of a run, and of none that is
+        // under way or wrote a digest.
+        assertEquals(1, code.count("runs.forget("))
+        assertTrue(
+            code.substringAfter("override fun onDestroy()").substringBefore("\n    }\n")
+                .contains("if (isFinishing) week?.let { if (knownRun(it) == null) runs.forget(it) }\n")
+        )
     }
 
     @Test
