@@ -121,11 +121,11 @@ the app's data. Verify what you built before sideloading:
 
 ```bash
 /absolute/path/to/Android/sdk/build-tools/35.0.0/apksigner \
-  verify --print-certs path/to/app-release.apk
+  verify --print-certs path/to/app-arm64-v8a-release.apk
 ```
 
-`apksigner` checks the signature and prints the certificate; an APK changed
-after it was signed ends in "DOES NOT VERIFY". The line "Signer #1
+`apksigner` checks the signature and prints the certificate; for an APK
+changed after it was signed it prints "DOES NOT VERIFY". The line "Signer #1
 certificate SHA-256 digest" must hold the SHA-256 of the certificate you
 generated: `keytool -list -v -keystore android/upload.keystore` shows that
 one, in capitals and with colons, where `apksigner` writes small letters
@@ -133,9 +133,9 @@ without colons. Anything else means the debug fallback was used. For an APK
 you downloaded, compare the line with the fingerprint in
 [android/PLAY_RELEASE.md](android/PLAY_RELEASE.md), section 1.
 
-`python3 android/scripts/apk_cert.py path/to/app-release.apk` prints the
-fingerprint in keytool's form without the SDK. It does not check the
-signature, so use it for an APK you built yourself, not for one from
+`python3 android/scripts/apk_cert.py path/to/app-arm64-v8a-release.apk`
+prints the fingerprint in keytool's form without the SDK. It does not check
+the signature, so use it for an APK you built yourself, not for one from
 somewhere else. From 3.25.0-beta2 it prints REFUSED and the reason for a file
 that is damaged or can be read in more than one way.
 
