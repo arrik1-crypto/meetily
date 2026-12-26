@@ -467,9 +467,9 @@ otherwise these release checks stay open.
   and wait for the home list. Then long-press up to three of the first
   meeting's action items → **Remind me…**, at 5, 6 and 7 minutes from now.
   (+) Then **Import a recording** → `team_sync_long.m4a`, and run `adb
-  shell am force-stop com.recap.mobile` as soon as the import screen shows;
-  do not open this build again (this leaves a cut-off copy for S1.6). Go
-  straight on to S1.3.
+  shell am force-stop com.recap.mobile` as soon as the import screen reads
+  "Transcribing… 0%"; do not open this build again (this leaves a cut-off
+  import for S1.4). Go straight on to S1.3.
 - [ ] **S1.3 (P0, gate) Install over 3.25.0-beta1.** `adb install -r
   meetily-android.apk`, then
   `adb shell dumpsys package com.recap.mobile | grep -E 'versionName|versionCode|targetSdk'`.
@@ -533,14 +533,14 @@ otherwise these release checks stay open.
   the date two days ahead. Run `adb shell am force-stop com.recap.mobile`,
   open Recap, wait a minute, then run `adb logcat -d -s OrphanSweep`. Set
   the date back to automatic.
-  **Expect:** the log has `nothing to remove`, or, after S1.2c's (+),
-  `removed: photos=0 attachments=0 audio=1`; it never names a file.
-  (`skipped: busy` means something was still running: wait and repeat.)
+  **Expect:** the log has `nothing to remove`: what S1.2c's (+) cut off
+  went when home first opened in S1.4. It never names a file. (`skipped:
+  busy` means something was still running: wait and repeat.)
   The first meeting still plays, with its clear-voice copy, photo and
   file; the 30-second one plays; the meeting in Recently deleted restores
-  with its audio. Storage shows the same "Photos and attachments", and the
-  same "Meeting audio" less the cut-off copy, if there was one. A real
-  file gone here is lost meeting data: a blocker (PD: leftover files).
+  with its audio. Storage shows the same "Meeting audio" and "Photos and
+  attachments" as before. A real file gone here is lost meeting data: a
+  blocker (PD: leftover files).
   Covers: SEC 14 (partial: the sweep on an updated phone), RESTORE 1
   (partial: the sweep).
 - **Before 1.2**, run 7.L1 (a gate) on this updated phone and, if you did
@@ -2874,9 +2874,9 @@ one.
 
 - [ ] **5.I1** With nothing running, note Storage's "Meeting audio". Home →
   **Import a recording** → `team_sync_long.m4a`, and run `adb shell am
-  force-stop com.recap.mobile` as soon as the import screen shows; open
-  Recap. (+) Repeat, but force-stop once the first lines appear in the
-  meeting.
+  force-stop com.recap.mobile` as soon as the import screen reads
+  "Transcribing… 0%"; open Recap. (+) Repeat, but force-stop once the
+  first lines appear in the meeting.
   **Expect:** no new "team sync long" meeting and no prompt for it, and
   "Meeting audio" back to the noted size: the cut-off copy is deleted at
   the next start (3.23.0-beta1). In the (+) repeat the meeting is kept
