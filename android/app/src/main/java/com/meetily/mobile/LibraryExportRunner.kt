@@ -266,8 +266,13 @@ object LibraryExportRunner {
                     if (meeting != null) {
                         val notices = AiDisclaimers.texts(app, AiDisclaimers.categories(meeting))
                         val name = LibraryExport.fileName(meeting, zone, taken)
-                        val text = LibraryExport.document(meeting, notices, zone, exportText)
-                        if (writeFile(app, folder, name, text)) {
+                        val text = try {
+                            LibraryExport.document(meeting, notices, zone, exportText)
+                        } catch (_: OutOfMemoryError) {
+                            // Counted as one that could not be written; the others still are.
+                            null
+                        }
+                        if (text != null && writeFile(app, folder, name, text)) {
                             written++
                             failuresInARow = 0
                         } else {

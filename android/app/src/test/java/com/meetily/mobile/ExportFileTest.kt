@@ -402,6 +402,25 @@ class ExportFileTest {
         }
     }
 
+    /** An error that leaves an export's thread ends the process, and a recording with it. */
+    @Test
+    fun anExportThereIsNoMemoryForIsSaidAndEndsNothing() {
+        val handler = "} catch (_: OutOfMemoryError) {"
+        for ((file, header) in listOf(
+            "MeetingDetailActivity.kt" to "private fun runExport(",
+            "HomeSelection.kt" to "private fun writeExportZip("
+        )) {
+            val export = body(source(file), header)
+            val caught = export.indexOf(handler)
+            assertTrue("$file $header", caught >= 0)
+            assertTrue("$file $header", export.indexOf("R.string.platform_error_memory", caught) > caught)
+        }
+        // In an export of the whole library, one meeting too large counts as not written.
+        val run = body(source("LibraryExportRunner.kt"), "private fun run(")
+        val made = run.indexOf("LibraryExport.document(")
+        assertTrue(run, run.indexOf(handler, made) in made..run.indexOf("if (text != null && writeFile("))
+    }
+
     @Test
     fun onlyAnotherAppsDocumentIsWrittenToOrLookedInto() {
         val refused = "if (!ImportIntake.isAcceptable(uri.scheme, uri.authority, context.packageName)) return "

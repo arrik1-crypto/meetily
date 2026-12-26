@@ -458,6 +458,8 @@ class HomeSelection(
                 app.getString(
                     R.string.export_failed, e.message ?: app.getString(R.string.platform_error_unknown)
                 ) to false
+            } catch (_: OutOfMemoryError) {
+                app.getString(R.string.export_failed, app.getString(R.string.platform_error_memory)) to false
             }
             activity.runOnUiThread {
                 if (result.second) {

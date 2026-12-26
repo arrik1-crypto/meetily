@@ -2484,6 +2484,9 @@ class MeetingDetailActivity : AppCompatActivity() {
                 null
             } catch (e: Exception) {
                 e.message ?: getString(R.string.platform_error_unknown)
+            } catch (_: OutOfMemoryError) {
+                // Uncaught it would end Recap, and a recording with it.
+                getString(R.string.platform_error_memory)
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
