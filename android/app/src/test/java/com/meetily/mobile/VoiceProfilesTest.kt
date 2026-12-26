@@ -438,11 +438,35 @@ class VoiceProfilesTest {
         assertEquals(listOf("Bob"), names(dir))
         assertEquals(audioOf("Anna", "Bob"), banked(dir))
         assertEquals(setOf(VoiceProfileStore.FILE_NAME, VoiceProfileStore.AUDIO_DIR), dir.list()!!.toSet())
-        // The next delete of any voice tries again.
+        // So does the next delete of any voice, and one that names Anna
+        // again, though she is off the list: "Try again" on the screen.
         assertTrue(stuck.deleteRecursively())
+        stuck.writeText("audio")
+        assertTrue(VoiceProfileStore.delete(dir, "Anna"))
+        assertEquals(listOf("Bob"), names(dir))
+        assertEquals(audioOf("Bob"), banked(dir))
         stuck.writeText("audio")
         assertTrue(VoiceProfileStore.delete(dir, "Bob"))
         assertEquals(emptySet<String>(), banked(dir))
+    }
+
+    @Test
+    fun theScreenSaysWhenSomeOfAVoiceIsLeft() {
+        val settings = source("SettingsActivity.kt")
+        // One way to delete a voice, and its answer is asked for.
+        assertEquals(1, settings.split("VoiceProfileStore.delete(").size - 1)
+        val delete = settings.substringAfter("    private fun deleteVoice(name: String) {\n")
+            .substringBefore("\n    }\n")
+        val asked = delete.indexOf("        val gone = VoiceProfileStore.delete(this, name)\n")
+        val left = delete.indexOf("        if (gone) return\n")
+        val said = delete.indexOf("getString(R.string.voice_delete_failed, name)")
+        assertTrue(delete, asked == 0 && left > asked && said > left)
+        assertTrue(delete, "setPositiveButton(R.string.voice_delete_again) { _, _ -> deleteVoice(name) }" in delete)
+        assertTrue(
+            "the question leads there",
+            "setPositiveButton(R.string.delete) { _, _ -> deleteVoice(name) }" in
+                settings.substringAfter("    private fun confirmDeleteVoice(name: String) {\n").substringBefore("\n    }\n")
+        )
     }
 
     @Test

@@ -2453,10 +2453,23 @@ class SettingsActivity : AppCompatActivity() {
     private fun confirmDeleteVoice(name: String) {
         AlertDialog.Builder(this)
             .setMessage(getString(R.string.voice_delete_confirm, name))
-            .setPositiveButton(R.string.delete) { _, _ ->
-                VoiceProfileStore.delete(this, name)
-                updateVoicesStatus()
-            }
+            .setPositiveButton(R.string.delete) { _, _ -> deleteVoice(name) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .showSecure() // names the person
+    }
+
+    /**
+     * Deletes the voice, and says so when it, or some of the speech kept
+     * with it, is still there. A second try takes up what the first left,
+     * also once the name is off the list (VoiceProfileStore.delete).
+     */
+    private fun deleteVoice(name: String) {
+        val gone = VoiceProfileStore.delete(this, name)
+        updateVoicesStatus()
+        if (gone) return
+        AlertDialog.Builder(this)
+            .setMessage(getString(R.string.voice_delete_failed, name))
+            .setPositiveButton(R.string.voice_delete_again) { _, _ -> deleteVoice(name) }
             .setNegativeButton(android.R.string.cancel, null)
             .showSecure() // names the person
     }

@@ -436,6 +436,9 @@
     <string name="enroll_voice">＋ Add a voice…</string>
     <string name="voice_row">%1$s · %2$d samples</string>
     <string name="voice_delete_confirm">Delete %1$s\'s voiceprint and any speech kept with it?</string>
+    <!-- The voiceprint, or a recording of the voice, is still on the phone. -->
+    <string name="voice_delete_failed">Recap couldn\'t delete everything it keeps of %1$s\'s voice. Some of it is still on this phone.</string>
+    <string name="voice_delete_again">Try again</string>
     <string name="voice_name_hint">Whose voice is this?</string>
     <string name="enroll_title">Recording %1$s\'s voice</string>
     <string name="enroll_instructions">Speak naturally for 10–15 seconds — normal sentences, normal volume, the phone at a comfortable distance. Recording stops automatically.</string>
