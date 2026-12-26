@@ -104,6 +104,17 @@ class PickedFileTest {
     }
 
     @Test
+    fun aPhotoIsNamedWhenItIsPicked() {
+        // The time in its name says when it was added (PassagePlan), and a
+        // download can take minutes.
+        val import = body(source("MeetingDetailActivity.kt"), "private fun importPhoto(uri: Uri)")
+        val named = import.indexOf("val file = PhotoStore.newPhotoFile(this, m.id)")
+        assertTrue(import, named >= 0)
+        assertTrue(import, import.indexOf("runCopy(") > named)
+        assertTrue(import, "target = { file }," in import)
+    }
+
+    @Test
     fun aNameIsShownAsItsAppGaveIt() {
         val names = listOf(
             "Quarterly report (final).pdf",

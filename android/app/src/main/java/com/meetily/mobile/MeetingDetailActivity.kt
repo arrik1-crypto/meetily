@@ -2299,15 +2299,16 @@ class MeetingDetailActivity : AppCompatActivity() {
 
     private fun importPhoto(uri: Uri) {
         val m = meeting ?: return
+        val file = PhotoStore.newPhotoFile(this, m.id)
         // Off the main thread: a picked photo can live in a cloud provider
         // that downloads it while it is read, which froze the screen for as
         // long as that took.
         runCopy(
             uri = uri,
-            target = { PhotoStore.newPhotoFile(this, m.id) },
+            target = { file },
             failedText = R.string.photo_attach_failed,
-            record = { to, file -> to.photos.add(file.name) }
-        ) { file ->
+            record = { to, photo -> to.photos.add(photo.name) }
+        ) {
             renderPhotos(m)
             ocrPhoto(m, file.name)
         }
@@ -2329,7 +2330,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         target: () -> File,
         failedText: Int,
         record: (Meeting, File) -> Unit,
-        done: (File) -> Unit
+        done: () -> Unit
     ) {
         val meetingId = meeting?.id ?: return
         val store = this.store
@@ -2357,7 +2358,7 @@ class MeetingDetailActivity : AppCompatActivity() {
                 if (file != null) {
                     record(m, file)
                     persist(m)
-                    done(file)
+                    done()
                 } else if (copied.noSpace) {
                     Toast.makeText(this, R.string.import_no_space, Toast.LENGTH_LONG).show()
                 } else {
