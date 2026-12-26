@@ -3,13 +3,16 @@ package com.meetily.mobile
 import com.meetily.mobile.data.ActionItem
 import com.meetily.mobile.data.AtomicJson
 import com.meetily.mobile.data.Attachment
+import com.meetily.mobile.data.AudioStore
 import com.meetily.mobile.data.BackupManager
+import com.meetily.mobile.data.ClearVoice
 import com.meetily.mobile.data.CopyAside
 import com.meetily.mobile.data.LightJson
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.PassageSwap
 import com.meetily.mobile.data.SafeFiles
 import com.meetily.mobile.data.TranscriptSegment
+import com.meetily.mobile.data.Trash
 import com.meetily.mobile.data.WordStamp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -307,11 +310,54 @@ class LibraryStoreTest {
         assertFalse(
             BackupManager.isRestorable(sample().apply { attachmentsList.add(Attachment(tooLong, "x")) }, "m1.json")
         )
-        // The id is held to its file's name, ".json" included.
-        val id = "i".repeat(BackupManager.MAX_NAME_BYTES - 5)
-        assertTrue(BackupManager.isRestorable(Meeting(id = id, title = "x", createdAtMs = 1L), "$id.json"))
-        assertFalse(BackupManager.isRestorable(Meeting(id = "i$id", title = "x", createdAtMs = 1L), "i$id.json"))
         assertEquals(255, BackupManager.MAX_NAME_BYTES)
+    }
+
+    private fun restorable(id: String): Boolean =
+        BackupManager.isRestorable(Meeting(id = id, title = "x", createdAtMs = 1L), "$id.json")
+
+    @Test
+    fun restore_takesOnlyAnIdAMeetingCanBeDeletedWith() {
+        assertTrue(restorable(java.util.UUID.randomUUID().toString()))
+        // The longest, counted in UTF-8 bytes.
+        val longest = "i".repeat(BackupManager.MAX_ID_BYTES)
+        assertTrue(restorable(longest))
+        assertFalse(restorable("i$longest"))
+        assertTrue(restorable("é".repeat(BackupManager.MAX_ID_BYTES / 2)))
+        assertFalse(restorable("é".repeat(BackupManager.MAX_ID_BYTES / 2) + "i"))
+        // With ".json" each of these is a file name; without it, none is.
+        for (id in listOf("", " ", "\t\n", "\u00a0", "\u3000", ".", "..")) assertFalse("'$id'", restorable(id))
+        // Whatever passes, the meeting's file can go to Recently deleted and back.
+        val dir = folder.newFolder("library")
+        val trash = folder.newFolder("trash")
+        for (id in listOf(longest, "...", ".json", "-", "1-2", "a b", " a")) {
+            assertTrue("'$id'", restorable(id))
+            val file = File(dir, "$id.json").apply { writeText("{}") }
+            val moved = File(trash, Trash.fileName(id, Long.MAX_VALUE)!!)
+            assertTrue("'$id'", file.renameTo(moved))
+            assertEquals(Trash.Entry(id, Long.MAX_VALUE), Trash.parse(moved.name))
+            assertTrue(moved.renameTo(file))
+        }
+    }
+
+    @Test
+    fun namesMadeFromTheLongestIdAreStillFileNames() {
+        val now = 1_800_000_000_000L
+        for (id in listOf("i".repeat(BackupManager.MAX_ID_BYTES), "é".repeat(BackupManager.MAX_ID_BYTES / 2))) {
+            assertTrue(restorable(id))
+            val recording = AudioStore.importName(id, "talk.webma")
+            val edited = PassageSwap.newAudioName(recording)
+            // Those a store makes with a Context are written out here.
+            val attachment = "${id}_${now}_${"n".repeat(56)}.pdf"
+            val made = listOf(
+                "$id.json.tmp", "$id.ok", Trash.fileName(id, now)!!,
+                "$id.aac", recording, "$recording.peaks", edited, "$edited.peaks",
+                ClearVoice.copyNameFor(edited), ClearVoice.partNameFor(edited),
+                PassageSwap.partName(id), PassageSwap.probeName(id), PassageSwap.markerName(id),
+                "${id}_$now.jpg", attachment, CopyAside.workFileFor(File(folder.root, attachment)).name
+            )
+            for (name in made) assertTrue(name, BackupManager.isFileName(name))
+        }
     }
 
     @Test

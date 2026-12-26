@@ -764,6 +764,22 @@ class BackupRestoreTest {
     }
 
     @Test
+    fun restore_leavesOutAMeetingThatCouldNotBeDeleted() {
+        val phone = Phone("ids")
+        val longest = "i".repeat(BackupManager.MAX_ID_BYTES)
+        val result = phone.restore(
+            zipOf(
+                listOf("", " ", ".", "..", "i$longest", "é".repeat(120), longest).map { id ->
+                    "meetings/$id.json" to json(meeting(id, null))
+                }
+            )
+        )
+        assertEquals(1, result.restored)
+        assertEquals(6, result.skipped)
+        assertEquals(setOf("meetings/$longest.json"), phone.files())
+    }
+
+    @Test
     fun restore_holdsMeetingsToTheNumberOfFilesTheyMayName() {
         // Every name a restored meeting gives is remembered until the end.
         val phone = Phone("names")

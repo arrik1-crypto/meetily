@@ -1100,18 +1100,24 @@ object BackupManager {
      * in a crafted backup would make deleting that meeting delete the
      * voiceprints, and an id like that would make saving it overwrite them.
      * The id must also match the file it arrives in, or the first save would
-     * write a second copy of the meeting under another name. Every name is
-     * at most as long as a file name can be ([isFileName]): no such file can
-     * exist, and a restore holds every name until it ends. No photo or
-     * attachment takes the name of the folder copies are written in
-     * (CopyAside.DIR): a file there would stop every later one being added.
-     * Likewise no recording takes the name of a folder kept inside the audio
-     * folder ([AUDIO_FOLDERS]). A backup this app wrote always passes; one
-     * that fails is counted as skipped.
+     * write a second copy of the meeting under another name. It must be a
+     * plain name itself, so not blank, and at most [MAX_ID_BYTES] long: a
+     * deleted meeting's file is kept under a name made from it
+     * (Trash.fileName), and one with any other id could never be deleted.
+     *
+     * Every name is at most as long as a file name can be ([isFileName]): no
+     * longer file can exist, and a restore holds every name until it ends.
+     * No photo or attachment takes the name of the folder copies are written
+     * in (CopyAside.DIR): a file there would stop every later one being
+     * added. Likewise no recording takes the name of a folder kept inside
+     * the audio folder ([AUDIO_FOLDERS]). A backup this app wrote always
+     * passes; one that fails is counted as skipped.
      */
     internal fun isRestorable(meeting: Meeting, fileName: String): Boolean =
         isFileName(fileName) &&
             fileName == "${meeting.id}.json" &&
+            SafeFiles.isPlainName(meeting.id) &&
+            meeting.id.toByteArray(Charsets.UTF_8).size <= MAX_ID_BYTES &&
             (meeting.audioFile == null ||
                 (isFileName(meeting.audioFile) && meeting.audioFile !in AUDIO_FOLDERS)) &&
             (meeting.clearVoiceFile == null ||
@@ -1206,6 +1212,15 @@ object BackupManager {
 
     /** The longest file name the phone's filesystems allow, in bytes (NAME_MAX). */
     internal const val MAX_NAME_BYTES = 255
+
+    /**
+     * The longest id, in bytes, of a meeting that is restored. The app's own
+     * ids are UUIDs, 36 bytes. What it makes from an id must still be a file
+     * name ([MAX_NAME_BYTES]): the meeting's file while it is written
+     * (`<id>.json.tmp`) and in Recently deleted (`<time>-<id>.json`), its
+     * drafts, and its recording, photos and attachments.
+     */
+    internal const val MAX_ID_BYTES = 100
 
     /**
      * What the names and ids one restore holds until it ends may cost in
