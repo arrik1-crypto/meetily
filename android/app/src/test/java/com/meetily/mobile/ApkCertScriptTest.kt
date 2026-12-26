@@ -15,8 +15,8 @@ import org.junit.rules.TemporaryFolder
  * scripts/apk_cert.py prints the certificate an APK was signed with, and
  * people compare that line. Its self-test makes small files, one for each
  * way a file could be read as signed by someone it was not, and holds the
- * script to refusing them; nothing else runs it. Skipped where there is no
- * python3 (CI has it).
+ * script to refusing them; nothing else runs it. Skipped where no python3
+ * works (CI has one).
  */
 class ApkCertScriptTest {
 
@@ -32,18 +32,25 @@ class ApkCertScriptTest {
 
     private class Run(val status: Int, val out: String, val err: String)
 
-    private fun run(vararg args: String): Run {
+    /** Null where there is no python3 to start. */
+    private fun python(vararg args: String): Run? {
         val out = folder.newFile()
         val err = folder.newFile()
         val process = try {
-            ProcessBuilder("python3", "-I", script.path, *args)
-                .redirectOutput(out).redirectError(err).start()
+            ProcessBuilder("python3", *args).redirectOutput(out).redirectError(err).start()
         } catch (_: IOException) {
-            null
+            return null
         }
-        Assume.assumeTrue("python3 is not available", process != null)
-        assertTrue("apk_cert.py did not end", process!!.waitFor(5, TimeUnit.MINUTES))
-        return Run(process.exitValue(), out.readText(), err.readText())
+        assertTrue("python3 did not end", process.waitFor(5, TimeUnit.MINUTES))
+        // Python ends a line on Windows with \r\n.
+        return Run(process.exitValue(), out.readText().replace("\r\n", "\n"), err.readText())
+    }
+
+    private fun run(vararg args: String): Run {
+        // Windows without Python has a python3 that starts, says where to
+        // get one and fails.
+        Assume.assumeTrue("python3 is not available", python("--version")?.status == 0)
+        return python("-I", script.path, *args)!!
     }
 
     @Test
@@ -55,7 +62,8 @@ class ApkCertScriptTest {
     @Test
     fun aFileWithoutACertificateEndsWithAStatus() {
         val file = File(folder.root, "unsigned.apk").apply { writeText("not a zip") }
-        val run = run(file.path)
+        // With /, which the script goes by for the name, on Windows too.
+        val run = run(file.invariantSeparatorsPath)
         assertEquals("unsigned.apk\n  UNSIGNED (no EOCD)\n", run.out)
         assertEquals(1, run.status)
         assertEquals("a file that is not there", 2, run(File(folder.root, "none.apk").path).status)
