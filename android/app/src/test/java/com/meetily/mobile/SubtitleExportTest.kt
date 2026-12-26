@@ -283,7 +283,15 @@ class SubtitleExportTest {
         val cues = SubtitleExport.cues(listOf(line(0L, "word ".repeat(2_000).trim(), speaker = name)))
         assertEquals(2_000, cues.size)
         assertOrdered(cues)
-        assertTrue(cues.all { it.text == "word" && it.speaker == name })
+        // It stands on every cue, so the file would grow with both lengths multiplied.
+        assertTrue(cues.all { it.text == "word" && it.speaker == "a".repeat(100) })
+        assertTrue(SubtitleExport.srt(cues).length < 400_000)
+        // A name that long and no longer is written whole, and no character is cut in two.
+        val whole = "Dr " + "b".repeat(97)
+        assertEquals(whole, SubtitleExport.cues(listOf(line(0L, "word", speaker = whole))).single().speaker)
+        val pictures = "\uD83D\uDE00".repeat(60)
+        val other = "c" + pictures
+        assertEquals("c" + pictures.take(98), SubtitleExport.cues(listOf(line(0L, "word", speaker = other))).single().speaker)
     }
 
     @Test(timeout = 20_000)

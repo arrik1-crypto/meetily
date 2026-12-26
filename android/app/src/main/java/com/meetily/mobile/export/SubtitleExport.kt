@@ -1,5 +1,6 @@
 package com.meetily.mobile.export
 
+import com.meetily.mobile.data.PlainLine
 import com.meetily.mobile.data.TranscriptSegment
 import com.meetily.mobile.data.WordRealign
 import com.meetily.mobile.summarize.MeetingStats
@@ -53,6 +54,9 @@ object SubtitleExport {
 
     /** Two rows. */
     const val MAX_CUE_CHARS = 2 * MAX_LINE_CHARS
+
+    /** More than any real name of a person; only a file from elsewhere holds a longer one. */
+    private const val MAX_NAME_CHARS = 100
 
     /** A cue is shown at least this long when the next one leaves room. */
     const val MIN_CUE_MS = 1_000L
@@ -232,6 +236,10 @@ object SubtitleExport {
     /** Whitespace runs to single spaces; a blank row would end the cue early. */
     private fun clean(text: String): String = text.trim().replace(WHITESPACE, " ")
 
+    /** [name] whole, or as much of it as [MAX_NAME_CHARS] allows: it is written again on every cue. */
+    private fun shortName(name: String): String =
+        if (name.length <= MAX_NAME_CHARS) name else PlainLine.of(name, MAX_NAME_CHARS)
+
     // --- Timing -----------------------------------------------------------
 
     /** Where the speech of [segment] starts: its chunk, plus its first word's offset. */
@@ -407,7 +415,7 @@ object SubtitleExport {
         val text = segment.text
         val tokens = tokens(segment)
         if (tokens.isEmpty()) return emptyList()
-        val speaker = segment.speaker?.let(::clean)?.takeIf { it.isNotEmpty() }
+        val speaker = segment.speaker?.let(::clean)?.let(::shortName)?.takeIf { it.isNotEmpty() }
         val prefix = if (speaker == null) "" else "$speaker: "
         // Roughly how much text a cue holds, for sizing pieces toward an
         // even share; SubRip spends part of the two rows on "Name: ".
