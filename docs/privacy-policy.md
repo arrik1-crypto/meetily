@@ -6,7 +6,7 @@ _Effective date: [effective date — set before publishing, and match
 <!-- This page and the in-app policy (privacy_policy_body in
      android/app/src/main/res/values/strings.xml) must say the same thing.
      Change both together. The app's copy may have at most 32,767 bytes
-     (30,380 at 3.25.0-beta2): Android's build tool puts the words
+     (30,754 at 3.25.0-beta2): Android's build tool puts the words
      STRING_TOO_LARGE in place of a longer one, and the build still
      succeeds. -->
 
@@ -17,7 +17,7 @@ how to delete it.
 ## In short
 
 - No account, no ads, and no analytics or tracking of Recap's own. The
-  developer runs no servers and receives nothing from the app.
+  developer runs no servers, and the app itself sends the developer nothing.
 - Your meetings stay on your phone unless you send them somewhere: by sharing
   or exporting, by switching to Android's speech service, or by connecting an
   AI endpoint.
@@ -178,10 +178,10 @@ Google's ML Kit text recognition, so you can search it and use it in
 summaries. The photos and their text are not sent anywhere for this. ML Kit
 does send Google diagnostic and usage-analytics information: details of the
 device, the app and the network connection (such as phone model, Android
-version, app version and connection type) and performance measurements,
-which may include identifiers used for those diagnostics. ML Kit starts with
-the app, so this can happen even if you never attach a photo.
-Google describes it in its
+version, app version and connection type), identifiers of this installation
+of the app, and how the text recognition runs (such as the time it takes,
+the size of a photo, and errors). ML Kit starts with the app, so this can
+happen even if you never attach a photo. Google describes it in its
 [ML Kit data disclosure](https://developers.google.com/ml-kit/android-data-disclosure).
 
 ## AI summaries and questions
@@ -294,24 +294,27 @@ different kind of model from the one chosen is deleted.
 
 If Recap crashes, or Android closes it because it stopped responding, ran
 short of memory or used too many resources, a report is saved on the phone:
-the app version, Android version, phone model and the technical error, which
-can include fragments of what the app was working on. When Android recorded
-the close (Android 11 and later), the report also notes which kind of
-on-device work and which model were running, how much memory Recap was using
-and how much memory the phone has; for a native crash (Android 12 and later),
-Android's full crash record is kept with it on the phone, and only a summary
-of the error and where it happened goes into the report. Recap never sends it,
-and deletes it the first time it starts once the date it was saved is 30
-days or more before or after the phone's clock (up to about 60 days for a
-report saved while the clock was set ahead). On the next launch you can share it through your own share sheet, to whoever
-you choose, or decline. Settings → Report a bug opens a bug report in your
-own share sheet with the app and Android versions, the phone model and the
-time; when a
-crash report is stored, it first asks whether to attach it, and shows the
-date it was saved. Separately, if your phone shares usage and diagnostics
-with Google, Android may report crashes and freezes of any app, Recap
-included, to Google Play, which shows the developer aggregated statistics.
-That is a setting of your phone, not of Recap.
+the time, the app version, Android version, phone model and processor type,
+and the technical error, which can include fragments of what the app was
+working on. When Android recorded the close (Android 11 and later), the
+report also notes which kind of on-device work and which model were running,
+how much memory Recap was using and how much memory the phone has; for a
+native crash (Android 12 and later), Android's full crash record is kept
+with it on the phone, and only a summary of the error and where it happened
+goes into the report. Recap never sends it, and deletes it the first time it
+starts once the date it was saved is 30 days or more before or after the
+phone's clock (up to about 60 days for a report saved while the clock was
+set ahead). On the next launch you can share it through your own share
+sheet, to whoever you choose, or decline. Settings → Report a bug opens a
+bug report in your own share sheet with the app and Android versions, the
+phone model and processor type, and the time; when a crash report is stored,
+it first asks whether to attach it, and shows the date it was saved.
+Separately, if your phone shares usage and diagnostics with Google, Android
+may report crashes and freezes of any app, Recap included, to Google Play.
+Google Play then shows statistics and error reports to the developer, with
+the technical error, the time, the phone model, and the app and Android
+versions. Whether your phone shares this is a setting of the phone, not of
+Recap.
 
 Report AI output, offered with summaries, answers and other generated text,
 opens a draft email to the developer in your own email app. It holds the
@@ -343,9 +346,11 @@ the next time it starts.
 ## No analytics, ads or accounts
 
 Recap has no sign-in, shows no ads, and contains no analytics or tracking of
-its own. The developer does not receive or sell your data, and nothing is
-shared beyond the ML Kit diagnostics described above; the developer sees only
-reports or messages you choose to send.
+its own. Apart from the ML Kit diagnostics described above, it sends nothing
+unless you ask for it or turn it on. The developer does not sell your data,
+and sees only the reports and messages you choose to send and what Google
+Play shows the developer of any app, such as crash reports (see Crash and
+bug reports).
 
 ## Permissions
 
