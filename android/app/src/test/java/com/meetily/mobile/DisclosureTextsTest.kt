@@ -229,6 +229,8 @@ class DisclosureTextsTest {
         assertSays(string("voice_save_prompt"), "Ask them first")
         assertSays(string("setting_voices_desc"), "Ask people before saving their voice")
         assertSays(string("voice_delete_confirm"), "any speech kept with it")
+        assertSays(string("voice_delete_failed"), "couldn't delete everything it keeps of")
+        assertSays(string("voice_delete_failed"), "is still on this phone")
     }
 
     @Test

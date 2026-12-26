@@ -57,6 +57,15 @@ class PrivacyPolicyDriftTest {
         assertEquals(hosted, inApp)
     }
 
+    /**
+     * The build tool stores a longer text as the words STRING_TOO_LARGE and
+     * goes on without an error; the screen would show those words.
+     */
+    @Test
+    fun theInAppPolicyIsShortEnoughToBeStored() {
+        assertTrue(inAppPolicy().toByteArray().size < 32_767)
+    }
+
     @Test
     fun inAppPolicyIsNotTheTemplateAndNamesItsContact() {
         val body = inAppPolicy()
