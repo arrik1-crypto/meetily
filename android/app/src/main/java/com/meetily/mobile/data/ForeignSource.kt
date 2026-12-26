@@ -174,6 +174,8 @@ class ForeignSource(
                     // One that is only busy ends by itself and closes what
                     // it opened. One still there after this is stuck.
                     if (!step.awaitEnd(graceMs)) step.closeOpened()
+                } catch (_: Throwable) {
+                    // Nothing leaves this thread either.
                 } finally {
                     step.leave()
                 }

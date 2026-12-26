@@ -704,6 +704,30 @@ class ForeignSourceTest {
         eventually("the place was not given back") { source.stuckNow == 0 }
     }
 
+    /** On a phone, what leaves the closing thread ends the process as well. */
+    @Test
+    fun aClosingThreadThatFailsTakesNothingWithIt() {
+        fun closing() = Thread.getAllStackTraces().keys.filter { it.name == "import-source-close" }.toSet()
+        val source = source(graceMs = 60_000L)
+        val others = closing()
+        val waiting = CountDownLatch(1)
+        val end = source.run(waiting.reached()) {
+            waiting.countDown()
+            release.await()
+        }
+        assertSame(End.Cancelled, end)
+        eventually("nobody waits for the step") { (closing() - others).size == 1 }
+        val closer = (closing() - others).single()
+        closer.interrupt()
+        closer.join(20_000)
+        assertFalse(closer.isAlive)
+        // letGo() looks at what left a thread. The step still counts, and
+        // its place comes back with it.
+        assertEquals(1, source.stuckNow)
+        release.countDown()
+        eventually("the place was not given back") { source.stuckNow == 0 }
+    }
+
     @Test
     fun aSourceIsReadAsItIs() {
         val bytes = ByteArray(200_000) { (it * 31).toByte() }
