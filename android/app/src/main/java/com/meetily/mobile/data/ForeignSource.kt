@@ -30,10 +30,10 @@ import kotlin.concurrent.withLock
  * [run] from a worker thread.
  */
 class ForeignSource(
-    private val maxStuck: Int = MAX_STUCK,
-    private val silentAfterMs: Long = SILENT_AFTER_MS,
-    private val lookMs: Long = LOOK_MS,
-    private val graceMs: Long = GRACE_MS,
+    internal val maxStuck: Int = MAX_STUCK,
+    internal val silentAfterMs: Long = SILENT_AFTER_MS,
+    internal val lookMs: Long = LOOK_MS,
+    internal val graceMs: Long = GRACE_MS,
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L }
 ) {
 

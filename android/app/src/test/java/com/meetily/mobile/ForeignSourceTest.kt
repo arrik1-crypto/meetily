@@ -27,6 +27,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * ForeignSource against sources that end, throw, wait for ever, and go on
@@ -62,10 +63,30 @@ class ForeignSourceTest {
         assertTrue("left a thread: $escaped", escaped.isEmpty())
     }
 
-    /** One second passes with every look at this clock. */
-    private fun ticking(): () -> Long {
-        val now = AtomicLong(0)
-        return { now.addAndGet(1_000L) }
+    /**
+     * A clock that stands still until a step or the worker moves it. A test
+     * that uses it does not depend on how fast the machine is.
+     */
+    private class HandClock {
+        private val now = AtomicLong(0)
+        private val asked = AtomicInteger(0)
+
+        /** For the worker, which asks after each look that found nothing, and after taking something. */
+        fun read(): Long {
+            asked.incrementAndGet()
+            return now.get()
+        }
+
+        fun advance(ms: Long) {
+            now.addAndGet(ms)
+        }
+
+        /** Holds [step] until the worker has dealt with the time as it is now, or has given the step up. */
+        fun untilCounted(step: ForeignSource.Step<*>) {
+            // The next look sees that time, and at the one after it is dealt with.
+            val from = asked.get()
+            while (asked.get() < from + 2 && !step.stopped) Thread.sleep(1)
+        }
     }
 
     private fun source(
@@ -144,6 +165,28 @@ class ForeignSourceTest {
         }
         assertTrue(failed is End.Failed)
         assertEquals(listOf(1, 2), got)
+
+        // And what still waits when the step has ended: a recording's last sound.
+        got.clear()
+        val busy = CountDownLatch(1)
+        val ended = CountDownLatch(1)
+        val late = source().run<Int, String>(
+            { false },
+            take = {
+                got.add(it)
+                busy.countDown()
+                ended.await()
+                Thread.sleep(5)
+            }
+        ) { step ->
+            step.give(1)
+            busy.await()
+            step.give(2)
+            ended.countDown()
+            "done"
+        }
+        assertEquals("done", (late as End.Done).value)
+        assertEquals(listOf(1, 2), got)
     }
 
     @Test
@@ -168,9 +211,16 @@ class ForeignSourceTest {
     fun anErrorOfTheWorkerEndsTheStepAndIsThrownOn() {
         val source = source()
         val file = temp.newFile("work")
+        val giving = AtomicReference<Thread>()
         val ended = CountDownLatch(1)
+        // Until then the step has handed over all there is room for, and waits.
+        val failing: (Int) -> Unit = {
+            eventually("the step does not wait") { giving.get().state == Thread.State.WAITING }
+            throw IllegalStateException("engine")
+        }
         try {
-            source.run<Int, Unit>({ false }, file, take = { throw IllegalStateException("engine") }) { step ->
+            source.run<Int, Unit>({ false }, file, failing) { step ->
+                giving.set(Thread.currentThread())
                 try {
                     while (true) step.give(1)
                 } finally {
@@ -269,10 +319,16 @@ class ForeignSourceTest {
     /** It answers after all: what it brings then is not written, handed on or kept. */
     @Test
     fun aSourceThatAnswersLateReachesNothing() {
+        // With bytes, with none, and as at its end, which closing it can look like.
+        for (answer in listOf(10, 0, -1)) answersLate(answer)
+    }
+
+    private fun answersLate(answer: Int) {
         val source = source()
         val file = File(temp.root, "late")
         val got = CopyOnWriteArrayList<Int>()
         val waiting = CountDownLatch(1)
+        val goOn = CountDownLatch(1)
         val written = AtomicInteger(0)
         val afterwards = AtomicBoolean(false)
         val ended = CountDownLatch(1)
@@ -284,8 +340,8 @@ class ForeignSourceTest {
                     return 10
                 }
                 waiting.countDown()
-                release.await()
-                return 10
+                goOn.await()
+                return answer
             }
         }
         val end = source.run<Int, Unit>(waiting.reached(), file, take = { got.add(it) }) { step ->
@@ -307,7 +363,7 @@ class ForeignSourceTest {
         assertSame(End.Cancelled, end)
         val before = got.toList()
         afterwards.set(true)
-        release.countDown()
+        goOn.countDown()
         assertTrue(ended.await(20, TimeUnit.SECONDS))
         eventually("still counted as stuck") { source.stuckNow == 0 }
         // The read that was waiting did not even return to the step.
@@ -323,8 +379,12 @@ class ForeignSourceTest {
         val refused = CopyOnWriteArrayList<String>()
         val seen = AtomicBoolean(false)
         val lateStreamClosed = AtomicBoolean(false)
+        val lateReads = AtomicInteger(0)
         val ended = CountDownLatch(1)
         source.run<Int, Unit>(waiting.reached(), take = { fail("handed on: $it") }) { step ->
+            val opened = step.watch(object : InputStream() {
+                override fun read(): Int = lateReads.incrementAndGet()
+            })
             waiting.countDown()
             release.await()
             seen.set(step.stopped)
@@ -337,6 +397,8 @@ class ForeignSourceTest {
             }
             refuses("check") { step.check() }
             refuses("moved") { step.moved() }
+            refuses("read") { opened.read() }
+            refuses("read") { opened.read(ByteArray(8)) }
             refuses("give") { step.give(1) }
             refuses("ifStuck") { step.ifStuck { } }
             refuses("watch") {
@@ -350,7 +412,10 @@ class ForeignSourceTest {
         release.countDown()
         assertTrue(ended.await(20, TimeUnit.SECONDS))
         assertTrue(seen.get())
-        assertEquals(listOf("check", "moved", "give", "ifStuck", "watch"), refused.toList())
+        assertEquals(
+            listOf("check", "moved", "read", "read", "give", "ifStuck", "watch"), refused.toList()
+        )
+        assertEquals("the source was asked again", 0, lateReads.get())
         assertTrue("a source opened too late stays open", lateStreamClosed.get())
     }
 
@@ -433,37 +498,73 @@ class ForeignSourceTest {
         assertEquals(30, moves.get())
     }
 
+    /**
+     * How a step ends that reads twenty times with [read], from a source that
+     * lets two seconds go by before each [answer], when five without progress
+     * are too many.
+     */
+    private fun twentySlowReads(answer: Int, read: (InputStream) -> Unit): End<String> {
+        val clock = HandClock()
+        return source(silentAfterMs = 5_000L, nowMs = clock::read).run({ false }) { step ->
+            fun slowly(): Int {
+                repeat(2) {
+                    clock.advance(1_000L)
+                    clock.untilCounted(step)
+                }
+                return answer
+            }
+            val input = step.watch(object : InputStream() {
+                override fun read(): Int = slowly()
+                override fun read(b: ByteArray, off: Int, len: Int): Int = slowly()
+            })
+            repeat(20) { read(input) }
+            "read"
+        }
+    }
+
     @Test
     fun bytesCountAsProgressAndAnEmptyReadDoesNot() {
-        val source = source(silentAfterMs = 5_000L, nowMs = ticking())
-        // Reads that bring nothing, over and over.
-        val empty = object : InputStream() {
-            override fun read(): Int = -1
-            override fun read(b: ByteArray, off: Int, len: Int): Int {
-                Thread.sleep(1)
-                return 0
+        val buffer = ByteArray(8)
+        assertEquals("read", (twentySlowReads(1) { it.read(buffer) } as? End.Done)?.value)
+        assertSame(End.Silent, twentySlowReads(0) { it.read(buffer) })
+        // Read one by one, 0 is a byte like any other, and -1 is none.
+        assertEquals("read", (twentySlowReads(0) { it.read() } as? End.Done)?.value)
+        assertSame(End.Silent, twentySlowReads(-1) { it.read() })
+    }
+
+    @Test
+    fun whatIsHandedOverCountsAsProgress() {
+        // As above, with a decoder's pieces of sound for the bytes.
+        val clock = HandClock()
+        val source = source(silentAfterMs = 5_000L, nowMs = clock::read)
+        val end = source.run<Int, String>({ false }, take = {}) { step ->
+            repeat(20) {
+                repeat(2) {
+                    clock.advance(1_000L)
+                    clock.untilCounted(step)
+                }
+                step.give(it)
             }
+            "heard"
         }
-        val end = source.run({ false }) { step ->
-            val input = step.watch(empty)
-            val buffer = ByteArray(8)
-            while (true) input.read(buffer)
-            @Suppress("UNREACHABLE_CODE")
-            0
-        }
-        assertSame(End.Silent, end)
+        assertEquals("heard", (end as? End.Done)?.value)
     }
 
     @Test
     fun theWorkersOwnTimeIsNotTheSources() {
-        val clock = AtomicLong(0)
-        val source = source(silentAfterMs = 3_000L, nowMs = { clock.get() })
+        // One second without progress is too long here, and a minute of
+        // transcription goes by for every piece of sound.
+        val clock = HandClock()
+        val source = source(silentAfterMs = 1_000L, nowMs = clock::read)
         val end = source.run<Int, String>(
             { false },
-            // A minute of transcription for every piece of sound.
-            take = { clock.addAndGet(60_000L) }
+            take = { clock.advance(60_000L) }
         ) { step ->
-            repeat(20) { step.give(it) }
+            repeat(20) {
+                step.give(it)
+                // The worker is done with it, and has looked and found no more.
+                clock.untilCounted(step)
+            }
             "heard"
         }
         assertEquals("heard", (end as? End.Done)?.value)
@@ -481,11 +582,15 @@ class ForeignSourceTest {
         assertSame(End.Silent, end)
         assertTrue("given up after ${looks.get()} looks", looks.get() >= 6)
 
-        // Nor does a clock that goes back.
-        val back = AtomicLong(0)
-        val again = source(silentAfterMs = 5_000L, nowMs = { back.addAndGet(-1_000L) })
-        val until = AtomicInteger(0)
-        assertSame(End.Cancelled, again.run({ until.incrementAndGet() > 20 }) { release.await() })
+        // Nor does a clock that goes back an hour: that look counts for
+        // nothing, and puts off nothing either.
+        val times = AtomicInteger(0)
+        val back = source(
+            silentAfterMs = 5_000L,
+            nowMs = { times.incrementAndGet().let { if (it == 1) 3_600_000L else it * 1_000L } }
+        )
+        assertSame(End.Silent, back.run({ false }) { release.await() })
+        assertEquals(7, times.get())
     }
 
     // --- How many may be stuck -------------------------------------------------------
@@ -782,5 +887,15 @@ class ForeignSourceTest {
     fun theAppsOwnInstanceIsOneForAll() {
         assertSame(ForeignSource.shared, ForeignSource.shared)
         assertNull((ForeignSource.shared.run({ false }) { null } as End.Done).value)
+    }
+
+    @Test
+    fun theAppsOwnInstanceKeepsToTheLimits() {
+        val shared = ForeignSource.shared
+        assertEquals(ForeignSource.MAX_STUCK, shared.maxStuck)
+        assertEquals(ForeignSource.SILENT_AFTER_MS, shared.silentAfterMs)
+        // What makes Cancel work at once, and frees a stuck step soon after.
+        assertTrue("${shared.lookMs}", shared.lookMs in 1L..1_000L)
+        assertTrue("${shared.graceMs}", shared.graceMs in 1L..5_000L)
     }
 }
