@@ -1,0 +1,170 @@
+package com.meetily.mobile
+
+import com.meetily.mobile.data.ActionItem
+import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.data.QaEntry
+import com.meetily.mobile.data.TranscriptSegment
+import com.meetily.mobile.diag.CrashLog
+import com.meetily.mobile.summarize.LlmClient
+import com.meetily.mobile.summarize.WeeklyDigest
+import com.meetily.mobile.whisper.VoiceProfileStore
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.w3c.dom.Element
+
+/**
+ * The texts that say what Recap sends, keeps and hands on, held against the
+ * code that does it: a kind of content the code sends or keeps has a word in
+ * the text the user decides by.
+ */
+class DisclosureTextsTest {
+
+    /** The string [name] as the screen shows it. Unit tests run from the module directory. */
+    private fun string(name: String, file: String = "strings.xml"): String {
+        val path = "src/main/res/values/$file"
+        val source = listOf(path, "app/$path", "android/app/$path").map(::File).first { it.isFile }
+        val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(source).getElementsByTagName("string")
+        return (0 until nodes.length).map { nodes.item(it) as Element }
+            .single { it.getAttribute("name") == name }
+            .textContent.replace("\\n", "\n").replace("\\'", "'").replace("\\\"", "\"")
+    }
+
+    /** The lines of the app's code with [call] in them, each after the name of its file. */
+    private fun linesWith(call: String): List<String> =
+        listOf("src/main/java", "app/src/main/java", "android/app/src/main/java")
+            .map(::File).first { it.isDirectory }.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .flatMap { file -> file.readLines().filter { call in it }.map { "${file.name}: ${it.trim()}" } }
+            .toList()
+
+    private fun assertSays(said: String, words: String) =
+        assertTrue("\"$words\" is not in: $said", said.contains(words, ignoreCase = true))
+
+    /** Each content is in [sent], and the words for it are in [said]. */
+    private fun assertNamed(said: String, sent: String, words: Map<String, String>) {
+        for ((content, word) in words) {
+            assertTrue("$content is not sent: $sent", content in sent)
+            assertSays(said, word)
+        }
+    }
+
+    @Test
+    fun theAiSwitchNamesWhatAQuestionSends() {
+        val sent = LlmClient.askMessages(
+            onDevice = false, body = "SPOKEN", notes = "NOTED", summary = "SUMMED",
+            attendees = listOf("ATTENDEE"), history = listOf(QaEntry("ASKED", "ANSWERED")),
+            question = "ASKING", languageClause = ""
+        ).toString()
+        assertNamed(
+            string("setting_use_llm_desc"), sent,
+            mapOf(
+                "SPOKEN" to "transcript",
+                "NOTED" to "notes",
+                "SUMMED" to "summaries",
+                "ATTENDEE" to "attendee names",
+                "ASKING" to "your questions",
+                "ASKED" to "your questions",
+                "ANSWERED" to "earlier answers"
+            )
+        )
+    }
+
+    @Test
+    fun theAiSwitchNamesWhatADigestSends() {
+        val meeting = Meeting(id = "m", title = "TITLED", createdAtMs = 0L).apply {
+            attendees.add("ATTENDEE")
+            tags.add("TAGGED")
+            summary = "SUMMED"
+            actionItems.add(ActionItem(task = "TO DO", owner = "OWNER"))
+            segments.add(
+                TranscriptSegment(timestampMs = 0L, text = "STARRED", audioMs = 0L, highlighted = true)
+            )
+        }
+        assertNamed(
+            string("setting_use_llm_desc"),
+            WeeklyDigest.contextBlocks(listOf(meeting), { "DATED" }).toString(),
+            mapOf(
+                "TITLED" to "titles and dates",
+                "DATED" to "titles and dates",
+                "ATTENDEE" to "attendee names",
+                "TAGGED" to "tags",
+                "SUMMED" to "summaries",
+                "TO DO" to "open action items",
+                "OWNER" to "with their owners",
+                "STARRED" to "highlights"
+            )
+        )
+    }
+
+    @Test
+    fun theAiSwitchNamesPhotosAndSeveralMeetingsAndKeepsItsExamples() {
+        val said = string("setting_use_llm_desc")
+        // Text read from a meeting's photos goes out with its notes (SummaryService).
+        assertSays(said, "text read from photos")
+        assertSays(said, "from several meetings")
+        for (kept in listOf("http://YOUR_PC_IP:11434/v1", "Groq", "OpenRouter", "When off, a fully offline")) {
+            assertSays(said, kept)
+        }
+    }
+
+    @Test
+    fun keepMeetingAudioNamesTheRecordingsThatStayWhenItIsOff() {
+        val line = TranscriptSegment(timestampMs = 0L, text = "hello", audioMs = 0L)
+        fun outcome(change: Meeting.() -> Unit) = UnkeptAudio.decide(
+            keepAudioNow = false,
+            meeting = Meeting(id = "m", title = "Meeting", createdAtMs = 0L, audioFile = "rec.aac")
+                .apply(change)
+        )
+        val said = string("setting_save_audio_desc")
+        assertEquals(UnkeptAudio.Outcome.REMOVE, outcome { segments.add(line) })
+        assertSays(said, "are still kept until you delete them")
+        assertEquals(UnkeptAudio.Outcome.LEAVE, outcome { })
+        assertSays(said, "no words were recognised (unless a later transcription finds some)")
+        assertEquals(
+            UnkeptAudio.Outcome.LEAVE,
+            outcome {
+                segments.add(line)
+                transcriptResumeMs = 60_000L
+            }
+        )
+        assertSays(said, "whose transcript is incomplete (unless you continue the transcription to its end)")
+        // The only recordings ever marked to go: not one that was imported,
+        // and not one made while the switch was on.
+        assertEquals(
+            listOf("RecordingService.kt: if (!settings.saveAudio) UnkeptAudio.mark(this, meetingId)"),
+            linesWith("UnkeptAudio.mark(")
+        )
+        assertSays(said, "Imported recordings, and recordings made while this was on, are kept too")
+    }
+
+    @Test
+    fun savingAVoiceSaysThatSpeechIsKeptWithIt() {
+        // 16 kHz, two bytes a sample: a minute of one person's speech at most.
+        assertEquals(60L, VoiceProfileStore.MAX_AUDIO_BYTES / (16_000L * 2))
+        for (name in listOf("voice_save_prompt", "setting_voices_desc")) {
+            val said = string(name)
+            assertSays(said, "up to a minute of")
+            assertSays(said, "speech")
+            assertSays(said, "backups")
+        }
+        assertSays(string("enroll_read_hint"), "The recording is kept with the voiceprint")
+        assertSays(string("voice_save_prompt"), "Ask them first")
+        assertSays(string("setting_voices_desc"), "Ask people before saving their voice")
+        assertSays(string("voice_delete_confirm"), "any speech kept with it")
+    }
+
+    @Test
+    fun everyCrashReportQuestionSaysWhatTheReportCanHold() {
+        // An error's own words go into the report as they are.
+        assertTrue("PIECE OF WORK" in CrashLog.render("App: Recap", "Thread: main", "Error: PIECE OF WORK"))
+        val holds = "It holds the app and Android versions, the phone model and the technical error, " +
+            "and can include fragments of what the app was working on."
+        assertSays(string("bug_report_attach_message"), holds)
+        assertSays(string("crash_prompt_body"), holds)
+        assertSays(string("exitinfo_prompt_body", "strings_exitinfo.xml"), holds)
+    }
+}
