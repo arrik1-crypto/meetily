@@ -2586,7 +2586,10 @@ to **On-device**.
   deeply, (d) an error 500 with a long body holding a made-up key, (e)
   one byte a minute, and (f) a compressed reply although Recap asked for
   none; summarise a meeting for (c) a normal summary followed by a very
-  deeply nested action-item list, and once more for (d).
+  deeply nested action-item list, one that has no summary yet for (d), and
+  any one for (h) a normal summary, a line `ACTION_ITEMS_JSON:` and then
+  `[{"task":"Send the deck","owner":"Maria Gonzalez, Priya Raman, Johannes
+  Schneider, Emily Carter"},{"task":null,"owner":null}]`.
   **Expect:** the recording keeps running and saves, and Recap never
   closes. (a) "The reply from the AI endpoint at <IP> was too large, so
   Recap stopped reading it." or "The request to the AI endpoint at <IP>
@@ -2600,7 +2603,9 @@ to **On-device**.
   minutes, so Recap stopped waiting.", and queued work then starts (the
   same 20 minutes for every endpoint, cloud ones included, from
   3.23.0-beta1); (f) the request-failed sentence, never garbled text in
-  a meeting. (g) Last, record the known limit for the owner: a reply
+  a meeting; (h) one action item, "Send the deck", with all four names
+  under it and in the shared checklist, and none called "null"
+  (3.25.0-beta2). (g) Last, record the known limit for the owner: a reply
   whose header line never ends, during Catch me up in a recording. Note
   whether Recap keeps running and the recording survives; that is not a
   failure of this build (PD: the AI reply limit).
