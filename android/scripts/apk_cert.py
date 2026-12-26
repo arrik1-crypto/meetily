@@ -165,12 +165,15 @@ def _sized(*parts):
     return b''.join(struct.pack('<I', len(part)) + part for part in parts)
 
 
-def _signed(pid, *certs):
-    """A v2, v3 or v3.1 block, by its id, with one signer for each of [certs]."""
+def _signed(pid, *certs, issuers=()):
+    """
+    A v2, v3 or v3.1 block, by its id, with one signer for each of [certs],
+    and [issuers] after its certificate, as in a chain.
+    """
     sdks = b'' if pid == V2 else struct.pack('<II', 28, 0x7fffffff)
     signers = []
     for cert in certs:
-        signed = _sized(b'\xd1' * 9, _sized(cert)) + sdks + _sized(b'')
+        signed = _sized(b'\xd1' * 9, _sized(cert, *issuers)) + sdks + _sized(b'')
         signers.append(_sized(signed) + sdks + _sized(b'\xd2' * 9, b'\xd3' * 9))
     return pid, _sized(_sized(*signers))
 
@@ -189,6 +192,9 @@ def _apk(*pairs, directory=b'\xf1' * 46, comment=b''):
 
 def self_test():
     a, b = b'\xaa' * 30, b'\xbb' * 31
+    # The SHA-256 of a, written out: from sha256sum, not from this script.
+    sha_a = ("2A:A1:FD:59:CB:BB:CE:BB:09:9B:84:A2:F9:91:1E:4C:"
+             "B4:AE:17:93:72:51:9E:CB:04:31:19:89:CC:D1:93:65")
     v2, v3, v31 = _signed(V2, a), _signed(V3, a), _signed(V31, a)
     other = (0xf4f4f4f4, b'\xf2' * 5)  # a block of another kind, as builds and stores add
     jar = b'\xf1' * 46 + b'META-INF/MANIFEST.MF'
@@ -197,6 +203,7 @@ def self_test():
     cases = [
         ("one v2 signer", good, "[v2]"),
         ("a block of another kind beside it", _apk(v2, other), "[v2]"),
+        ("a certificate with its issuer's", _apk(_signed(V2, a, issuers=[b])), "[v2]"),
         ("v3 alone", _apk(v3), "[v3]"),
         ("three schemes, one certificate", _apk(v2, v3, v31), "[v2+v3+v3.1]"),
         ("a zip comment", _apk(v2, comment=b'hello'), "[v2]"),
@@ -229,7 +236,7 @@ def self_test():
     for name, data, want in cases:
         line, one = describe(data)
         if one != want.startswith('[') or not (
-                line == f"{_fingerprint(a)}  {want}" if one else line.startswith(want + " (")):
+                line == f"{sha_a}  {want}" if one else line.startswith(want + " (")):
             failed.append(f"{name}: {line}")
     # A length, size or id that is off, and a file cut off anywhere.
     data = _apk(v2, other)
