@@ -18,6 +18,7 @@ import com.meetily.mobile.data.LibraryScan
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.PlainLine
+import com.meetily.mobile.notes.ModelText
 import com.meetily.mobile.reminders.Reminders
 import com.meetily.mobile.search.MeetingGroups
 import com.meetily.mobile.summarize.AiDisclaimers
@@ -227,6 +228,7 @@ class PreMeetingBriefActivity : AppCompatActivity() {
             for ((index, item) in meeting.actionItems.withIndex()) {
                 if (item.done) continue
                 open++
+                if (open > ActionRows.MAX) continue
                 val row = inflater.inflate(R.layout.item_action, list, false)
                 val check = row.findViewById<CheckBox>(R.id.actionCheck)
                 val text = row.findViewById<TextView>(R.id.actionText)
@@ -262,6 +264,7 @@ class PreMeetingBriefActivity : AppCompatActivity() {
                 list.addView(row)
             }
         }
+        ActionRows.addMore(list, open - ActionRows.MAX)
         if (open > 0) {
             findViewById<View>(R.id.briefOpenLabel).visibility = View.VISIBLE
         }
@@ -318,7 +321,7 @@ class PreMeetingBriefActivity : AppCompatActivity() {
                 progress.visibility = View.GONE
                 button.isEnabled = true
                 output.visibility = View.VISIBLE
-                output.text = result.text
+                ModelText.show(output, result.text)
                 showBriefReport(result.raw, result.modelKey)
             }
         }

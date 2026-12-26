@@ -47,6 +47,7 @@ import com.meetily.mobile.export.DocxExport
 import com.meetily.mobile.export.MeetingExporter
 import com.meetily.mobile.export.SubtitleExport
 import com.meetily.mobile.llm.IdleHold
+import com.meetily.mobile.notes.ModelText
 import com.meetily.mobile.notes.NotesMarkdown
 import com.meetily.mobile.notes.NotesRenderer
 import com.meetily.mobile.reminders.Reminders
@@ -619,7 +620,7 @@ class MeetingDetailActivity : AppCompatActivity() {
                 m.notes = merged.notes
                 m.notesOriginal = merged.notesOriginal
                 if (live) {
-                    notesInput.setText(m.notes)
+                    ModelText.show(notesInput, m.notes)
                     setNotesMode(viewMode = m.notes.isNotBlank())
                 }
             }
@@ -1144,7 +1145,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         renderPhotos(m)
         backfillPhotoOcr(m)
         renderAttachments(m)
-        notesInput.setText(m.notes)
+        ModelText.show(notesInput, m.notes)
         setNotesMode(viewMode = m.notes.isNotBlank())
         attendeesInput.setText(m.attendeesText())
         tagsInput.setText(m.tags.joinToString(", "))
@@ -1389,7 +1390,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             // The view carried the progress line; its last announcement must
             // not carry over and read the whole summary aloud.
             A11y.endAnnouncement(summaryView)
-            summaryView.text = com.meetily.mobile.notes.MarkdownSpans.render(summary)
+            ModelText.show(summaryView, com.meetily.mobile.notes.MarkdownSpans.render(summary))
             summaryView.visibility = View.VISIBLE
             aiPanel.visibility = View.GONE
         }
@@ -1980,7 +1981,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         renderActionNotice()
         if (!visible) return
         val inflater = LayoutInflater.from(this)
-        for ((index, item) in m.actionItems.withIndex()) {
+        for ((index, item) in m.actionItems.take(ActionRows.MAX).withIndex()) {
             val row = inflater.inflate(R.layout.item_action, list, false)
             val check = row.findViewById<CheckBox>(R.id.actionCheck)
             val text = row.findViewById<TextView>(R.id.actionText)
@@ -2048,6 +2049,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             )
             list.addView(row)
         }
+        ActionRows.addMore(list, m.actionItems.size - ActionRows.MAX)
     }
 
     private fun applyStrike(view: TextView, done: Boolean) {
@@ -2599,7 +2601,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         val item = LayoutInflater.from(this).inflate(R.layout.item_qa, qaList, false)
         item.findViewById<TextView>(R.id.qaQuestion).text = question
         val answerView = item.findViewById<TextView>(R.id.qaAnswer)
-        answerView.text = answer
+        ModelText.show(answerView, answer)
         // Reads the answer when tapped: a pending question's row is filled
         // in later.
         val report = AiReport.addButton(answerView, R.string.aisafety_report_short) {
@@ -2675,7 +2677,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                answerView.text = entry.answer
+                ModelText.show(answerView, entry.answer)
                 askSend.isEnabled = true
                 if (saved) {
                     // Taken in from disk like any other background write;

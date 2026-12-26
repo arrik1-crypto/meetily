@@ -367,4 +367,26 @@ class ActionItemsTest {
         )
         assertTrue(items.any { it.task.contains("finalize the budget") })
     }
+
+    /** Rows are built while the screen waits; the first items get them, each at its stored place. */
+    @Test
+    fun aVeryLongStoredListShowsItsFirstItemsAndCountsTheRest() {
+        assertTrue(ActionItems.MAX_ITEMS < ActionRows.MAX)
+        assertTrue(ActionRows.MAX <= 500)
+        fun main(path: String) = listOf("src/main/$path", "app/src/main/$path").map { java.io.File(it) }
+            .first { it.isFile }.readText().replace(Regex("\\s+"), " ")
+        val meeting = main("java/com/meetily/mobile/MeetingDetailActivity.kt")
+        val rows = meeting.substringAfter("private fun renderActionItems(").substringBefore(" private fun ")
+        assertTrue(rows.contains("for ((index, item) in m.actionItems.take(ActionRows.MAX).withIndex()) {"))
+        assertTrue(
+            rows.trimEnd().endsWith("list.addView(row) } ActionRows.addMore(list, m.actionItems.size - ActionRows.MAX) }")
+        )
+        val brief = main("java/com/meetily/mobile/PreMeetingBriefActivity.kt")
+            .substringAfter("private fun renderOpenItems()").substringBefore(" private fun ")
+        assertTrue(brief.contains("if (item.done) continue open++ if (open > ActionRows.MAX) continue val row ="))
+        assertTrue(brief.contains("list.addView(row) } } ActionRows.addMore(list, open - ActionRows.MAX)"))
+        val more = main("java/com/meetily/mobile/ActionRows.kt")
+        assertTrue(more.contains("if (more <= 0) return"))
+        assertTrue(more.contains("getQuantityString(R.plurals.action_items_more, more, more)"))
+    }
 }

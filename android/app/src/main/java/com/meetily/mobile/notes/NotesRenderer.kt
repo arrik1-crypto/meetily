@@ -89,6 +89,13 @@ object NotesRenderer {
                 NotesMarkdown.Block.Gap -> container.addView(
                     TextView(context).apply { height = dp(context, 8) }
                 )
+                // One view however long it is; a checklist line in it is
+                // ticked in the editor.
+                is NotesMarkdown.Block.Rest -> container.addView(
+                    textView(context, block.text).apply {
+                        setPadding(0, dp(context, 2), 0, dp(context, 2))
+                    }
+                )
             }
         }
     }

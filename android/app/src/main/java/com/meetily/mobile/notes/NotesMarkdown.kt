@@ -8,8 +8,20 @@ package com.meetily.mobile.notes
  * Supported per line: "# / ## / ###" headings, "- " or "* " bullets,
  * "- [ ] " / "- [x] " checklists, everything else a paragraph line.
  * Inline **bold**, *italic*, and `code` are tokenized by [inlineSegments].
+ * Past [MAX_BLOCKS] or [MAX_RUNS] the lines stay as they were written.
  */
 object NotesMarkdown {
+
+    /**
+     * How many blocks, and how many bold, italic or code runs, are drawn as
+     * such. The meeting page builds them all while it opens, a view for each
+     * block of the notes (three for a checklist line), and each styled run
+     * costs more the more there are. 500 of either take a fraction of a
+     * second, tens of thousands many seconds. Notes and summaries that
+     * people read stay well below both.
+     */
+    internal const val MAX_BLOCKS = 500
+    internal const val MAX_RUNS = 500
 
     sealed class Block {
         data class Heading(val text: String, val level: Int) : Block()
@@ -17,6 +29,9 @@ object NotesMarkdown {
         data class Check(val text: String, val done: Boolean, val line: Int) : Block()
         data class Para(val text: String) : Block()
         object Gap : Block()
+
+        /** The last block of a text past the limits: all its further lines, as written. */
+        data class Rest(val text: String) : Block()
     }
 
     /** One inline run: plain text with bold/italic/code flags. */
@@ -32,8 +47,17 @@ object NotesMarkdown {
 
     fun parse(source: String): List<Block> {
         val blocks = mutableListOf<Block>()
-        for ((index, raw) in source.lines().withIndex()) {
+        val lines = source.lines()
+        var runs = 0
+        for ((index, raw) in lines.withIndex()) {
             val line = raw.trim()
+            runs += styledRuns(line.removePrefix("* "))
+            if (line.isNotEmpty() && (blocks.size >= MAX_BLOCKS || runs > MAX_RUNS)) {
+                blocks.add(
+                    Block.Rest(lines.subList(index, lines.size).joinToString("\n").trimEnd())
+                )
+                break
+            }
             val check = CHECK.matchEntire(line)
             when {
                 line.isEmpty() ->
@@ -74,23 +98,33 @@ object NotesMarkdown {
         return lines.joinToString("\n")
     }
 
+    /** How many styled runs [text] has; no longer counted once past [MAX_RUNS]. */
+    private fun styledRuns(text: String): Int {
+        val match = INLINE.toPattern().matcher(text)
+        var runs = 0
+        while (runs <= MAX_RUNS && match.find()) runs++
+        return runs
+    }
+
     /** Splits [text] into styled runs for rendering. */
     fun inlineSegments(text: String): List<Segment> {
         val segments = mutableListOf<Segment>()
+        // One matcher for the whole text: on Android each new one copies it.
+        val match = INLINE.toPattern().matcher(text)
         var cursor = 0
-        for (match in INLINE.findAll(text)) {
-            if (match.range.first > cursor) {
-                segments.add(Segment(text.substring(cursor, match.range.first)))
+        while (match.find()) {
+            if (match.start() > cursor) {
+                segments.add(Segment(text.substring(cursor, match.start())))
             }
+            val bold = match.group(2)
+            val italic = match.group(3)
+            val code = match.group(4)
             when {
-                match.groupValues[2].isNotEmpty() ->
-                    segments.add(Segment(match.groupValues[2], bold = true))
-                match.groupValues[3].isNotEmpty() ->
-                    segments.add(Segment(match.groupValues[3], italic = true))
-                match.groupValues[4].isNotEmpty() ->
-                    segments.add(Segment(match.groupValues[4], code = true))
+                bold != null -> segments.add(Segment(bold, bold = true))
+                italic != null -> segments.add(Segment(italic, italic = true))
+                code != null -> segments.add(Segment(code, code = true))
             }
-            cursor = match.range.last + 1
+            cursor = match.end()
         }
         if (cursor < text.length) segments.add(Segment(text.substring(cursor)))
         return segments

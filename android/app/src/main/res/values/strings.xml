@@ -794,6 +794,11 @@
     <!-- Action items -->
     <string name="section_actions">Action items</string>
     <string name="remove_action_item">Remove this action item?</string>
+    <!-- Last line of a list of action items with more items than rows (ActionRows). -->
+    <plurals name="action_items_more">
+        <item quantity="one">%1$d more action item is not shown here. It is kept, and exports include it.</item>
+        <item quantity="other">%1$d more action items are not shown here. They are kept, and exports include them.</item>
+    </plurals>
 
     <!-- Photos -->
     <string name="section_photos">Photos</string>

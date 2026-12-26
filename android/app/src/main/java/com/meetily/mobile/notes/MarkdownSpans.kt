@@ -57,6 +57,7 @@ object MarkdownSpans {
                 is NotesMarkdown.Block.Para -> out.append(inline(block.text))
                 // The separator newline above already is the blank line.
                 NotesMarkdown.Block.Gap -> Unit
+                is NotesMarkdown.Block.Rest -> out.append(block.text)
             }
             previousWasGap = block == NotesMarkdown.Block.Gap
         }

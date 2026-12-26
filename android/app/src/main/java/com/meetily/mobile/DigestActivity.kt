@@ -13,6 +13,7 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.llm.LocalLlm
+import com.meetily.mobile.notes.ModelText
 import com.meetily.mobile.summarize.AiDisclaimers
 import com.meetily.mobile.summarize.LlmClient
 import com.meetily.mobile.summarize.QuotedAiText
@@ -116,7 +117,7 @@ class DigestActivity : AppCompatActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 shareText = local
-                digestView.text = local
+                ModelText.show(digestView, local)
                 DisclaimerViews.copyWithNotices(digestView) { digestNotices }
                 offlineReport = offline
                 invalidateOptionsMenu()
@@ -160,7 +161,7 @@ class DigestActivity : AppCompatActivity() {
                 if (upgraded != null) {
                     val withNotices = AiDisclaimers.appendTo(upgraded, notices)
                     shareText = withNotices
-                    digestView.text = withNotices
+                    ModelText.show(digestView, withNotices)
                     generatedDigest = upgraded
                     generatedModel = modelKey
                     invalidateOptionsMenu()
