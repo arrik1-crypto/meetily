@@ -1454,8 +1454,9 @@ review are in extra A.
   "Keep meeting audio" off; before 3.22.0-beta1 the audio was kept). (+)
   Before you turn it back on, record 10 seconds without a word and import
   `stereo_44k.wav`: both keep their player, as the text under the switch
-  says (3.25.0-beta2 names what stays). Delete the two. Turn
-  "Keep meeting audio" back on and save.
+  says (3.25.0-beta2 names what stays). Delete these two again, not the
+  "stereo 44k" imported before, which 5.F2 and 5.I4 need. Turn "Keep
+  meeting audio" back on and save.
   Covers: RF 20 (partial: no cancelled transcription, and the switch not
   turned back on before a transcript waiting for the charger).
 
@@ -2449,7 +2450,8 @@ to **On-device**.
 - [ ] **5.F2** Turn off the home Wi-Fi and join the hotspot. Summarise
   "stereo 44k", which has no summary yet, then "short call" with another
   style. Then ask a question on M1 under Ask this meeting, and look at M1's
-  ⋮ → **Report AI output**.
+  ⋮ → **Report AI output**. (+) Open the **Weekly digest** from home and tap
+  **Write with AI**.
   **Expect:** at once, with no 20-second wait, "stereo 44k" gets a summary
   made on the phone, headed "Nothing was sent to <IP>: this is not a
   network you confirmed for it. If it is the right network, open Settings
@@ -2458,10 +2460,11 @@ to **On-device**.
   after two lines); nothing new in Ollama's terminal. The question's saved
   answer is "Couldn't get an answer:" with the same sentence, and the
   report list offers M1's earlier answers but not this one, which no AI
-  wrote. (+) Set the lock screen to hide
-  notification contents, summarise "short call" once more and lock the
-  phone at once: the lock screen shows "Summary not updated" with no
-  reason; with contents shown, the reason shows (3.23.0-beta1).
+  wrote. (+) The digest keeps the phone's listing, with the same sentence
+  under its button. (+) Set the lock screen to hide notification contents,
+  summarise "short call" once more and lock the phone at once: the lock
+  screen shows "Summary not updated" with no reason; with contents shown,
+  the reason shows (3.23.0-beta1).
   Covers: SEC 7 (partial), AITEXT 3 (full).
 - [ ] **5.F3** Still on the hotspot, change an unrelated setting ("Mute
   recognizer chime while recording", say), tap **Save settings** and
@@ -2514,35 +2517,39 @@ to **On-device**.
   **Expect:** "The API key contains a space, a line break or another
   character a key cannot have. Enter it again, then save.", and nothing
   is saved. With On-device selected, the endpoint fields hidden, Save
-  works whatever the stored key. Clear the key field afterwards.
-- [ ] **5.F8 (+)** (7 min) Automatic sending follows the address. With the
-  address of 5.F1, turn on "Summarise after the meeting" and **Save
-  settings**; read the question and answer **Send automatically**. Turn on
-  "Name meetings from the transcript", then turn it off again. Change the
-  port to 11436 and Save: answer the plain-http question, then **Don't send
-  automatically**, and reopen Settings. Put the port back. Turn on only
-  "Name meetings from the transcript", Save, answer **Keep on device**,
-  and Save again.
-  **Expect:** "Send every meeting to <IP>?" for the first address, with a
-  list of what is sent along with the transcript (3.25.0-beta2), and
-  again for the new port. Turning on the titles after **Send
+  works whatever the stored key. Then tap **Private endpoint** again, clear
+  the key field and **Save settings**.
+- [ ] **5.F8 (+)** (7 min) Automatic sending follows the address. Settings
+  closes after each Save, so open it again each time. With the address of
+  5.F1 saved, turn on "Summarise after the meeting", read the question,
+  answer **Send automatically**, and **Save settings**. Turn on "Name
+  meetings from the transcript", then turn it off again. Change the port to
+  11436 and Save: answer the plain-http question, then **Don't send
+  automatically**. Put the port back, turn on only "Name meetings from the
+  transcript" and Save: answer the plain-http question, which comes again
+  for the address put back, then **Keep on device**. Save once more.
+  **Expect:** "Send every meeting to <IP>?" at the switch, with a list of
+  what is sent along with the transcript (3.25.0-beta2), and again at the
+  Save with the new port. Turning on the titles after **Send
   automatically** asks nothing: there is one answer for an address, and it
-  covers both. After Don't send automatically, "Summarise
-  after the meeting" is off when Settings reopens. For titles alone "Improve
-  titles with <IP>?", which says that the answer also holds for automatic
-  summaries; after Keep on device, the next Save for the same
-  address asks nothing.
+  covers both. After Don't send automatically, "Summarise after the
+  meeting" is off when Settings reopens. For titles alone "Improve titles
+  with <IP>?", which says that the answer also holds for automatic
+  summaries; after Keep on device, the last Save asks nothing.
   Covers: AISEND 7 (full).
 - [ ] **5.F9 (+)** (3 min) Clear the address field and turn on "Summarise
-  after the meeting"; type the address back and **Save settings**. Then,
-  with automatic summaries on, tap **On-device**, then **Private
-  endpoint**, and **Save settings**.
+  after the meeting"; type the address back, **Save settings** and answer
+  **Send automatically**. Open Settings again, tap **On-device**, then
+  **Private endpoint**, turn the phone once, and **Save settings**; answer
+  **Send automatically** again.
   **Expect:** with the field empty there is no question and the switch
   stays on; the Save then asks "Send every meeting to <IP>?". The taps on
   the engines ask nothing and leave the switch on (3.25.0-beta2; it used to
   turn off); but **On-device** counts at the tap and ends the agreement to
   send automatically, so the Save asks "Send every meeting to <IP>?" once
-  more.
+  more. The line under the two buttons (5.F1) comes back with **Private
+  endpoint**, stays when the phone is turned, and is gone when Settings is
+  opened after the Save.
 - [ ] **5.F10 (+)** (3 min) Save `http://somename.invalid:11434/v1`; then
   save it again and rotate the phone while Save waits.
   **Expect:** for at most 5 s Save is greyed out and the address, API key
@@ -3831,11 +3838,13 @@ the private endpoint in 5.F. This part has the rest. Gates: 7.F1 and 7.F2.
   Export "team sync long" as PDF into Download/RecapTest under the name
   `again.pdf`, and run `adb shell ls -l /sdcard/Download/RecapTest`. Export
   "short call" as PDF: in Android's picker tap `again.pdf`, save, and agree
-  that the file is replaced. Run the `ls` again and open the file. Then
-  Settings → Data → **Export backup** → **Encrypt**: tap P0-9's
-  `recap-backup.recapbak` in the picker, save over it, and tap **Cancel**
-  at the passphrase. Do the same once more, with a passphrase, and restore
-  that file with **Keep this phone's**.
+  that the file is replaced. Run the `ls` again and open the file. Then run
+  `adb shell ls -l /sdcard/Download`, and in Settings → Data → **Export
+  backup** → **Encrypt** tap P0-9's `recap-backup.recapbak` in the picker
+  (not S1.1's, if that is there too: P0-9's name then has "(1)" in it), save
+  over it, and tap **Cancel** at the passphrase; run that `ls` again. Do
+  the same once more, with a passphrase, and restore that file with **Keep
+  this phone's**.
   **Expect:** "Exported" both times; `again.pdf` is now the smaller file,
   opens, and holds "short call" alone. After Cancel "Backup cancelled. The
   file you chose was not changed.", and the file in Download has its size
@@ -3846,20 +3855,24 @@ the private endpoint in 5.F. This part has the rest. Gates: 7.F1 and 7.F2.
 - [ ] **7.F2 Gate: the weekly digest and the AI server** (3 min; right after
   5.F4, with the server in use) On home tap the clock (**Weekly digest**)
   and look at Ollama's terminal. Then tap **Write with AI**. (+) Stop
-  Ollama before the first tap, and start it again for a second one.
-  **Expect:** a listing of the week, and above it the button **Write with
-  AI** and under it "Sends excerpts of this week's meetings to <IP>.";
-  nothing new in Ollama's terminal before the tap (3.25.0-beta2; it used to
-  send as soon as the digest opened); after it, the written digest in the
-  listing's place. (+) With Ollama stopped, "AI digest unavailable —
-  showing the offline version.", the listing stays, and the reason stands
-  under the button, above the line that names the server.
+  Ollama before that first tap; after it turn the screen off, unlock the
+  phone and read the digest again; then start Ollama and tap once more.
+  **Expect:** at the top the button **Write with AI**, below it "Sends
+  excerpts of this week's meetings to <IP>.", and below that a listing of
+  the week made on the phone; nothing new in Ollama's terminal before the
+  tap (3.25.0-beta2; it used to send as soon as the digest opened); after
+  it, the written digest in the listing's place. (+) With Ollama stopped,
+  "AI digest unavailable — showing the offline version."; the button and
+  the listing stay, and the reason stands between the button and the line
+  that names the server: "Couldn't reach the AI endpoint at <IP>. Check
+  that its server is running …". It is still there after the unlock.
   Covers: AISEND 3 (full).
 - [ ] **7.F3 (+)** (10 min) A very long meeting and many tags.
   `python3 make_long.py long.zip` (S0.5), push and restore it. Open the
   long meeting, scroll through its notes and action items, and export it as
   Markdown. On home look at the tag chips and search for "tag 60". Delete
-  the 61 meetings afterwards with multi-select.
+  the 61 meetings afterwards: search for "tagged", long-press one, **Select
+  all**, **Delete**, and the long one by itself.
   **Expect:** on home the long title ends in "…", and in the meeting it
   stands in full. The meeting opens as fast as others; the first 500 lines
   of the notes have boxes and bold words, and the rest stands as it was
@@ -3924,13 +3937,15 @@ the private endpoint in 5.F. This part has the rest. Gates: 7.F1 and 7.F2.
   RESTORE 3 (full, with W1 and W4).
 - [ ] **W4 (gate, where you have a library of your own)** Put the phone
   back: `adb uninstall com.recap.mobile && adb install
-  meetily-android.apk`, restore `real-library.recapbak` from
-  S1.1 if you made one, and compare the result and the home list with the
-  number you noted there. Re-enter the settings you noted and download your
-  models again. Then run `adb shell rm -r /sdcard/Download/RecapTest`, and
-  delete the test backups (`old-short.recapbak`, `plain-check.zip` and
-  the others) and any plain backup from the phone's Download folder and
-  from `~/recap-test`. Stop the server and front of S0.4.
+  meetily-android.apk`. If you made a backup in S1.1, run `adb push
+  ~/recap-test/real-library.recapbak /sdcard/Download/`, restore that file
+  (a `recap-backup.recapbak` there may be P0-9's), and compare the result
+  and the home list with the number you noted there. Re-enter the settings
+  you noted and download your models again. Then run `adb shell rm -r
+  /sdcard/Download/RecapTest`, and delete the test backups
+  (`old-short.recapbak`, `plain-check.zip` and the others) and any plain
+  backup from the phone's Download folder and from `~/recap-test`. Stop
+  the server and front of S0.4.
   **Expect:** "Restored N meeting(s)", N being the number from S1.1, with
   no "were skipped", and as many meetings on home. If any is missing, keep
   the backup file and report it (section 9).
