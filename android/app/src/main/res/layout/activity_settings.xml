@@ -940,6 +940,17 @@
                                 app:strokeColor="?attr/colorOutline" />
                         </com.google.android.material.button.MaterialButtonToggleGroup>
 
+                        <!-- While the endpoint is chosen above and not saved yet. -->
+                        <TextView
+                            android:id="@+id/enginePendingNote"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:text="@string/engine_endpoint_pending"
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:visibility="gone" />
+
                         <!-- On-device engine: model status + manager. -->
                         <LinearLayout
                             android:id="@+id/localLlmSection"

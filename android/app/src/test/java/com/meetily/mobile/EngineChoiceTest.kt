@@ -176,9 +176,10 @@ class EngineChoiceTest {
 
     // --- Wiring ------------------------------------------------------------------
 
-    private val screen: String = listOf("src", "app/src")
-        .map { File("$it/main/java/com/meetily/mobile/SettingsActivity.kt") }
-        .first { it.exists() }.readText()
+    private fun file(path: String): String =
+        listOf("src", "app/src").map { File("$it/main/$path") }.first { it.exists() }.readText()
+
+    private val screen: String = file("java/com/meetily/mobile/SettingsActivity.kt")
 
     /** The body of the function whose declaration begins with [start]. */
     private fun body(start: String): String {
@@ -231,6 +232,28 @@ class EngineChoiceTest {
         )
         // The first-run setup can store the on-device engine behind this screen.
         assertTrue(body("    private fun showOnDeviceAiEnabled() {").lines().contains("        showEngine()"))
+    }
+
+    @Test
+    fun theScreenSaysWhileTheEndpointWaitsForSave() {
+        assertTrue(
+            body("    private fun applyEngineVisibility() {").contains(
+                "findViewById<View>(R.id.enginePendingNote).visibility =\n" +
+                    "            if (engineChoice.pending) View.VISIBLE else View.GONE"
+            )
+        )
+        // Not after it: a notice can keep the screen up.
+        val commit = body("    private fun commitSave(plan: SavePlan) {")
+        assertTrue(commit.indexOf("\n        applyEngineVisibility()\n") > commit.indexOf("\n        persistAll(plan)\n"))
+        val note = file("res/layout/activity_settings.xml")
+            .substringAfter("android:id=\"@+id/enginePendingNote\"").substringBefore("/>")
+        assertTrue(note, "android:text=\"@string/engine_endpoint_pending\"" in note)
+        assertTrue(note, "android:visibility=\"gone\"" in note)
+        // It names the engine and the button as the screen does.
+        val strings = file("res/values/strings.xml")
+        fun string(name: String) = strings.substringAfter("<string name=\"$name\">").substringBefore("</string>")
+        val said = string("engine_endpoint_pending")
+        assertTrue(said, said.startsWith(string("engine_endpoint")) && string("save_settings") in said)
     }
 
     @Test

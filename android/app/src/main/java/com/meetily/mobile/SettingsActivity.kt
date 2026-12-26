@@ -1071,6 +1071,7 @@ class SettingsActivity : AppCompatActivity() {
         // thread.
         Thread { runCatching { Reminders.rescheduleAll(applicationContext) } }.start()
         renderCertificateStatus()
+        applyEngineVisibility()
         // Each begins by saying the settings were saved, so no toast follows.
         val notice = plan.unresolvedHost?.let { getString(R.string.endpoint_saved_unconfirmed, it) }
             ?: plan.certificateNotice
@@ -1712,6 +1713,9 @@ class SettingsActivity : AppCompatActivity() {
             if (local) View.VISIBLE else View.GONE
         findViewById<View>(R.id.endpointSection).visibility =
             if (local) View.GONE else View.VISIBLE
+        // The toggle shows it as chosen, and it is not in use yet.
+        findViewById<View>(R.id.enginePendingNote).visibility =
+            if (engineChoice.pending) View.VISIBLE else View.GONE
     }
 
     /**

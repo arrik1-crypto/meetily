@@ -260,6 +260,9 @@
     <string name="setting_vocab_desc">Names, acronyms, and jargon Whisper should recognize — comma separated (e.g. “Recap, OKR, Anneke”). Applies to new recordings and imports.</string>
 
     <string name="engine_endpoint">Private endpoint</string>
+    <!-- Under the two engines, while the endpoint is chosen and not saved.
+         "Save settings" is that button's label (save_settings). -->
+    <string name="engine_endpoint_pending">Private endpoint is used once you tap Save settings, at the end of this page.</string>
     <string name="engine_local">On-device</string>
     <string name="engine_local_desc">Runs a small language model entirely on this phone — no endpoint, and no network once its model is downloaded. Expect slower answers than a server, and give long meetings a minute: the model reads the transcript before it writes. Larger models answer better and slower.</string>
     <string name="manage_llm_models">Manage AI models</string>
