@@ -97,7 +97,12 @@ class DigestOfferTest {
         val code = file("java/com/meetily/mobile/DigestActivity.kt")
         // One request, in write(), and one way there.
         assertEquals(1, code.count("LlmClient.digest("))
-        assertTrue(code.function("write").contains("LlmClient.digest(baseUrl, "))
+        val write = code.function("write")
+        assertTrue(write.contains("LlmClient.digest(baseUrl, "))
+        // The phone writes only while no recording, import or summary holds it.
+        val busy = write.substringBefore("LlmClient.digest(")
+            .substringAfter("if (engine.onDevice && !JobGate.canStartBatch()) {\n", "").substringBefore("\n        }\n")
+        assertTrue(busy.endsWith("\n            return"))
         val follow = code.function("followEngine")
         assertTrue(follow.contains("DigestOffer.Step.WRITE -> write(blocks, settings, baseUrl, engine)"))
         assertEquals("declared, and called once", 2, Regex("""\bwrite\(""").findAll(code).count())
@@ -121,11 +126,55 @@ class DigestOfferTest {
     }
 
     @Test
+    fun theRuleIsToldHowThingsStandAndTheButtonFollowsIt() {
+        val code = file("java/com/meetily/mobile/DigestActivity.kt")
+        // As soon as the week is read.
+        assertTrue(code.contains("                week = blocks\n                followEngine()\n"))
+        val follow = code.function("followEngine")
+        // Told of a tap nobody made, or that the device answers when it does
+        // not, the rule would have the week sent unasked.
+        assertTrue(
+            follow.contains(
+                "val step = DigestOffer.step(\n" +
+                    "            useLlm = settings.useLlm && settings.llmConfigured,\n" +
+                    "            known = known != null,\n" +
+                    "            onDevice = engine.onDevice,\n" +
+                    "            host = host,\n" +
+                    "            tappedFor = tappedFor,\n" +
+                    "            failed = failed\n" +
+                    "        )\n"
+            )
+        )
+        assertTrue(follow.contains("offeredHost = host.takeIf { step == DigestOffer.Step.OFFER }\n"))
+        assertTrue(follow.contains("if (offeredHost == null) View.GONE else View.VISIBLE\n"))
+    }
+
+    @Test
+    fun aRunThatFailedStartsNothingByItself() {
+        val show = file("java/com/meetily/mobile/DigestActivity.kt").function("show")
+        // Not told that it failed, the rule would have the device write
+        // again at once, fail again, and so on without end.
+        assertEquals(1, show.count("followEngine("))
+        val next = show.indexOf("followEngine(failed = true)")
+        assertTrue(next > show.indexOf("} else {"))
+        // The button is back only once no digest counts as being written.
+        assertTrue(show.indexOf("writing = false\n                progress.visibility = View.GONE\n") in 0 until next)
+    }
+
+    @Test
     fun aRunUnderWayOrFinishedIsFoundAgainAndDoesNotHoldTheScreen() {
         val code = file("java/com/meetily/mobile/DigestActivity.kt")
         assertTrue(code.contains("private val runs = RetainedRun<List<Pair<String, String>>, Written>()"))
         assertTrue(code.contains("runs.existing(blocks)?.takeUnless { it.isDone && digestOf(it) == null }"))
         assertTrue(code.function("followEngine").contains("known = known != null,"))
+        val show = code.function("show")
+        // Named by the model that wrote it, not by the one chosen when it is shown again.
+        assertTrue(
+            show.contains(
+                "generatedDigest = upgraded.text\n                    generatedModel = upgraded.modelKey\n"
+            )
+        )
+        assertTrue(show.contains("detachRun = run.whenDone { done ->"))
         assertTrue(
             code.substringAfter("override fun onDestroy()").substringBefore("\n    }\n")
                 .contains("detachRun?.invoke()")
@@ -141,5 +190,8 @@ class DigestOfferTest {
         val offer = layout.substringAfter("android:id=\"@+id/digestWriteOffer\"").substringBefore(">")
         assertTrue(offer.contains("android:visibility=\"gone\""))
         assertFalse(line.contains("\n"))
+        // A screen reader comes to the line before the button.
+        val sends = layout.substringAfter("android:id=\"@+id/digestWriteSends\"").substringBefore("/>")
+        assertTrue(sends.contains("android:accessibilityTraversalBefore=\"@id/digestWriteButton\""))
     }
 }
