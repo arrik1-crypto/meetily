@@ -6,7 +6,7 @@ _Effective date: [effective date — set before publishing, and match
 <!-- This page and the in-app policy (privacy_policy_body in
      android/app/src/main/res/values/strings.xml) must say the same thing.
      Change both together. The app's copy may have at most 32,767 bytes
-     (30,110 at 3.25.0-beta2): Android's build tool puts the words
+     (30,197 at 3.25.0-beta2): Android's build tool puts the words
      STRING_TOO_LARGE in place of a longer one, and the build still
      succeeds. -->
 
@@ -139,8 +139,10 @@ Restoring a backup that is not encrypted always asks first, because Recap
 cannot tell who made such a file or whether it was changed. A restore writes
 recordings, photos and attached files only for the meetings it restores,
 and, for a meeting on the phone that you keep as it is, the ones its own
-copy names that are missing from the phone; it never replaces a file that
-is already there. Files in the backup that none of them names are left out.
+copy names that are missing from the phone. A file that belongs to a meeting
+on the phone is replaced only if you choose to replace that meeting with the
+backup's copy. Files in the backup that none of these meetings names are
+left out.
 
 ## Transcription
 
