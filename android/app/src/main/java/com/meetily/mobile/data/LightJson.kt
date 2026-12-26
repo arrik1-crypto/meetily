@@ -73,6 +73,13 @@ internal object LightJson {
         readObject(JSONTokener(text), keys, emptySet(), stopWhenKept = true)
 
     /**
+     * What the characters of [text] take in memory on Android: a byte each
+     * while all of them are ASCII, and two each otherwise.
+     */
+    fun bytesOf(text: String): Long =
+        if (text.all { it.code in 1..127 }) text.length.toLong() else 2L * text.length
+
+    /**
      * The object at the tokenizer. Two things Android's org.json accepts
      * are refused here, because they would be read as something else than
      * the store reads, which opens and saves with JSONObject(text):
