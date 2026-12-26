@@ -2897,7 +2897,7 @@ class MeetingDetailActivity : AppCompatActivity() {
                 showCustomTemplateMenu()
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .showSecure() // lists the user's own styles
         list.setOnItemClickListener { _, _, which, _ ->
             dialog.dismiss()
             val template = templates[which]
@@ -2926,7 +2926,7 @@ class MeetingDetailActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .showSecure() // lists the user's own styles
     }
 
     private fun showNewTemplateDialog() {
@@ -2968,7 +2968,7 @@ class MeetingDetailActivity : AppCompatActivity() {
                 generateSummary(SummaryTemplates.byKey(this, custom.key))
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .showSecure() // the style's text is typed here
     }
 
     private fun generateSummary(template: SummaryTemplate) {

@@ -1397,7 +1397,7 @@ class SettingsActivity : AppCompatActivity() {
                     dialog.dismiss()
                 }
                 .setNegativeButton(android.R.string.cancel, null)
-                .show()
+                .showSecure() // lists the user's own styles
         }
         whenButton.setOnClickListener {
             val keys = arrayOf("end", "charging")
@@ -2001,7 +2001,7 @@ class SettingsActivity : AppCompatActivity() {
             .setNegativeButton(android.R.string.cancel) { _, _ -> abandonEncryptedBackup(destination) }
             // Back, or a tap outside: the same as Cancel.
             .setOnCancelListener { abandonEncryptedBackup(destination) }
-            .show()
+            .showSecure() // the passphrase is typed here
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
             val p = pass.text.toString()
             when {
@@ -2136,7 +2136,7 @@ class SettingsActivity : AppCompatActivity() {
                 doRestore(uri, pass.text.toString().toCharArray())
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .showSecure() // the passphrase is typed here
     }
 
     /**
@@ -2481,7 +2481,7 @@ class SettingsActivity : AppCompatActivity() {
                 if (name.isNotBlank()) recordEnrollment(name)
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .showSecure() // the person's name is typed here
     }
 
     /**
@@ -2561,7 +2561,7 @@ class SettingsActivity : AppCompatActivity() {
             .setCancelable(false)
             .setPositiveButton(R.string.enroll_start, null)
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .showSecure() // names the person
         val actionButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
             capture.discard()
@@ -2782,7 +2782,7 @@ class SettingsActivity : AppCompatActivity() {
                 dialog.dismiss()
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .showSecure() // a headset is often named after its owner
     }
 
     private fun showDiarizeModelDialog() {
