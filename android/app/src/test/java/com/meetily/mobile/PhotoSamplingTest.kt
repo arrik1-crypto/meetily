@@ -40,6 +40,55 @@ class PhotoSamplingTest {
     }
 
     @Test
+    fun aPictureOfAnyShapeIsDecodedSmallEnoughToDraw() {
+        // Android ends the app when it is to draw a larger bitmap. Eight
+        // bytes a pixel, as for a picture with more than 8 bits a colour.
+        val refusedAbove = 100L * 1024 * 1024
+        fun bytes(w: Int, h: Int, sample: Int) =
+            maxOf(w / sample, 1).toLong() * maxOf(h / sample, 1) * 8
+        val odd = listOf(
+            65_535 to 439, 335 to 65_535, 439 to 100_000, 1_000_000 to 671,
+            1 to Int.MAX_VALUE, Int.MAX_VALUE to Int.MAX_VALUE
+        )
+        // A thumbnail is 84dp square, on screens of density 2 to 4.
+        for (side in listOf(168, 220, 252, 294, 336)) {
+            for ((w, h) in odd) {
+                val filling = PhotoSampling.inSampleSize(w, h, side, side)
+                val sample = PhotoSampling.withinLimit(w, h, filling)
+                assertTrue("$w x $h for $side: $sample", bytes(w, h, sample) <= refusedAbove)
+            }
+        }
+        // The viewer, on phones, a tablet and a large monitor; the last
+        // picture is the largest that is not sampled for that screen.
+        for ((rw, rh) in listOf(1080 to 2400, 1440 to 3120, 1848 to 2960, 3840 to 2160)) {
+            for ((w, h) in odd + (2 * rw - 1 to 2 * rh - 1)) {
+                val filling = PhotoSampling.inSampleSizeToFit(w, h, rw, rh)
+                val sample = PhotoSampling.withinLimit(w, h, filling)
+                assertTrue("$w x $h in $rw x $rh: $sample", bytes(w, h, sample) <= refusedAbove)
+            }
+        }
+    }
+
+    @Test
+    fun theLimitLeavesOrdinaryPicturesAlone() {
+        val ordinary = listOf(
+            4000 to 3000, 3120 to 4160, 8160 to 6120, 16_320 to 12_240,
+            // A panorama, a screenshot and a long page.
+            12_000 to 1500, 1080 to 2400, 1080 to 30_000
+        )
+        for ((w, h) in ordinary) {
+            for (side in listOf(168, 252, 336)) {
+                val filling = PhotoSampling.inSampleSize(w, h, side, side)
+                assertEquals("$w x $h for $side", filling, PhotoSampling.withinLimit(w, h, filling))
+            }
+            for ((rw, rh) in listOf(1080 to 2400, 1440 to 3120, 1848 to 2960)) {
+                val filling = PhotoSampling.inSampleSizeToFit(w, h, rw, rh)
+                assertEquals("$w x $h in $rw x $rh", filling, PhotoSampling.withinLimit(w, h, filling))
+            }
+        }
+    }
+
+    @Test
     fun cacheIsASixteenthOfTheHeapWithAFloor() {
         assertEquals(16 * 1024, PhotoSampling.cacheSizeKb(256L * 1024 * 1024))
         assertEquals(1024, PhotoSampling.cacheSizeKb(1024L * 1024))

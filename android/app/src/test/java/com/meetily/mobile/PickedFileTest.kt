@@ -11,7 +11,8 @@ import org.junit.Test
 /**
  * A photo, an attachment or a backup picked in another app is opened only as
  * a file of another app. The rule itself is tested in ImportIntakeTest; this
- * checks the places that need a Context to ask it.
+ * checks the places that need a Context to ask it, and that an odd name, an
+ * odd picture or an app that does not answer costs no more than that file.
  */
 class PickedFileTest {
 
@@ -112,6 +113,34 @@ class PickedFileTest {
         assertTrue(import, named >= 0)
         assertTrue(import, import.indexOf("runCopy(") > named)
         assertTrue(import, "target = { file }," in import)
+    }
+
+    @Test
+    fun everyPictureShownIsDecodedWithinTheLimit() {
+        val decode = body(source("data/PhotoStore.kt"), "fun decodeForView(")
+        assertEquals(decode, 1, count(decode, "inSampleSize = "))
+        assertTrue(
+            decode,
+            "inSampleSize = PhotoSampling.withinLimit(bounds.outWidth, bounds.outHeight, sample)" in decode
+        )
+        // Nothing else decodes one, and what a screen shows comes from there.
+        val decoders = sources().walkTopDown()
+            .filter { it.isFile && it.extension == "kt" && "BitmapFactory.decode" in it.readText() }
+            .map { it.name }.toList()
+        assertEquals(listOf("PhotoStore.kt"), decoders)
+        val loader = source("PhotoThumbLoader.kt")
+        assertEquals(2, count(loader, "PhotoStore.decodeForView("))
+        assertFalse("decodeSampled(" in loader)
+    }
+
+    @Test
+    fun aPictureThereIsNoMemoryForCostsOnlyItself() {
+        // An error that leaves a worker's task ends the process.
+        for ((name, tasks) in listOf("data/PhotoOcr.kt" to 1, "PhotoThumbLoader.kt" to 2)) {
+            val work = source(name).split("worker.execute {").drop(1).map { it.substringBefore("main.post") }
+            assertEquals(name, tasks, work.size)
+            for (task in work) assertTrue(task, "} catch (_: OutOfMemoryError) {" in task)
+        }
     }
 
     @Test

@@ -50,7 +50,8 @@ object PhotoStore {
      * Decodes [file] for display in a view of about [reqWidth] x [reqHeight]
      * pixels: a bounds-only pass first, then a decode with the largest
      * power-of-two inSampleSize that still fills the view (centre-crop, or
-     * with [fit] fits inside it), then the EXIF orientation applied.
+     * with [fit] fits inside it) and that Android draws
+     * (PhotoSampling.withinLimit), then the EXIF orientation applied.
      * Blocking; call off the main thread.
      */
     fun decodeForView(file: File, reqWidth: Int, reqHeight: Int, fit: Boolean = false): Bitmap? {
@@ -68,7 +69,9 @@ object PhotoStore {
         } else {
             PhotoSampling.inSampleSize(bounds.outWidth, bounds.outHeight, rw, rh)
         }
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = PhotoSampling.withinLimit(bounds.outWidth, bounds.outHeight, sample)
+        }
         val decoded = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
         if (degrees == 0) return decoded
         return try {
