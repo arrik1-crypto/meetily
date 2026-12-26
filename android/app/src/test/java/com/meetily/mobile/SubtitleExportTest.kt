@@ -265,6 +265,17 @@ class SubtitleExportTest {
         }
     }
 
+    @Test
+    fun aLineThatFillsTheSecondRowUnderALongName_staysOneCue() {
+        // "Name:" fills the first row, the words the second, with the space between them dropped.
+        val name = "n".repeat(20) + " " + "m".repeat(20)
+        val words = "word ".repeat(8) + "go"
+        val cues = SubtitleExport.cues(listOf(line(0L, words, speaker = name)))
+        assertEquals(listOf(words), cues.map { it.text })
+        assertEquals(listOf(42, 42), SubtitleExport.wrap("$name: $words").map { it.length })
+        assertTrue(SubtitleExport.srt(cues).contains("$name:\r\n$words\r\n"))
+    }
+
     @Test(timeout = 20_000)
     fun aNameTooLongForARow_costsItsLengthOnceNotOncePerWord() {
         // Only a file from elsewhere holds such a name; its lines still come out, a word to a cue.

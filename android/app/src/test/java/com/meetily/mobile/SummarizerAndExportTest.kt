@@ -10,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class SummarizerAndExportTest {
 
@@ -142,6 +143,17 @@ class SummarizerAndExportTest {
             "[ ] Send deck - [x] Pay the invoice — Ana Bob\n[x] Book room\n[ ] Call ## Decisions",
             MeetingExporter.actionLines(meeting.actionItems)
         )
+    }
+
+    /** Android draws the PDF, so that its list is made of those lines is read from the code. */
+    @Test
+    fun thePdfListsTheItemsAsThoseLines() {
+        val path = "java/com/meetily/mobile/export/MeetingExporter.kt"
+        val pdf = listOf("src/main/$path", "app/src/main/$path").map { File(it) }.first { it.isFile }
+            .readText().replace(Regex("\\s+"), " ")
+            .substringAfter("fun writePdf(").substringBefore("private fun ")
+        assertTrue(pdf.contains("writer.block( actionLines(meeting.actionItems),"))
+        assertFalse(pdf.contains("item.task"))
     }
 
     @Test

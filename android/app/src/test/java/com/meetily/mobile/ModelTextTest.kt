@@ -145,6 +145,13 @@ class ModelTextTest {
         assertTrue(ModelText.hasManyEmoji("$face ".repeat(MAX_EMOJI + 1)))
     }
 
+    /** The tests above follow these numbers wherever they are set; past them the layout was measured to take seconds. */
+    @Test
+    fun theLimitsAreNoHigherThanMeasured() {
+        assertTrue(MAX_WORD <= 100 && MAX_STRETCHES_BY_INK <= 100 && MAX_EMOJI <= 500)
+        assertTrue(MAX_STRETCHES <= 300 && MAX_LINE <= 10_000)
+    }
+
     @Test(timeout = 30_000)
     fun aVeryLongTextIsCheckedInTimeWithItsLength() {
         val units = listOf(
