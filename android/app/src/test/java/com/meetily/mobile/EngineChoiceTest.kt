@@ -111,6 +111,20 @@ class EngineChoiceTest {
     }
 
     @Test
+    fun anEndpointPutInUseByAnotherScreenWaitsForNothing() {
+        val screen = choice()
+        screen.choose(onDevice = false)
+        assertTrue(screen.pending)
+        // A Settings screen opened over this one saved it, and asked its questions.
+        settings.llmEngine = "endpoint"
+        settings.grantAutoSend(origin)
+        assertFalse(screen.pending)
+        assertFalse(screen.onDevice)
+        screen.save()
+        assertTrue(settings.autoSendConsentFor(origin))
+    }
+
+    @Test
     fun theDeviceEngineStoredFromElsewhereLeavesTheChoice() {
         val screen = choice()
         screen.choose(onDevice = false)

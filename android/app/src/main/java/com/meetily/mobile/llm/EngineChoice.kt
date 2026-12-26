@@ -20,13 +20,17 @@ class EngineChoice(
     pending: Boolean = false
 ) {
 
+    /** The endpoint was chosen on this screen in place of the on-device engine, and not saved from it. */
+    private var chosen = pending
+
     /**
-     * The endpoint was chosen on this screen in place of the on-device
-     * engine, and not saved yet. It stays chosen when something else stores
-     * the on-device engine meanwhile (OnDeviceAiSetup).
+     * The endpoint chosen on this screen still waits for Save. It stays
+     * chosen when something else stores the on-device engine meanwhile
+     * (OnDeviceAiSetup), and waits no longer once another Settings screen
+     * has put the endpoint in use.
      */
-    var pending: Boolean = pending
-        private set
+    val pending: Boolean
+        get() = chosen && EngineRouting.staysOnDevice(stored())
 
     /** The engine this screen shows: the endpoint chosen here, else the stored one. */
     val shown: String
@@ -39,13 +43,13 @@ class EngineChoice(
     /** A tap on one of the two engines. */
     fun choose(onDevice: Boolean) {
         if (onDevice) store(ON_DEVICE)
-        pending = !onDevice && EngineRouting.staysOnDevice(stored())
+        chosen = !onDevice && EngineRouting.staysOnDevice(stored())
     }
 
     /** Save: the endpoint chosen here goes into use. */
     fun save() {
         if (pending) store(ENDPOINT)
-        pending = false
+        chosen = false
     }
 
     /**
