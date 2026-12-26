@@ -104,8 +104,8 @@ object BackupManager {
      *
      * Not a file still being written for an import, named with
      * VideoAudio.EXTRACT_PREFIX: a video's sound being remuxed, or a file
-     * being copied for the queue (ImportQueue.stage). Nothing names it yet,
-     * and it is incomplete.
+     * being copied for the queue (ImportQueue.stage) or for a meeting
+     * (AudioFileImporter). Nothing names it yet, and it is incomplete.
      */
     internal fun backsUpAudio(name: String): Boolean =
         !ClearVoice.isCopyName(name) && !name.startsWith(STAGED_IMPORT_PREFIX) &&
