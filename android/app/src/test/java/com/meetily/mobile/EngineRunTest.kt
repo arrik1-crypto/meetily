@@ -2,6 +2,7 @@ package com.meetily.mobile
 
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.llm.EngineRun
+import com.meetily.mobile.security.EndpointGuard
 import com.meetily.mobile.security.LlmEndpointException
 import com.meetily.mobile.summarize.LlmClient
 import java.io.File
@@ -214,6 +215,21 @@ class EngineRunTest {
         }
     }
 
+    /** Local-only AI is held to in the client too, whoever asks: a public address is refused before any socket. */
+    @Test(timeout = 60_000)
+    fun withLocalOnlyAiNoRequestGoesToAPublicAddress() {
+        // Of a range kept for documentation: nothing answers there.
+        val public = "https://203.0.113.7/v1"
+        for ((name, ask) in everyRequest(public, EngineRun(onDevice = false) { public })) {
+            try {
+                ask()
+                fail("$name: went to a public address")
+            } catch (e: EndpointGuard.BlockedEndpointException) {
+                assertTrue("$name: ${e.message}", e.message.orEmpty().startsWith("Local-only AI is on, "))
+            }
+        }
+    }
+
     // --- Wiring ------------------------------------------------------------------
 
     private fun source(name: String): String =
@@ -240,6 +256,19 @@ class EngineRunTest {
         // How much goes into one question (seven places) and who answers it
         // (one) go by the run.
         assertEquals(8, Regex("""\bengine\.onDevice\b""").findAll(text).count())
+        // Turned round, an endpoint would get a long meeting whole, and the
+        // phone more than its model can take.
+        for (place in listOf(
+            "if (engine.onDevice) transcript\n        else PromptShaping.excerpt(transcript, networkChars)\n",
+            "if (engine.onDevice) TITLE_LOCAL_CHARS else TITLE_NETWORK_CHARS\n",
+            "if (engine.onDevice) speakerCharBudget(LocalLlm.charBudget()) else null\n",
+            "windowBudget(fixedChars, if (engine.onDevice) LocalLlm.charBudget() else null)\n",
+            "            engine.onDevice, body, notes, ",
+            "        if (engine.onDevice) LocalLlm.charBudget() else null\n    )\n",
+            "if (engine.onDevice) PromptShaping.excerpt(content, perBlock)\n"
+        )) {
+            assertEquals(place, 1, text.split(place).size - 1)
+        }
         // One place answers on the phone and one goes to the endpoint.
         assertEquals(1, Regex("""LocalLlm\.chat\(""").findAll(text).count())
         val chat = text.substringAfter("    private fun chat(").substringBefore("\n    }\n")
@@ -273,6 +302,75 @@ class EngineRunTest {
             .substringBefore("Thread {")
         assertNotNull(title)
         assertTrue(title.indexOf("if (settings.autoTitleAllowed) {") in 0 until title.indexOf("EngineRun.begin(this)"))
+    }
+
+    /** Local-only AI goes into every run as it is set, and nothing else decides it. */
+    @Test
+    fun everyRunIsGivenLocalOnlyAiAsItIsSet() {
+        for (
+            (name, handed) in listOf(
+                "SummaryService.kt" to 3, "MeetingDetailActivity.kt" to 3, "AskLibraryActivity.kt" to 2,
+                "PreMeetingBriefActivity.kt" to 2, "RecordingActivity.kt" to 1, "DigestActivity.kt" to 1
+            )
+        ) {
+            val text = source(name)
+            // What stands between the model and the engine wherever they are handed on.
+            val given = Regex("""[mM]odel,\s+(\S+), engine\b""").findAll(text).map { it.groupValues[1] }.toList()
+            assertEquals(name, handed, given.size)
+            assertTrue("$name: $given", given.all { it == "localOnly" || it == "settings.localOnlyLlm" })
+            for (read in Regex("""val localOnly = (.*)""").findAll(text)) {
+                assertEquals(name, "settings.localOnlyLlm", read.groupValues[1])
+            }
+        }
+    }
+
+    /**
+     * An automatic summary can wait hours for its turn or for a charger, and
+     * the consent to send meetings can be gone by then.
+     */
+    @Test
+    fun anAutomaticSummaryAsksForItsConsentAtEveryStep() {
+        // Before it is queued.
+        val asked = source("data/AutoSummary.kt").substringAfter("    fun maybeStart(").substringBefore("\n    }\n")
+        assertTrue(
+            asked.indexOf("if (!settings.autoSummaryAllowed) return\n") in
+                0 until asked.indexOf("JobGate.requestSummary(")
+        )
+        // When its turn comes.
+        assertTrue(
+            source("JobGate.kt").contains(
+                "if (next.kind == JobQueue.KIND_SUMMARY && next.auto &&\n" +
+                    "                !AppSettings(app).autoSummaryAllowed\n" +
+                    "            ) {\n                continue\n"
+            )
+        )
+        // In its run, before the first request.
+        val run = source("SummaryService.kt").substringAfter("    private fun runGeneration(")
+            .substringBefore("\n    }\n")
+        val again = run.indexOf(
+            "if (runAuto && !settings.autoSummaryAllowed) {\n" +
+                "                main.post { finishRun(meetingId, quiet = true) }\n" +
+                "                return@Thread\n"
+        )
+        assertTrue(again in 0 until run.indexOf("LlmClient."))
+    }
+
+    /** Enhanced notes and speakers run without a screen: their notification is where the user learns why. */
+    @Test
+    fun aRunThatStoppedSaysWhyInItsNotification() {
+        assertTrue(
+            source("summarize/LlmClient.kt").contains(
+                "if (engine.maySend(baseUrl)) return\n" +
+                    "        val text = EndpointTrust.text(R.string.endpoint_failed_changed)\n"
+            )
+        )
+        val service = source("SummaryService.kt")
+        for (run in listOf("runNotesEnhance", "runSpeakerSuggest")) {
+            val failed = service.substringAfter("    private fun $run(").substringBefore("\n    }\n")
+                .substringAfter("} catch (e: Exception) {\n")
+            assertTrue(run, failed.contains("lastFailure = LocalNetworkUi.savedFailureText(this, e)\n"))
+        }
+        assertTrue(service.contains("currentMode != MODE_SUMMARY -> if (failed) lastFailure else null\n"))
     }
 
     /**

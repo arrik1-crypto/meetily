@@ -105,6 +105,7 @@ class DigestOfferTest {
         val busy = write.substringBefore("LlmClient.digest(")
             .substringAfter("if (engine.onDevice && !JobGate.canStartBatch()) {\n", "").substringBefore("\n        }\n")
         assertTrue(busy.endsWith("\n            return"))
+        assertTrue(busy.contains("R.string.digest_llm_busy, "))
         val follow = code.function("followEngine")
         assertTrue(follow.contains("DigestOffer.Step.WRITE -> write(blocks, settings, baseUrl, engine)"))
         assertEquals("declared, and called once", 2, Regex("""\bwrite\(""").findAll(code).count())
@@ -193,6 +194,7 @@ class DigestOfferTest {
         assertTrue(code.contains("private val runs = RetainedRun<List<Pair<String, String>>, Written>()"))
         assertTrue(code.contains("runs.existing(blocks)?.takeUnless { it.isDone && digestOf(it) == null }"))
         assertTrue(code.function("followEngine").contains("known = known != null,"))
+        assertTrue(code.function("followEngine").contains("DigestOffer.Step.SHOW -> known?.let { show(it) }\n"))
         val show = code.function("show")
         // Named by the model that wrote it, not by the one chosen when it is shown again.
         assertTrue(
@@ -205,6 +207,65 @@ class DigestOfferTest {
             code.substringAfter("override fun onDestroy()").substringBefore("\n    }\n")
                 .contains("detachRun?.invoke()")
         )
+    }
+
+    @Test
+    fun theRunIsGivenWhatSettingsSayAndTheScreenWaitsForIt() {
+        val write = file("java/com/meetily/mobile/DigestActivity.kt").function("write")
+        // Local-only AI as it is set. The model's name is asked before the
+        // run: within it, it would hold the screen, and could be the name of
+        // another model than the one that wrote.
+        assertTrue(
+            write.trimEnd().endsWith(
+                "        val apiKey = settings.llmApiKey\n" +
+                    "        val model = settings.llmModel\n" +
+                    "        val localOnly = settings.localOnlyLlm\n" +
+                    "        val modelKey = AiReport.modelKey(this, engine)\n" +
+                    "        show(runs.start(blocks, \"digest\") {\n" +
+                    "            Written(LlmClient.digest(baseUrl, apiKey, model, localOnly, engine, blocks), modelKey)\n" +
+                    "        })"
+            )
+        )
+    }
+
+    @Test
+    fun aDigestThatCouldNotBeWrittenIsSaid() {
+        val code = file("java/com/meetily/mobile/DigestActivity.kt")
+        val said = "Toast.makeText(this, R.string.digest_llm_failed, Toast.LENGTH_SHORT)"
+        // The run failed.
+        assertTrue(
+            code.function("show").substringAfter("} else {").trimStart()
+                .startsWith("$said\n                        .show()\n")
+        )
+        // The address names no host, so there is no button either.
+        assertTrue(
+            code.function("followEngine").substringAfter("DigestOffer.Step.UNAVAILABLE ->").trimStart()
+                .startsWith("$said.show()\n")
+        )
+    }
+
+    /** Lines of a clinical or legal meeting bring its notice along, in the listing and in what AI makes of it. */
+    @Test
+    fun theNoticesStayWithTheDigestShownCopiedAndShared() {
+        val code = file("java/com/meetily/mobile/DigestActivity.kt")
+        for (lines in listOf(
+            "            val notices = AiDisclaimers.texts(this, AiDisclaimers.union(meetings))\n" +
+                "            digestNotices = notices\n",
+            "            val local = AiDisclaimers.appendTo(listing, notices)\n",
+            "                shareText = local\n                ModelText.show(digestView, local)\n" +
+                "                DisclaimerViews.copyWithNotices(digestView) { digestNotices }\n"
+        )) {
+            assertTrue(lines, code.contains(lines))
+        }
+        assertTrue(
+            code.function("show").contains(
+                "val withNotices = AiDisclaimers.appendTo(upgraded.text, digestNotices)\n" +
+                    "                    shareText = withNotices\n" +
+                    "                    ModelText.show(digestView, withNotices)\n"
+            )
+        )
+        assertEquals("by the listing and by the digest", 2, code.count(" shareText = "))
+        assertTrue(code.contains("putExtra(Intent.EXTRA_TEXT, shareText)"))
     }
 
     @Test

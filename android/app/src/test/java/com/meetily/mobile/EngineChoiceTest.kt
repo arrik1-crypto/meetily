@@ -285,13 +285,15 @@ class EngineChoiceTest {
                     "            settings.autoSendGranted, settings.autoSendOrigin, origin?.key\n        )\n"
             )
         )
-        // While the endpoint waits for Save, the switches neither ask nor grant.
-        for (switch in listOf(
-            "    private fun confirmEndpointSummaries(): Boolean {", "    private fun confirmEndpointTitles() {"
+        // With the device, and while the endpoint waits for Save, the switches
+        // neither ask nor grant, and the one for summaries stays as it was set.
+        for ((switch, answer) in listOf(
+            "    private fun confirmEndpointSummaries(): Boolean {" to "return true\n",
+            "    private fun confirmEndpointTitles() {" to "return\n"
         )) {
             assertTrue(
                 switch,
-                body(switch).trimStart().startsWith("if (engineChoice.onDevice || engineChoice.pending) return")
+                body(switch).trimStart().startsWith("if (engineChoice.onDevice || engineChoice.pending) $answer")
             )
         }
     }

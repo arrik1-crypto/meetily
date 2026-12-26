@@ -301,7 +301,17 @@ class NetworkIdentityTest {
             "        val links = properties.linkAddresses.map {\n" +
                 "            NetworkIdentity.Link(it.address.address, it.prefixLength)\n        }\n",
             "        val routes = properties.routes.map { route ->\n",
-            "                route.gateway?.address,\n"
+            "                route.gateway?.address,\n",
+            // An unreachable or blocked route carries nothing. The platform
+            // says so from Android 13.
+            "            val unicast = if (Build.VERSION.SDK_INT >= 33) {\n" +
+                "                route.type == RouteInfo.RTN_UNICAST\n            } else {\n" +
+                "                true\n            }\n",
+            "4 to \"vpn\"",
+            "        return NetworkIdentity.Net(active, \"vpn\" in transports, transports, links, routes)\n",
+            // A server with both kinds of address is told by its IPv4 one.
+            "        val target = addresses.firstOrNull { it is Inet4Address } ?: addresses.firstOrNull()\n",
+            "        return NetworkIdentity.fingerprint(NetworkIdentity.describe(nets, target.address))\n"
         )) {
             assertTrue(line, code.contains(line))
         }

@@ -150,7 +150,8 @@ class ModelNamesTest {
         assertTrue(
             offer.contains(
                 "val staged = LlmClient.plainSpeakers(\n" +
-                    "            com.meetily.mobile.data.SpeakerSuggestions.load(this, m.id),"
+                    "            com.meetily.mobile.data.SpeakerSuggestions.load(this, m.id),\n" +
+                    "            m.attendees + m.segments.mapNotNull { it.speaker }\n        )\n"
             )
         )
         assertTrue(offer.contains("SpeakerSuggestions.applicable(staged, m.segments)"))
