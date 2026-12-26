@@ -5,6 +5,7 @@ import android.net.Uri
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.AudioStore
 import com.meetily.mobile.data.ForeignSource
+import com.meetily.mobile.data.ImportDate
 import com.meetily.mobile.data.ImportSpace
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingLanguage
@@ -319,11 +320,12 @@ class AudioFileImporter(
             recheckTarget.segments.firstOrNull { it.audioMs != null }
                 ?.let { it.timestampMs - (it.audioMs ?: 0L) }
                 ?: recheckTarget.createdAtMs
-        } else if (probedMs > 0) {
-            // Reads as having just ended, and correct from the first write.
-            System.currentTimeMillis() - probedMs
         } else {
-            System.currentTimeMillis()
+            // Reads as having just ended, and correct from the first write;
+            // as starting now when the file states no length, or one that
+            // does not count for the date.
+            val now = System.currentTimeMillis()
+            ImportDate.startedAt(now, probedMs) ?: now
         }
         val meeting = Meeting(
             id = recheckTarget?.id ?: UUID.randomUUID().toString(),
@@ -1094,13 +1096,13 @@ class AudioFileImporter(
                 }
             }
 
-            if (!recheck && durationMs > 0 && !persisted) {
+            val newBase = ImportDate.startedAt(System.currentTimeMillis(), durationMs)
+            if (!recheck && newBase != null && !persisted) {
                 // Fallback only: the container gave no duration up front, so
                 // the anchor could not be set before decoding. Safe here
                 // precisely because nothing has been written yet — see the
                 // up-front anchor above for why shifting after a write is
                 // what corrupted finished transcripts.
-                val newBase = System.currentTimeMillis() - durationMs
                 val shift = newBase - baseMs
                 baseMs = newBase
                 for (i in meeting.segments.indices) {
