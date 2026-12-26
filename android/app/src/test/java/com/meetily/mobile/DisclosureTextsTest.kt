@@ -33,6 +33,14 @@ class DisclosureTextsTest {
             .textContent.replace("\\n", "\n").replace("\\'", "'").replace("\\\"", "\"")
     }
 
+    /** The lines of the app's code with [call] in them, each after the name of its file. */
+    private fun linesWith(call: String): List<String> =
+        listOf("src/main/java", "app/src/main/java", "android/app/src/main/java")
+            .map(::File).first { it.isDirectory }.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .flatMap { file -> file.readLines().filter { call in it }.map { "${file.name}: ${it.trim()}" } }
+            .toList()
+
     private fun assertSays(said: String, words: String) =
         assertTrue("\"$words\" is not in: $said", said.contains(words, ignoreCase = true))
 
@@ -124,6 +132,13 @@ class DisclosureTextsTest {
             }
         )
         assertSays(said, "whose transcript is incomplete")
+        // The only recordings ever marked to go: not one that was imported,
+        // and not one made while the switch was on.
+        assertEquals(
+            listOf("RecordingService.kt: if (!settings.saveAudio) UnkeptAudio.mark(this, meetingId)"),
+            linesWith("UnkeptAudio.mark(")
+        )
+        assertSays(said, "Imported recordings, and recordings made while this was on, are kept too")
     }
 
     @Test

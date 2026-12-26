@@ -332,7 +332,7 @@
 
     <!-- Meeting audio -->
     <string name="setting_save_audio">Keep meeting audio</string>
-    <string name="setting_save_audio_desc">Saves a compact recording (about 29 MB per hour) with each meeting so you can replay any moment, share the audio, or re-transcribe later with a better model. Whisper engine only. Audio stays on this device and is included in backups. When this is off, a meeting recorded to be transcribed after it ends (live transcription off) keeps its recording only until that transcript is made, unless you turn this back on before then. Two kinds of recording are still kept until you delete them: those in which no words were recognised (unless a later transcription finds some), and those whose transcript is incomplete (unless you continue the transcription to its end).</string>
+    <string name="setting_save_audio_desc">Saves a compact recording (about 29 MB per hour) with each meeting so you can replay any moment, share the audio, or re-transcribe later with a better model. Whisper engine only. Audio stays on this device and is included in backups. When this is off, a meeting recorded to be transcribed after it ends (live transcription off) keeps its recording only until that transcript is made, unless you turn this back on before then. Some recordings are still kept until you delete them: those in which no words were recognised (unless a later transcription finds some), and those whose transcript is incomplete (unless you continue the transcription to its end). Imported recordings, and recordings made while this was on, are kept too.</string>
     <string name="play_audio">Play</string>
     <string name="play_from_here">▶ Play from here</string>
     <string name="player_time">%1$s / %2$s</string>
