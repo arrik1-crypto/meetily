@@ -21,6 +21,7 @@ import androidx.appcompat.app.AlertDialog
 import com.google.android.material.button.MaterialButton
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.diag.AiReportFormat
+import com.meetily.mobile.diag.BuildStamp
 import com.meetily.mobile.llm.EngineRouting
 import com.meetily.mobile.summarize.AiProvenance
 
@@ -222,7 +223,7 @@ object AiReport {
             @Suppress("DEPRECATION")
             info.versionCode.toLong()
         }
-        "${info.versionName ?: "?"} ($code)"
+        "${info.versionName ?: "?"} ($code)${BuildStamp.of(context)}"
     } catch (_: Exception) {
         "?"
     }

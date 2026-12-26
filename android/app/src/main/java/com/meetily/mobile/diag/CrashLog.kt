@@ -214,7 +214,7 @@ object CrashLog {
             .apply { timeZone = TimeZone.getTimeZone("UTC") }
             .format(Date())
         return buildString {
-            append("App: Recap $versionName ($versionCode)\n")
+            append("App: Recap $versionName ($versionCode)${BuildStamp.of(context)}\n")
             append("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})\n")
             append("Device: ${Build.MANUFACTURER} ${Build.MODEL}\n")
             append("ABI: ${Build.SUPPORTED_ABIS.firstOrNull() ?: "?"}\n")

@@ -37,6 +37,15 @@ android {
         targetSdk = 36
         versionCode = 120
         versionName = "3.25.0-beta1"
+        // The commit a CI build is made from, named after the version in crash,
+        // bug and AI reports (diag/BuildStamp.kt): two builds can carry the
+        // same version. Empty without GITHUB_SHA, as in a local build.
+        resValue(
+            "string",
+            "build_commit",
+            System.getenv("GITHUB_SHA")
+                ?.takeIf { it.matches(Regex("[0-9a-fA-F]{40}")) }?.take(7).orEmpty()
+        )
 
         // No ndk.abiFilters here: AGP forbids it alongside ABI splits. The
         // splits.abi.include list below is the single source of built ABIs.
