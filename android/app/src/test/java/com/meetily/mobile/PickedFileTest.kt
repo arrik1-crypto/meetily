@@ -56,6 +56,18 @@ class PickedFileTest {
     }
 
     @Test
+    fun theAddressIsCheckedBeforeItsAppIsAskedForAName() {
+        // The opening does not check it first: both are asked at once.
+        val name = source("data/PickedFile.kt").substringAfter("fun displayName(context: Context, uri: Uri)")
+        val check = name.indexOf(
+            "if (ImportIntake.isAcceptable(uri.scheme, uri.authority, context.packageName)) {"
+        )
+        assertTrue(name, check >= 0)
+        assertTrue(name, name.indexOf("context.contentResolver.query(uri, ") > check)
+        assertEquals(1, count(source("data/PickedFile.kt"), ".query("))
+    }
+
+    @Test
     fun everyPickerOfAFileToReadIsOneTestedHere() {
         // A new one has to open what it is handed through PickedFile as well.
         val pickers = sources().walkTopDown()
@@ -83,13 +95,13 @@ class PickedFileTest {
     fun theOtherAppIsAskedForNothingOnTheMainThread() {
         val detail = source("MeetingDetailActivity.kt")
         assertFalse("contentResolver.query(" in detail)
-        // The name, and with it the file, on the copy's worker, after the
-        // address was found acceptable and opened (CopyAsideTest).
+        // The name, and with it the file, where the copy asks for it: while
+        // the file is being opened (CopyAsideTest).
         assertEquals(1, count(detail, "PickedFile.displayName("))
         val attach = body(detail, "private fun importAttachment(uri: Uri)")
-        val worker = between(attach, "            target = {\n", "\n            },\n")
-        assertTrue(worker, "display = PickedFile.displayName(this, uri)" in worker)
-        assertTrue(worker, "AttachmentStore.newFile(this, m.id, display)" in worker)
+        val target = between(attach, "            target = {\n", "\n            },\n")
+        assertTrue(target, "display = PickedFile.displayName(this, uri)" in target)
+        assertTrue(target, "AttachmentStore.newFile(this, m.id, display)" in target)
         val copy = body(detail, "private fun runCopy(")
         val thread = copy.indexOf("Thread {")
         assertTrue(copy, thread >= 0)
@@ -102,6 +114,14 @@ class PickedFileTest {
     fun aCopyThePhoneHasNoRoomForSaysSo() {
         val copy = body(source("MeetingDetailActivity.kt"), "private fun runCopy(")
         assertTrue(copy, "R.string.import_no_space" in between(copy, "else if (copied.noSpace) {", "}"))
+    }
+
+    @Test
+    fun aFileIsRecordedAlsoWhenItsScreenHasGoneMeanwhile() {
+        // As the screen would have, on the meeting as it is stored.
+        val copy = body(source("MeetingDetailActivity.kt"), "private fun runCopy(")
+        val gone = between(copy, "if (isFinishing || isDestroyed || m == null) {\n", "return@runOnUiThread")
+        assertTrue(gone, "if (!store.mutate(meetingId) { record(it, file) }) file.delete()" in gone)
     }
 
     @Test

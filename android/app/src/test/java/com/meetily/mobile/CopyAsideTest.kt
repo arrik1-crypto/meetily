@@ -7,6 +7,8 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -164,17 +166,31 @@ class CopyAsideTest {
         assertEquals(listOf(inside.name), left())
     }
 
-    @Test
-    fun theSourceIsOpenedBeforeItsAppIsAskedForAName() {
-        val order = mutableListOf<String>()
-        copy(name = { order += "named"; target }) {
-            order += "opened"
+    @Test(timeout = 60_000)
+    fun neitherTheFileNorItsNameWaitsForTheOther() {
+        // Another app is asked for both and may be slow with either, while
+        // Recap may ask only as long as the screen is there.
+        val asked = CountDownLatch(2)
+        fun together() {
+            asked.countDown()
+            assertTrue(asked.await(20, TimeUnit.SECONDS))
+        }
+        val copied = copy(name = { together(); target }) {
+            together()
             Source(10L)
         }
-        assertEquals(listOf("opened", "named"), order)
-        // One that is refused, or cannot be opened, is not asked at all.
-        order.clear()
-        copy(name = { order += "named"; target }) { null }
-        assertEquals(emptyList<String>(), order)
+        assertEquals(target, copied.file)
+        assertEquals(listOf(target.name), left())
+    }
+
+    @Test(timeout = 60_000)
+    fun theNameOfAFileThatIsNotGivenIsNotWaitedFor() {
+        val answered = CountDownLatch(1)
+        val refusals = listOf<() -> InputStream?>({ null }, { throw IOException("gone") })
+        for (open in refusals) {
+            assertNull(copy(name = { answered.await(); target }, open = open).file)
+        }
+        answered.countDown()
+        assertEquals(emptyList<String>(), left())
     }
 }

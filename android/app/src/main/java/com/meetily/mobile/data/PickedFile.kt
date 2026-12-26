@@ -10,10 +10,10 @@ import java.io.InputStream
  * A file picked for something other than an import: a photo or an attachment
  * for a meeting, a backup to restore. The picker is another app, and what it
  * hands back is opened with Recap's own access. So only the content address
- * of another app's provider is opened, checked each time it is
- * (ImportIntake.isAcceptable): not a file path, and not one of Recap's own
- * providers. The screens with such a picker open its files here, which a
- * test checks.
+ * of another app's provider is opened or asked for its name, checked each
+ * time it is (ImportIntake.isAcceptable): not a file path, and not one of
+ * Recap's own providers. The screens with such a picker open its files here,
+ * which a test checks.
  */
 object PickedFile {
 
@@ -41,9 +41,13 @@ object PickedFile {
     @WorkerThread
     fun displayName(context: Context, uri: Uri): String =
         nameFrom(uri.lastPathSegment) {
-            context.contentResolver.query(uri, null, null, null, null)?.use { row ->
-                val name = row.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (name >= 0 && row.moveToFirst()) row.getString(name) else null
+            if (ImportIntake.isAcceptable(uri.scheme, uri.authority, context.packageName)) {
+                context.contentResolver.query(uri, null, null, null, null)?.use { row ->
+                    val name = row.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (name >= 0 && row.moveToFirst()) row.getString(name) else null
+                }
+            } else {
+                null
             }
         }
 

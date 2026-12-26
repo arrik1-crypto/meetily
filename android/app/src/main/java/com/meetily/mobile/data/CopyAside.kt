@@ -3,6 +3,7 @@ package com.meetily.mobile.data
 import java.io.File
 import java.io.InputStream
 import java.util.UUID
+import java.util.concurrent.FutureTask
 
 /**
  * Where a photo or a file the user adds to a meeting is written while it is
@@ -40,9 +41,11 @@ object CopyAside {
      * never ends does not fill the phone. An empty source is no file. The
      * source is another app's: whatever is thrown here ends the copy only
      * (ImportIntake.guarded), and a copy that is not whole leaves nothing
-     * behind. [open] comes first, because [target] may ask that app for the
-     * file's name, and by the time it answers the screen can have closed,
-     * and with it Recap's access to the file.
+     * behind. [target] may ask that app for the file's name. It runs on a
+     * thread of its own while [open] does, so that neither waits for the
+     * other's answer, which can take minutes: Recap's access to the file
+     * ends with the screen it was picked in, and what is asked after that is
+     * refused.
      */
     fun copy(
         open: () -> InputStream?,
@@ -52,8 +55,10 @@ object CopyAside {
         var work: File? = null
         var noSpace = false
         val file = ImportIntake.guarded<File?>(null) {
+            val naming = FutureTask { target() }
+            Thread(naming, "detail-file-name").start()
             val named = open()?.use { input ->
-                val place = target()
+                val place = naming.get()
                 val aside = workFileFor(place).also { work = it }
                 val end = aside.outputStream().use { output ->
                     ImportSpace.copy(input, output, meterFor(aside.parentFile)) { false }

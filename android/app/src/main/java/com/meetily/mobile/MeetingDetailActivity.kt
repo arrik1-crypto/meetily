@@ -2317,7 +2317,7 @@ class MeetingDetailActivity : AppCompatActivity() {
     /**
      * Copies the picked [uri] into the file [target] names on a worker, then
      * [record]s that file on the meeting and calls [done] back on the main
-     * thread. [target] runs on the worker as well. The copy is written aside
+     * thread. [target] never runs there. The copy is written aside
      * and becomes the file by one rename once whole (CopyAside.copy): one
      * that throws, that the phone has no room for, or that the process does
      * not live to finish, leaves nothing in the folders a backup reads. If
@@ -4908,8 +4908,8 @@ class MeetingDetailActivity : AppCompatActivity() {
         val m = meeting ?: return
         // Any file type from any provider: a large video, or a document that
         // Drive downloads while it is read, blocked the main thread for the
-        // whole copy. So did one slow to say what the file is called, so the
-        // copy's worker asks that as well.
+        // whole copy. So did one slow to say what the file is called, so that
+        // is asked off it as well.
         var display = ""
         runCopy(
             uri = uri,
