@@ -11,7 +11,8 @@ import java.io.OutputStream
  * the phone less a reserve, which is kept so that a recording running at
  * the same time, and the phone itself, still have room to write. Pure
  * (java.io only), so it is unit-tested; the copies in AudioFileImporter,
- * ImportQueue and VideoAudioExtractor go through it.
+ * ImportQueue and VideoAudioExtractor go through it, and those of a photo
+ * or a file added to a meeting (CopyAside).
  */
 object ImportSpace {
 

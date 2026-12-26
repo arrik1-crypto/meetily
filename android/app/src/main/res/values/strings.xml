@@ -40,6 +40,8 @@
     <string name="status_finishing">Finishing transcription…</string>
     <string name="rec_channel_name">Recording</string>
     <string name="notif_recording">Recording in progress</string>
+    <!-- On a lock screen that hides notification contents. -->
+    <string name="notif_recording_paused">Recording paused</string>
     <!-- Shown for a moment when a notification button that ends or pauses
          work (Pause, Finish, Cancel, Stop) is tapped on a locked phone, on
          Android versions that do not ask for the unlock themselves. -->

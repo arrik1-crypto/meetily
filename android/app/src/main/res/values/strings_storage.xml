@@ -224,6 +224,9 @@
     <!-- The picker made the encrypted backup's file, the passphrase was not
          given, and the empty file was deleted. -->
     <string name="backup_cancelled">Backup cancelled.</string>
+    <!-- The same, when the file picked was one that holds something: nothing
+         was written to it and it was not deleted. -->
+    <string name="backup_cancelled_kept">Backup cancelled. The file you chose was not changed.</string>
     <!-- An export failed part-way and the file it started could not be
          deleted. %1$s is the reason. -->
     <string name="backup_failed_partial">Backup failed: %1$s. The file it started is incomplete — delete it so it is not mistaken for a backup.</string>

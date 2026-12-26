@@ -85,6 +85,9 @@ object PhotoOcr {
                     val image = InputImage.fromBitmap(bitmap, rotationDegrees(file))
                     Tasks.await(client.process(image)).text.trim()
                 }
+            } catch (_: OutOfMemoryError) {
+                // Left to go on, it would end the app from this thread.
+                null
             } catch (_: Exception) {
                 null
             } finally {
@@ -111,6 +114,9 @@ object PhotoOcr {
             else -> 0
         }
     } catch (_: Exception) {
+        0
+    } catch (_: StackOverflowError) {
+        // Damaged tags, as in PhotoStore.rotationDegrees.
         0
     }
 }

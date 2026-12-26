@@ -50,6 +50,23 @@ object DeviceAudioLock {
         if (stopsOnLock(sdkInt)) R.string.devaudio_notif_ended_detail
         else R.string.devaudio_notif_ended_detail_pre35
 
+    /**
+     * What the lock screen says [line] is where the phone hides notification
+     * contents: that the meeting is being saved, which capture ended, that
+     * the recording is paused, or that it runs. Names nothing about the
+     * meeting. Saving comes first: the microphone is already closed then,
+     * whatever the line was.
+     */
+    @StringRes
+    fun publicTitleRes(line: NotificationLine, finishing: Boolean): Int = when {
+        finishing -> R.string.status_finishing
+        line == NotificationLine.DEVICE_AUDIO_ENDED -> R.string.devaudio_notif_ended_public
+        line == NotificationLine.CAPTURE_ENDED -> R.string.services_notif_capture_ended_public
+        // The microphone is off then, and Android's own indicator with it.
+        line == NotificationLine.PAUSED -> R.string.notif_recording_paused
+        else -> R.string.notif_recording
+    }
+
     /** What the ongoing recording notification says, in one line. */
     enum class NotificationLine {
         RECORDING,

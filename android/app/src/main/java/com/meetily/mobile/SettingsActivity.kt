@@ -26,6 +26,8 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.BackupManager
 import com.meetily.mobile.data.DeviceProbe
+import com.meetily.mobile.data.PickedFile
+import com.meetily.mobile.export.ExportFile
 import com.meetily.mobile.licences.ModelTerms
 import com.meetily.mobile.llm.LocalLlm
 import com.meetily.mobile.llm.LocalLlmModels
@@ -1395,7 +1397,7 @@ class SettingsActivity : AppCompatActivity() {
                     dialog.dismiss()
                 }
                 .setNegativeButton(android.R.string.cancel, null)
-                .show()
+                .showSecure() // lists the user's own styles
         }
         whenButton.setOnClickListener {
             val keys = arrayOf("end", "charging")
@@ -1988,7 +1990,8 @@ class SettingsActivity : AppCompatActivity() {
         // Every way out of this question other than a backup written into
         // it removes that file (or says to), so an empty file is never left
         // looking like a backup, which is the failure this reordering
-        // exists to remove.
+        // exists to remove. A file that was there before, picked to be
+        // written over, is left as it is.
         val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.backup_encrypt_yes)
             .setView(container)
@@ -1998,7 +2001,7 @@ class SettingsActivity : AppCompatActivity() {
             .setNegativeButton(android.R.string.cancel) { _, _ -> abandonEncryptedBackup(destination) }
             // Back, or a tap outside: the same as Cancel.
             .setOnCancelListener { abandonEncryptedBackup(destination) }
-            .show()
+            .showSecure() // the passphrase is typed here
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
             val p = pass.text.toString()
             when {
@@ -2019,20 +2022,19 @@ class SettingsActivity : AppCompatActivity() {
     /**
      * The encrypted backup's passphrase was not given: the empty file the
      * picker made for it is deleted, or, when its provider refuses, the
-     * user is told to delete it.
+     * user is told to delete it. A file that holds something was there
+     * before and is kept (ExportFile.isEmpty).
      */
     private fun abandonEncryptedBackup(destination: Uri) {
         pendingEncryptedBackup = null
         val app = applicationContext
         Thread {
-            val removed = deleteDocument(app, destination)
-            runOnUiThread {
-                Toast.makeText(
-                    app,
-                    if (removed) R.string.backup_cancelled else R.string.backup_cancelled_empty,
-                    Toast.LENGTH_LONG
-                ).show()
+            val message = when {
+                !ExportFile.isEmpty(app, destination) -> R.string.backup_cancelled_kept
+                deleteDocument(app, destination) -> R.string.backup_cancelled
+                else -> R.string.backup_cancelled_empty
             }
+            runOnUiThread { Toast.makeText(app, message, Toast.LENGTH_LONG).show() }
         }.start()
     }
 
@@ -2049,12 +2051,14 @@ class SettingsActivity : AppCompatActivity() {
         // still has to be cleared up) once this screen has closed.
         val app = applicationContext
         Thread {
+            var begun = false
             val error = try {
-                app.contentResolver.openOutputStream(uri)?.use {
+                ExportFile.open(app, uri)?.use {
+                    val out = ExportFile.Watched(it) { begun = true }
                     if (passphrase != null) {
-                        BackupManager.exportEncrypted(app, it, passphrase)
+                        BackupManager.exportEncrypted(app, out, passphrase)
                     } else {
-                        BackupManager.export(app, it)
+                        BackupManager.export(app, out)
                     }
                 } ?: throw RuntimeException(app.getString(R.string.platform_error_no_destination))
                 null
@@ -2063,11 +2067,13 @@ class SettingsActivity : AppCompatActivity() {
             }
             // What a failed export wrote is not a backup, yet a plain zip cut
             // short can still restore as if it were whole: it goes, or the
-            // user is told it is incomplete.
-            val removed = error != null && deleteDocument(app, uri)
+            // user is told it is incomplete. When nothing was written, only
+            // an empty file goes: any other was there before.
+            val leftover = error != null && (begun || ExportFile.isEmpty(app, uri))
+            val removed = leftover && deleteDocument(app, uri)
             val message = when {
                 error == null -> app.getString(R.string.backup_done)
-                removed -> app.getString(R.string.backup_failed, error)
+                removed || !leftover -> app.getString(R.string.backup_failed, error)
                 else -> app.getString(R.string.backup_failed_partial, error)
             }
             runOnUiThread {
@@ -2087,8 +2093,8 @@ class SettingsActivity : AppCompatActivity() {
         Thread {
             var error: String? = null
             val encrypted = try {
-                contentResolver.openInputStream(uri)?.use { BackupManager.sniffEncrypted(it) }
-                    ?: false
+                PickedFile.open(this, uri)?.use { BackupManager.sniffEncrypted(it) }
+                    ?: throw RuntimeException(getString(R.string.platform_error_read_failed))
             } catch (e: Exception) {
                 // A file that cannot even be opened is a failure to report,
                 // not a hint that it is unencrypted.
@@ -2130,7 +2136,7 @@ class SettingsActivity : AppCompatActivity() {
                 doRestore(uri, pass.text.toString().toCharArray())
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .showSecure() // the passphrase is typed here
     }
 
     /**
@@ -2145,7 +2151,7 @@ class SettingsActivity : AppCompatActivity() {
         Thread {
             var found: BackupManager.Found? = null
             val error = try {
-                found = contentResolver.openInputStream(uri)?.use {
+                found = PickedFile.open(this, uri)?.use {
                     BackupManager.inspect(this, it, passphrase)
                 } ?: throw RuntimeException(getString(R.string.platform_error_read_failed))
                 null
@@ -2228,7 +2234,7 @@ class SettingsActivity : AppCompatActivity() {
         Thread {
             var result = BackupManager.Restored(0, 0)
             val error = try {
-                result = contentResolver.openInputStream(uri)?.use {
+                result = PickedFile.open(this, uri)?.use {
                     BackupManager.import(this, it, passphrase, found, replaceExisting)
                 } ?: throw RuntimeException(getString(R.string.platform_error_read_failed))
                 // Restored reminders have no alarm armed yet. Those already
@@ -2475,7 +2481,7 @@ class SettingsActivity : AppCompatActivity() {
                 if (name.isNotBlank()) recordEnrollment(name)
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .showSecure() // the person's name is typed here
     }
 
     /**
@@ -2555,7 +2561,7 @@ class SettingsActivity : AppCompatActivity() {
             .setCancelable(false)
             .setPositiveButton(R.string.enroll_start, null)
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .showSecure() // names the person
         val actionButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
             capture.discard()
@@ -2776,7 +2782,7 @@ class SettingsActivity : AppCompatActivity() {
                 dialog.dismiss()
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .showSecure() // a headset is often named after its owner
     }
 
     private fun showDiarizeModelDialog() {

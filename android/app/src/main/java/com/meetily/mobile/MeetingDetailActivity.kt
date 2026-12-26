@@ -37,13 +37,16 @@ import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.Attachment
 import com.meetily.mobile.data.AttachmentStore
 import com.meetily.mobile.data.AudioStore
+import com.meetily.mobile.data.CopyAside
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.PhotoOcr
 import com.meetily.mobile.data.PhotoStore
+import com.meetily.mobile.data.PickedFile
 import com.meetily.mobile.data.QaEntry
 import com.meetily.mobile.data.TranscriptSplitter
 import com.meetily.mobile.export.DocxExport
+import com.meetily.mobile.export.ExportFile
 import com.meetily.mobile.export.MeetingExporter
 import com.meetily.mobile.export.SubtitleExport
 import com.meetily.mobile.llm.IdleHold
@@ -2301,14 +2304,10 @@ class MeetingDetailActivity : AppCompatActivity() {
         // that downloads it while it is read, which froze the screen for as
         // long as that took.
         runCopy(
-            copy = { target ->
-                contentResolver.openInputStream(uri)?.use { input ->
-                    target.outputStream().use { output -> input.copyTo(output) }
-                } ?: throw RuntimeException("cannot open image")
-            },
-            file = file,
+            uri = uri,
+            target = { file },
             failedText = R.string.photo_attach_failed,
-            record = { it.photos.add(file.name) }
+            record = { to, photo -> to.photos.add(photo.name) }
         ) {
             renderPhotos(m)
             ocrPhoto(m, file.name)
@@ -2316,54 +2315,52 @@ class MeetingDetailActivity : AppCompatActivity() {
     }
 
     /**
-     * Runs [copy] on a worker, then [record]s the file on the meeting and
-     * calls [done] back on the main thread. [copy] writes to the file it is
-     * given, a work file aside (CopyAside) that becomes [file] by one rename
-     * once whole: a copy that throws, or that the process does not live to
-     * finish, leaves nothing in the folders a backup reads. If the screen
-     * went away meanwhile (a rotation), the file is still recorded, straight
-     * onto the stored meeting. A meeting deleted while the copy ran would
-     * never name it, so the file goes.
+     * Copies the picked [uri] into the file [target] names on a worker, then
+     * [record]s that file on the meeting and calls [done] back on the main
+     * thread. [target] never runs there. The copy is written aside
+     * and becomes the file by one rename once whole (CopyAside.copy): one
+     * that throws, that the phone has no room for, or that the process does
+     * not live to finish, leaves nothing in the folders a backup reads. If
+     * the screen went away meanwhile (a rotation), the file is still
+     * recorded, straight onto the stored meeting. A meeting deleted while
+     * the copy ran would never name it, so the file goes.
      */
     private fun runCopy(
-        copy: (File) -> Unit,
-        file: File,
+        uri: Uri,
+        target: () -> File,
         failedText: Int,
-        record: (Meeting) -> Unit,
+        record: (Meeting, File) -> Unit,
         done: () -> Unit
     ) {
         val meetingId = meeting?.id ?: return
         val store = this.store
         Toast.makeText(this, R.string.file_copying, Toast.LENGTH_SHORT).show()
         Thread {
-            var work: File? = null
-            val ok = try {
-                val aside = com.meetily.mobile.data.CopyAside.workFileFor(file).also { work = it }
-                copy(aside)
-                if (!aside.renameTo(file)) throw java.io.IOException("not moved into place")
-                true
-            } catch (_: Exception) {
-                work?.delete()
-                file.delete()
-                false
-            }
+            val copied = CopyAside.copy(open = { PickedFile.open(this, uri) }, target = target)
+            val file = copied.file
             runOnUiThread {
                 val m = meeting
                 if (isFinishing || isDestroyed || m == null) {
                     // False when the meeting is gone or the save failed:
                     // either way nothing names the file.
-                    if (ok) SYNC_EXECUTOR.execute { if (!store.mutate(meetingId) { record(it) }) file.delete() }
+                    if (file != null) {
+                        SYNC_EXECUTOR.execute {
+                            if (!store.mutate(meetingId) { record(it, file) }) file.delete()
+                        }
+                    }
                     return@runOnUiThread
                 }
-                if (ok && !store.exists(meetingId)) {
+                if (file != null && !store.exists(meetingId)) {
                     file.delete()
                     Toast.makeText(this, failedText, Toast.LENGTH_SHORT).show()
                     return@runOnUiThread
                 }
-                if (ok) {
-                    record(m)
+                if (file != null) {
+                    record(m, file)
                     persist(m)
                     done()
+                } else if (copied.noSpace) {
+                    Toast.makeText(this, R.string.import_no_space, Toast.LENGTH_LONG).show()
                 } else {
                     Toast.makeText(this, failedText, Toast.LENGTH_SHORT).show()
                 }
@@ -2463,7 +2460,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             com.meetily.mobile.export.ExportTextResources.load(this)
         )
         runExport {
-            contentResolver.openOutputStream(uri)?.use { out ->
+            ExportFile.open(this, uri)?.use { out ->
                 out.write(ics.toByteArray(Charsets.UTF_8))
             } ?: throw RuntimeException(getString(R.string.platform_error_no_destination))
         }
@@ -2531,7 +2528,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         val notices = meetingNotices(m)
         val text = com.meetily.mobile.export.ExportTextResources.load(this)
         runExport {
-            contentResolver.openOutputStream(uri)?.use { out ->
+            ExportFile.open(this, uri)?.use { out ->
                 if (isPdf) {
                     MeetingExporter.writePdf(m, out, notices, text)
                 } else {
@@ -2547,7 +2544,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         val notices = meetingNotices(m)
         val text = com.meetily.mobile.export.ExportTextResources.load(this)
         runExport {
-            contentResolver.openOutputStream(uri)?.use { out ->
+            ExportFile.open(this, uri)?.use { out ->
                 DocxExport.write(m, out, notices, text = text)
             } ?: throw RuntimeException(getString(R.string.platform_error_no_destination))
         }
@@ -2573,7 +2570,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         runExport(done) {
             val cues = SubtitleExport.cues(m.segments)
             val text = if (vtt) SubtitleExport.vtt(cues) else SubtitleExport.srt(cues)
-            contentResolver.openOutputStream(uri)?.use { out ->
+            ExportFile.open(this, uri)?.use { out ->
                 out.write(text.toByteArray(Charsets.UTF_8))
             } ?: throw RuntimeException(getString(R.string.platform_error_no_destination))
         }
@@ -2901,7 +2898,7 @@ class MeetingDetailActivity : AppCompatActivity() {
                 showCustomTemplateMenu()
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .showSecure() // lists the user's own styles
         list.setOnItemClickListener { _, _, which, _ ->
             dialog.dismiss()
             val template = templates[which]
@@ -2930,7 +2927,7 @@ class MeetingDetailActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .showSecure() // lists the user's own styles
     }
 
     private fun showNewTemplateDialog() {
@@ -2972,7 +2969,7 @@ class MeetingDetailActivity : AppCompatActivity() {
                 generateSummary(SummaryTemplates.byKey(this, custom.key))
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .showSecure() // the style's text is typed here
     }
 
     private fun generateSummary(template: SummaryTemplate) {
@@ -4909,44 +4906,23 @@ class MeetingDetailActivity : AppCompatActivity() {
 
     private fun importAttachment(uri: Uri) {
         val m = meeting ?: return
-        val display = attachmentDisplayName(uri)
-        val file = try {
-            AttachmentStore.newFile(this, m.id, display)
-        } catch (_: Exception) {
-            Toast.makeText(this, R.string.attach_failed, Toast.LENGTH_SHORT).show()
-            return
-        }
         // Any file type from any provider: a large video, or a document that
         // Drive downloads while it is read, blocked the main thread for the
-        // whole copy.
+        // whole copy. So did one slow to say what the file is called, so that
+        // is asked off it as well.
+        var display = ""
         runCopy(
-            copy = { target ->
-                contentResolver.openInputStream(uri)?.use { input ->
-                    target.outputStream().use { output -> input.copyTo(output) }
-                } ?: throw RuntimeException("cannot open file")
-                if (target.length() <= 0) throw RuntimeException("empty file")
+            uri = uri,
+            target = {
+                display = PickedFile.displayName(this, uri)
+                    .ifEmpty { getString(R.string.section_files) }
+                AttachmentStore.newFile(this, m.id, display)
             },
-            file = file,
             failedText = R.string.attach_failed,
-            record = { it.attachmentsList.add(Attachment(file.name, display)) }
+            record = { to, file -> to.attachmentsList.add(Attachment(file.name, display)) }
         ) {
             renderAttachments(m)
         }
-    }
-
-    private fun attachmentDisplayName(uri: Uri): String {
-        try {
-            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                val index =
-                    cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                if (index >= 0 && cursor.moveToFirst()) {
-                    val name = cursor.getString(index)
-                    if (!name.isNullOrBlank()) return name
-                }
-            }
-        } catch (_: Exception) {
-        }
-        return uri.lastPathSegment?.substringAfterLast('/') ?: getString(R.string.section_files)
     }
 
     private fun renderAttachments(m: Meeting) {

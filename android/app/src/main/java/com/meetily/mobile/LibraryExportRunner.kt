@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.annotation.MainThread
 import androidx.annotation.WorkerThread
 import com.meetily.mobile.data.MeetingStore
+import com.meetily.mobile.export.ExportFile
 import com.meetily.mobile.export.LibraryExport
 import com.meetily.mobile.summarize.AiDisclaimers
 import java.time.ZoneId
@@ -266,7 +267,7 @@ object LibraryExportRunner {
                         val notices = AiDisclaimers.texts(app, AiDisclaimers.categories(meeting))
                         val name = LibraryExport.fileName(meeting, zone, taken)
                         val text = LibraryExport.document(meeting, notices, zone, exportText)
-                        if (writeFile(resolver, folder, name, text)) {
+                        if (writeFile(app, folder, name, text)) {
                             written++
                             failuresInARow = 0
                         } else {
@@ -335,21 +336,28 @@ object LibraryExportRunner {
     /**
      * Creates [name] in [folder] and writes [text] into it. A file created
      * but not filled is deleted again, so a failure leaves nothing behind.
+     * One that could not be opened and holds something is not the one just
+     * created, whatever the provider said, and is kept.
      */
     @WorkerThread
-    private fun writeFile(resolver: ContentResolver, folder: Uri, name: String, text: String): Boolean {
+    private fun writeFile(app: Context, folder: Uri, name: String, text: String): Boolean {
+        val resolver = app.contentResolver
         val document = try {
             DocumentsContract.createDocument(resolver, folder, MIME_TYPE, name)
         } catch (_: Exception) {
             null
         } ?: return false
+        var opened = false
         return try {
-            val out = resolver.openOutputStream(document) ?: throw java.io.IOException("no stream")
+            val out = ExportFile.open(app, document) ?: throw java.io.IOException("no stream")
+            opened = true
             out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
             true
         } catch (_: Exception) {
             try {
-                DocumentsContract.deleteDocument(resolver, document)
+                if (opened || ExportFile.isEmpty(app, document)) {
+                    DocumentsContract.deleteDocument(resolver, document)
+                }
             } catch (_: Exception) {
             }
             false

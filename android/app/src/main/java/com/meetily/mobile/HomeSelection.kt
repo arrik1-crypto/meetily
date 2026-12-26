@@ -17,6 +17,7 @@ import com.meetily.mobile.data.AudioStore
 import com.meetily.mobile.data.BulkActions
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
+import com.meetily.mobile.export.ExportFile
 import com.meetily.mobile.export.MeetingExporter
 import com.meetily.mobile.summarize.AiDisclaimers
 import java.util.concurrent.Executors
@@ -429,7 +430,7 @@ class HomeSelection(
             val result = try {
                 val store = MeetingStore(app)
                 var written = 0
-                val raw = app.contentResolver.openOutputStream(uri)
+                val raw = ExportFile.open(app, uri)
                     ?: throw java.io.IOException(app.getString(R.string.platform_error_no_destination))
                 val text = com.meetily.mobile.export.ExportTextResources.load(app)
                 java.util.zip.ZipOutputStream(java.io.BufferedOutputStream(raw)).use { zip ->

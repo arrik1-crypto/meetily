@@ -15,6 +15,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.meetily.mobile.data.CompleteActionItem
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
+import com.meetily.mobile.export.ExportFile
 import com.meetily.mobile.export.TaskExport
 import com.meetily.mobile.reminders.Reminders
 import com.meetily.mobile.summarize.AiDisclaimers
@@ -201,7 +202,7 @@ class FollowUpsActivity : AppCompatActivity() {
             }
             val ics = TaskExport.ics(items, System.currentTimeMillis(), texts)
             val error = try {
-                contentResolver.openOutputStream(uri)?.use { out ->
+                ExportFile.open(this, uri)?.use { out ->
                     out.write(ics.toByteArray(Charsets.UTF_8))
                 } ?: throw RuntimeException(getString(R.string.platform_error_no_destination))
                 null

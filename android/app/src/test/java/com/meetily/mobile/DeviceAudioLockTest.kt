@@ -1,14 +1,17 @@
 package com.meetily.mobile
 
 import com.meetily.mobile.DeviceAudioLock.NotificationLine
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * Device-audio capture and the lock screen: when the warning is shown, and
- * what the ongoing notification says once Android has ended the capture.
+ * Device-audio capture and the lock screen: when the warning is shown, what
+ * the ongoing notification says once Android has ended the capture, and what
+ * it says on a lock screen that hides notification contents.
  */
 class DeviceAudioLockTest {
 
@@ -115,5 +118,105 @@ class DeviceAudioLockTest {
                 sdkInt = 35, captureEnded = true
             )
         )
+    }
+
+    // --- A lock screen that hides notification contents ---------------------------
+
+    @Test
+    fun aPausedRecordingSaysSoWhereContentsAreHidden() {
+        // The microphone is off during a pause: "Recording in progress" would
+        // contradict Android's own indicator.
+        assertEquals(
+            R.string.notif_recording_paused,
+            DeviceAudioLock.publicTitleRes(NotificationLine.PAUSED, finishing = false)
+        )
+    }
+
+    @Test
+    fun onlyAPauseIsCalledOneThere() {
+        fun title(line: NotificationLine) = DeviceAudioLock.publicTitleRes(line, finishing = false)
+        assertEquals(R.string.notif_recording, title(NotificationLine.RECORDING))
+        assertEquals(R.string.notif_recording, title(NotificationLine.DEVICE_AUDIO_LIVE))
+        // Still recording: a quiet room can look like a dead microphone.
+        assertEquals(R.string.notif_recording, title(NotificationLine.MIC_NO_SIGNAL))
+        // Nothing can be resumed after these.
+        assertEquals(
+            R.string.devaudio_notif_ended_public, title(NotificationLine.DEVICE_AUDIO_ENDED)
+        )
+        assertEquals(
+            R.string.services_notif_capture_ended_public, title(NotificationLine.CAPTURE_ENDED)
+        )
+    }
+
+    @Test
+    fun savingIsSaidThereWhateverTheLineWas() {
+        // Finish can be tapped during a pause.
+        for (line in NotificationLine.entries) {
+            assertEquals(
+                "$line", R.string.status_finishing,
+                DeviceAudioLock.publicTitleRes(line, finishing = true)
+            )
+        }
+    }
+
+    /** Unit tests run from the module directory; the others are fallbacks. */
+    private fun source(name: String): String {
+        val path = "src/main/java/com/meetily/mobile/$name"
+        val candidates = listOf(path, "app/$path", "android/app/$path")
+        return candidates.map(::File).firstOrNull { it.exists() }?.readText()
+            ?: run {
+                fail("$path not found from ${File(".").absolutePath}")
+                throw IllegalStateException()
+            }
+    }
+
+    /** What builds the version for such a lock screen that is called [name]. */
+    private fun version(name: String): String {
+        val service = source("RecordingService.kt")
+        val header = "private fun $name("
+        assertTrue(header, header in service)
+        return service.substringAfter(header).substringBefore("\n    private fun ")
+    }
+
+    @Test
+    fun everyLockScreenVersionTakesItsWordsFromThere() {
+        // The whole line, so that nothing is added to them.
+        val title = ".setContentTitle(getString(publicTitleRes(line)))\n"
+        val words = mapOf(
+            "classicPublicVersion" to title,
+            "livePublicVersion" to title,
+            "publicContentView" to "else getString(publicTitleRes(line))\n"
+        )
+        for ((name, line) in words) {
+            val version = version(name)
+            assertTrue(version, line in version)
+            // No words of its own, nor the pause a second time under the title.
+            assertFalse(version, "R.string.notif_recording" in version)
+            assertFalse(version, "R.string.status_paused" in version)
+            // Nor the meeting's name, which the full notification shows.
+            assertFalse(version, Regex("\\btitle\\b").containsMatchIn(version))
+        }
+        val service = source("RecordingService.kt")
+        assertTrue("DeviceAudioLock.publicTitleRes(line, finishing)" in service)
+        assertTrue(".setContentTitle(title.ifBlank {" in service)
+    }
+
+    @Test
+    fun aMarkIsAnsweredThereToo() {
+        val answered = "if (markOffered && confirmation != null) "
+        val live = version("livePublicVersion")
+        assertTrue(live, "${answered}builder.setContentText(confirmation)\n" in live)
+        // The classic one, whose content view this is.
+        val content = version("publicContentView")
+        assertTrue(content, "${answered}confirmation\n" in content)
+    }
+
+    @Test
+    fun theClockRunsThereOnlyWhileSomethingIsRecorded() {
+        val live = version("livePublicVersion")
+        val recording = live.indexOf("if (!ended && !paused && !finishing) {\n")
+        assertTrue(live, recording >= 0)
+        assertTrue(live, live.indexOf("builder.setUsesChronometer(true)\n") > recording)
+        assertEquals(live, 1, live.split("setUsesChronometer(").size - 1)
     }
 }
