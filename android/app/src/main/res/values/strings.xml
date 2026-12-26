@@ -895,7 +895,7 @@
     <string name="setting_mute_sounds">Mute recognizer chime while recording</string>
     <string name="setting_mute_sounds_desc">Silences the speech recognizer\'s repeating start/stop chime by muting media, notification, and system sounds during recording (restored when you pause or finish). Turn this off if you need to hear audio from the phone while recording, e.g. a call on speaker.</string>
     <string name="setting_use_llm">Use an LLM for summaries</string>
-    <string name="setting_use_llm_desc">Sends the transcript to an OpenAI-compatible endpoint you control — e.g. Ollama on your computer (http://YOUR_PC_IP:11434/v1), Groq, or OpenRouter. As far as the feature you use needs them, it also sends your notes, text read from photos, highlights, summaries, open action items with their owners, attendee names, tags, titles and dates, and your questions with earlier answers. Ask your library, the pre-meeting brief and the weekly digest send these from several meetings. When off, a fully offline on-device summarizer is used.</string>
+    <string name="setting_use_llm_desc">Sends the transcript to an OpenAI-compatible endpoint you control — e.g. Ollama on your computer (http://YOUR_PC_IP:11434/v1), Groq, or OpenRouter. As far as the feature you use needs them, it also sends your notes, text read from photos, highlights, summaries, open action items with their owners, attendee names, your own name, tags, titles and dates, and your questions with earlier answers. Ask your library, the pre-meeting brief and the weekly digest send these from several meetings. When off, a fully offline on-device summarizer is used.</string>
     <string name="setting_llm_url_hint">Base URL (e.g. http://192.168.1.100:11434/v1)</string>
     <string name="setting_llm_model_hint">Model (e.g. llama3.1)</string>
     <string name="setting_llm_key_hint">API key (leave empty for Ollama)</string>
@@ -1000,10 +1000,10 @@
     <!-- Consent to automatic summaries and titles, given for one address.
          %1$s is the endpoint's host. -->
     <string name="auto_summary_endpoint_title">Send every meeting to %1$s?</string>
-    <string name="auto_summary_endpoint_body">An automatic summary sends the transcript of every meeting to %1$s with no further prompting, along with the speakers\' names, your notes, text read from photos, highlights and attendee names. This answer is for that address only: Recap asks again if the address changes. Summaries stay on the phone only with the on-device engine.</string>
+    <string name="auto_summary_endpoint_body">An automatic summary sends the transcript of every meeting to %1$s with no further prompting, along with the speakers\' names, your notes, text read from photos, highlights, attendee names and, for the Note to Self style, your own name. This answer is for that address only: Recap asks again if the address changes. Summaries stay on the phone only with the on-device engine.</string>
     <string name="auto_summary_endpoint_yes">Send automatically</string>
     <string name="auto_title_endpoint_title">Improve titles with %1$s?</string>
-    <string name="auto_title_endpoint_body">Meetings are named on the phone either way. Improving those names sends the transcript of each meeting to %1$s with no further prompting, along with the speakers\' names and your notes. This answer is for that address only. It also holds for automatic summaries if you turn them on, which send text read from photos, highlights and attendee names as well.</string>
+    <string name="auto_title_endpoint_body">Meetings are named on the phone either way. Improving those names sends the transcript of each meeting to %1$s with no further prompting, along with the speakers\' names and your notes. This answer is for that address only. It also holds for automatic summaries if you turn them on, which send text read from photos, highlights, attendee names and, for the Note to Self style, your own name as well.</string>
     <string name="auto_title_endpoint_no">Keep on device</string>
     <!-- The automatic summaries question asked by Save: turns automatic
          summaries off and saves the rest ("Cancel" would read as cancelling

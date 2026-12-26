@@ -8,6 +8,7 @@ import com.meetily.mobile.data.TranscriptSegment
 import com.meetily.mobile.diag.CrashLog
 import com.meetily.mobile.llm.EngineRun
 import com.meetily.mobile.summarize.LlmClient
+import com.meetily.mobile.summarize.SummaryTemplates
 import com.meetily.mobile.summarize.WeeklyDigest
 import com.meetily.mobile.whisper.VoiceProfileStore
 import java.io.File
@@ -108,11 +109,18 @@ class DisclosureTextsTest {
         val said = string("setting_use_llm_desc")
         // Text read from a meeting's photos goes out with its notes (SummaryService).
         assertSays(said, "text read from photos")
+        assertTrue("MYSELF" in noteToSelf.llmInstructions)
+        assertSays(said, "your own name")
         assertSays(said, "from several meetings")
         for (kept in listOf("http://YOUR_PC_IP:11434/v1", "Groq", "OpenRouter", "When off, a fully offline")) {
             assertSays(said, kept)
         }
     }
+
+    /** Note to Self is written for the user by name (SummaryTemplates.personalised). */
+    private val noteToSelf = SummaryTemplates.personalised(
+        SummaryTemplates.ALL.single { it.key == "note_to_self" }, "MYSELF"
+    )
 
     /** The one request [ask] sends to an endpoint saved, confirmed and in use. */
     private fun sent(ask: (String, EngineRun) -> Unit): String = FakeEndpoint().use { endpoint ->
@@ -128,7 +136,7 @@ class DisclosureTextsTest {
             sent { address, run ->
                 LlmClient.summarize(
                     address, "key", "m", true, run, "SPEAKER: SPOKEN", "NOTED",
-                    attendees = listOf("ATTENDEE"), highlights = listOf("STARRED")
+                    attendees = listOf("ATTENDEE"), highlights = listOf("STARRED"), template = noteToSelf
                 )
             },
             mapOf(
@@ -136,9 +144,11 @@ class DisclosureTextsTest {
                 "SPEAKER" to "the speakers' names",
                 "NOTED" to "your notes",
                 "STARRED" to "highlights",
-                "ATTENDEE" to "attendee names"
+                "ATTENDEE" to "attendee names",
+                "MYSELF" to "for the Note to Self style, your own name"
             )
         )
+        assertEquals("Note to Self", string("template_note_to_self"))
         // Text read from a meeting's photos goes out with its notes (SummaryService).
         assertSays(summaries, "text read from photos")
         val titles = string("auto_title_endpoint_body")
@@ -162,7 +172,9 @@ class DisclosureTextsTest {
             assertTrue(settings.autoSummaryAllowed && settings.autoTitleAllowed)
         }
         assertSays(titles, "It also holds for automatic summaries")
-        for (more in listOf("text read from photos", "highlights", "attendee names")) assertSays(titles, more)
+        for (more in listOf("text read from photos", "highlights", "attendee names", "your own name")) {
+            assertSays(titles, more)
+        }
     }
 
     @Test
