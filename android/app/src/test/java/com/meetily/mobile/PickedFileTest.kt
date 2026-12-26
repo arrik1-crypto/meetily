@@ -65,6 +65,9 @@ class PickedFileTest {
         assertTrue(name, check >= 0)
         assertTrue(name, name.indexOf("context.contentResolver.query(uri, ") > check)
         assertEquals(1, count(source("data/PickedFile.kt"), ".query("))
+        // What it is told is what the file is called.
+        assertTrue(name, "row.getColumnIndex(OpenableColumns.DISPLAY_NAME)" in name)
+        assertTrue(name, "if (name >= 0 && row.moveToFirst()) row.getString(name) else null" in name)
     }
 
     @Test
@@ -101,7 +104,10 @@ class PickedFileTest {
         val attach = body(detail, "private fun importAttachment(uri: Uri)")
         val target = between(attach, "            target = {\n", "\n            },\n")
         assertTrue(target, "display = PickedFile.displayName(this, uri)" in target)
+        assertTrue(target, ".ifEmpty { getString(R.string.section_files) }" in target)
         assertTrue(target, "AttachmentStore.newFile(this, m.id, display)" in target)
+        // It is recorded, and shown, under that name.
+        assertTrue(attach, "to.attachmentsList.add(Attachment(file.name, display))" in attach)
         val copy = body(detail, "private fun runCopy(")
         val thread = copy.indexOf("Thread {")
         assertTrue(copy, thread >= 0)
@@ -114,6 +120,10 @@ class PickedFileTest {
     fun aCopyThePhoneHasNoRoomForSaysSo() {
         val copy = body(source("MeetingDetailActivity.kt"), "private fun runCopy(")
         assertTrue(copy, "R.string.import_no_space" in between(copy, "else if (copied.noSpace) {", "}"))
+        // It names no room of its own (above), so this is what it gets.
+        assertTrue(
+            "meterFor: (File?) -> ImportSpace.Meter = ImportSpace::meterFor\n" in source("data/CopyAside.kt")
+        )
     }
 
     @Test

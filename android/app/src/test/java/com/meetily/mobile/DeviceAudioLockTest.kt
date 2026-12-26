@@ -170,18 +170,53 @@ class DeviceAudioLockTest {
             }
     }
 
+    /** What builds the version for such a lock screen that is called [name]. */
+    private fun version(name: String): String {
+        val service = source("RecordingService.kt")
+        val header = "private fun $name("
+        assertTrue(header, header in service)
+        return service.substringAfter(header).substringBefore("\n    private fun ")
+    }
+
     @Test
     fun everyLockScreenVersionTakesItsWordsFromThere() {
-        val service = source("RecordingService.kt")
-        for (name in listOf("classicPublicVersion", "livePublicVersion", "publicContentView")) {
-            val header = "private fun $name("
-            assertTrue(header, header in service)
-            val version = service.substringAfter(header).substringBefore("\n    private fun ")
-            assertTrue(version, "getString(publicTitleRes(line))" in version)
+        // The whole line, so that nothing is added to them.
+        val title = ".setContentTitle(getString(publicTitleRes(line)))\n"
+        val words = mapOf(
+            "classicPublicVersion" to title,
+            "livePublicVersion" to title,
+            "publicContentView" to "else getString(publicTitleRes(line))\n"
+        )
+        for ((name, line) in words) {
+            val version = version(name)
+            assertTrue(version, line in version)
             // No words of its own, nor the pause a second time under the title.
             assertFalse(version, "R.string.notif_recording" in version)
             assertFalse(version, "R.string.status_paused" in version)
+            // Nor the meeting's name, which the full notification shows.
+            assertFalse(version, Regex("\\btitle\\b").containsMatchIn(version))
         }
+        val service = source("RecordingService.kt")
         assertTrue("DeviceAudioLock.publicTitleRes(line, finishing)" in service)
+        assertTrue(".setContentTitle(title.ifBlank {" in service)
+    }
+
+    @Test
+    fun aMarkIsAnsweredThereToo() {
+        val answered = "if (markOffered && confirmation != null) "
+        val live = version("livePublicVersion")
+        assertTrue(live, "${answered}builder.setContentText(confirmation)\n" in live)
+        // The classic one, whose content view this is.
+        val content = version("publicContentView")
+        assertTrue(content, "${answered}confirmation\n" in content)
+    }
+
+    @Test
+    fun theClockRunsThereOnlyWhileSomethingIsRecorded() {
+        val live = version("livePublicVersion")
+        val recording = live.indexOf("if (!ended && !paused && !finishing) {\n")
+        assertTrue(live, recording >= 0)
+        assertTrue(live, live.indexOf("builder.setUsesChronometer(true)\n") > recording)
+        assertEquals(live, 1, live.split("setUsesChronometer(").size - 1)
     }
 }

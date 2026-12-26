@@ -31,6 +31,8 @@ class ExportFileTest {
     private val before = "the export before this one, which was longer"
     private val after = "this export"
 
+    private val refuses: (RandomAccessFile) -> Unit = { throw IOException("cannot be shortened") }
+
     /** The document as the export before left it. */
     private fun document(): File = folder.newFile().apply { writeText(before) }
 
@@ -46,8 +48,8 @@ class ExportFileTest {
         private val refusal: (String) -> Exception? = { FileNotFoundException("mode $it") },
         /** Whether it empties the file when the mode asks for that. */
         private val cuts: Boolean = true,
-        /** Whether the file can be shortened once it is open. */
-        private val shortens: Boolean = true
+        /** What comes of shortening the file once it is open. */
+        private val shorten: (RandomAccessFile) -> Unit = { it.setLength(0) }
     ) {
         val asked = ArrayList<String>()
         val opened = ArrayList<Document>()
@@ -58,20 +60,21 @@ class ExportFileTest {
                 refusal(mode)?.let { throw it }
                 return null
             }
-            return Document(file, cuts && 't' in mode, shortens).also { opened.add(it) }
+            return Document(file, cuts && 't' in mode, shorten).also { opened.add(it) }
         }
     }
 
-    private class Document(file: File, cut: Boolean, private val shortens: Boolean) : ExportFile.Opened {
+    private class Document(
+        file: File,
+        cut: Boolean,
+        private val shorten: (RandomAccessFile) -> Unit
+    ) : ExportFile.Opened {
         private val raw = RandomAccessFile(file, "rw").apply { if (cut) setLength(0) }
         var closed = false
             private set
 
         override fun size(): Long = raw.length()
-        override fun empty() {
-            if (!shortens) throw IOException("cannot be shortened")
-            raw.setLength(0)
-        }
+        override fun empty() = shorten(raw)
 
         override fun stream(): OutputStream = object : OutputStream() {
             override fun write(b: Int) = raw.write(b)
@@ -141,13 +144,16 @@ class ExportFileTest {
 
     @Test
     fun aFileThatCannotBeEmptiedIsRefusedAndStaysAsItWas() {
-        for (takes in listOf(setOf("w"), setOf("rwt", "w"), setOf("wt", "rwt", "w"))) {
-            val file = document()
-            val provider = Provider(file, takes, cuts = false, shortens = false)
-            assertNull(ExportFile.openEmpty(provider::open))
-            assertEquals(before, file.readText())
-            assertEquals(takes.size, provider.opened.size)
-            assertTrue(provider.opened.all { it.closed })
+        // Its provider says so, or says nothing and the old bytes are there.
+        for (shorten in listOf<(RandomAccessFile) -> Unit>(refuses, {})) {
+            for (takes in listOf(setOf("w"), setOf("rwt", "w"), setOf("wt", "rwt", "w"))) {
+                val file = document()
+                val provider = Provider(file, takes, cuts = false, shorten = shorten)
+                assertNull(ExportFile.openEmpty(provider::open))
+                assertEquals(before, file.readText())
+                assertEquals(takes.size, provider.opened.size)
+                assertTrue(provider.opened.all { it.closed })
+            }
         }
     }
 
@@ -155,7 +161,7 @@ class ExportFileTest {
     fun aFileThatCannotBeShortenedButIsEmptyIsWritten() {
         // The document the picker has just made.
         val file = folder.newFile()
-        val provider = Provider(file, takes = setOf("w"), shortens = false)
+        val provider = Provider(file, takes = setOf("w"), shorten = refuses)
         export(provider)
         assertEquals(after, file.readText())
     }
@@ -222,7 +228,10 @@ class ExportFileTest {
     @Test
     fun aStatedSizeSettlesItWithoutReading() {
         for (size in listOf(1L, 22L, Long.MAX_VALUE)) {
-            assertFalse(isEmpty(size) { throw AssertionError("read a document of $size bytes") })
+            // Noted, not thrown: what a read throws only means "cannot be read".
+            var read = false
+            assertFalse(isEmpty(size) { read = true; -1 })
+            assertFalse("read a document of $size bytes", read)
         }
     }
 
@@ -268,6 +277,11 @@ class ExportFileTest {
         out.write('3'.code)
         out.write("x45x".toByteArray(), 1, 2)
         assertEquals("PK345", file.toString("UTF-8"))
+        // Also when that is written on its own.
+        begun = false
+        ExportFile.Watched(file) { begun = true }.write('6'.code)
+        assertTrue(begun)
+        assertEquals("PK3456", file.toString("UTF-8"))
 
         // An encrypted backup turned down for its passphrase has written nothing.
         begun = false
@@ -400,5 +414,31 @@ class ExportFileTest {
         assertTrue(isEmpty, looked >= 0)
         assertTrue(isEmpty, isEmpty.indexOf("resolver.query(") > looked)
         assertTrue(isEmpty, isEmpty.indexOf("PickedFile.open(context, uri)") > looked)
+    }
+
+    @Test
+    fun theRulesAreToldWhatTheDocumentItselfSays() {
+        // The half that needs Android; the rules themselves are tested above.
+        val file = source("export/ExportFile.kt")
+        val open = body(file, "fun open(context: Context, uri: Uri)")
+        assertTrue(
+            open, "openEmpty { mode -> resolver.openFileDescriptor(uri, mode)?.let { Descriptor(it) } }" in open
+        )
+        // The file's own size, the file itself shortened, and a stream that
+        // closes it, which is when its app is given the whole of it.
+        val opened = body(file, "private class Descriptor(private val pfd: ParcelFileDescriptor) : Opened {\n")
+        assertEquals(
+            listOf(
+                "override fun size(): Long = pfd.statSize",
+                "override fun empty() = Os.ftruncate(pfd.fileDescriptor, 0L)",
+                "override fun stream(): OutputStream = ParcelFileDescriptor.AutoCloseOutputStream(pfd)",
+                "override fun close() = pfd.close()"
+            ),
+            opened.lines().map { it.trim() }
+        )
+        // No size stated is not a size of 0, and a byte counts only once read.
+        val isEmpty = body(file, "fun isEmpty(context: Context, uri: Uri)")
+        assertTrue(isEmpty, "row.moveToFirst() && !row.isNull(size)) row.getLong(size) else null" in isEmpty)
+        assertTrue(isEmpty, "firstByte = { PickedFile.open(context, uri)?.use { it.read() } }" in isEmpty)
     }
 }

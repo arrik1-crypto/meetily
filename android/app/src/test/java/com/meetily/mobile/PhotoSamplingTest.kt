@@ -50,6 +50,9 @@ class PhotoSamplingTest {
             65_535 to 439, 335 to 65_535, 439 to 100_000, 1_000_000 to 671,
             1 to Int.MAX_VALUE, Int.MAX_VALUE to Int.MAX_VALUE
         )
+        // The smallest that is refused, of 4096 pixels a row.
+        assertTrue(bytes(4096, 3201, 1) > refusedAbove)
+        assertEquals(2, PhotoSampling.withinLimit(4096, 3201, 1))
         // A thumbnail is 84dp square, on screens of density 2 to 4.
         for (side in listOf(168, 220, 252, 294, 336)) {
             for ((w, h) in odd) {
