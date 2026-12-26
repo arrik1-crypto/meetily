@@ -9,6 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /** Which network a plain http LAN address is reached through, and how it is told apart. */
 class NetworkIdentityTest {
@@ -287,6 +288,23 @@ class NetworkIdentityTest {
             "route|fd12:3456:0:0:0:0:0:0/64|gw=$router6|wifi",
             NetworkIdentity.describe(listOf(tunnel, under), ip("fe80::5"))
         )
+    }
+
+    /** The description can only be as good as what the phone's networks hand over to it. */
+    @Test
+    fun everyNetworkAddressRouteAndGatewayIsHandedOver() {
+        val path = "src/main/java/com/meetily/mobile/security/EndpointTrust.kt"
+        val code = listOf(path, "app/$path").map(::File).first { it.exists() }.readText()
+        for (line in listOf(
+            "            val all = (cm.allNetworks.toList() + listOfNotNull(active)).distinct()\n" +
+                "            all.mapNotNull { network -> describeNetwork(cm, network, network == active) }\n",
+            "        val links = properties.linkAddresses.map {\n" +
+                "            NetworkIdentity.Link(it.address.address, it.prefixLength)\n        }\n",
+            "        val routes = properties.routes.map { route ->\n",
+            "                route.gateway?.address,\n"
+        )) {
+            assertTrue(line, code.contains(line))
+        }
     }
 
     /** What phones hold already: another value here would ask every one of those users again. */

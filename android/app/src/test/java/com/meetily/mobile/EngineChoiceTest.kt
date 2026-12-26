@@ -217,6 +217,23 @@ class EngineChoiceTest {
     }
 
     @Test
+    fun aTapChoosesAndTheScreenShowsWhatIsChosen() {
+        // The engine tapped: with nothing or the other one chosen, the toggle
+        // would show the device while the endpoint stays in use.
+        assertTrue(
+            body("    private fun setUpLlmEngine() {").contains(
+                "engineChoice.choose(onDevice = checkedId == R.id.engineLocal)\n            applyEngineVisibility()\n"
+            )
+        )
+        assertTrue(
+            body("    private fun showEngine() {")
+                .contains("if (engineChoice.onDevice) R.id.engineLocal else R.id.engineEndpoint\n")
+        )
+        // The first-run setup can store the on-device engine behind this screen.
+        assertTrue(body("    private fun showOnDeviceAiEnabled() {").lines().contains("        showEngine()"))
+    }
+
+    @Test
     fun saveStoresTheEngineBeforeTheAnswerAboutIt() {
         val persist = body("    private fun persistAll(plan: SavePlan) {")
         val engine = persist.indexOf("engineChoice.save()")
@@ -224,15 +241,27 @@ class EngineChoiceTest {
         assertTrue(engine < persist.indexOf("settings.saveEndpoint("))
         // Save is the only one that does.
         assertEquals(2, screen.split("engineChoice.save()").size)
-        // Its questions go by the engine on the screen.
-        for (step in listOf(
-            "    private fun beginSave() {", "    private fun checkPlainHttp(plan: SavePlan) {",
-            "    private fun checkCertificate(plan: SavePlan) {",
-            "    private fun askLocalNetworkAfterSave(): Boolean {", "    private fun applyEngineVisibility() {"
+        // Its questions go by the engine on the screen, and none is left out for the endpoint.
+        for ((step, asks) in listOf(
+            "    private fun beginSave() {" to "val keyVisible = useLlmSwitch.isChecked && !engineChoice.onDevice\n",
+            "    private fun checkPlainHttp(plan: SavePlan) {" to
+                "if (!useLlmSwitch.isChecked || engineChoice.onDevice ||\n",
+            "    private fun checkCertificate(plan: SavePlan) {" to
+                "val inUse = useLlmSwitch.isChecked && !engineChoice.onDevice\n",
+            "    private fun askLocalNetworkAfterSave(): Boolean {" to
+                "if (!settings.useLlm || engineChoice.onDevice) return false\n",
+            "    private fun applyEngineVisibility() {" to "val local = engineChoice.onDevice\n"
         )) {
-            assertTrue(step, body(step).contains("engineChoice.onDevice"))
+            assertTrue(step, body(step).contains(asks))
         }
-        assertTrue(body("    private fun askAutoSend(plan: SavePlan) {").contains("engineChoice.autoSendQuestion("))
+        // The last one, about the switches as they are and the consent as stored.
+        assertTrue(
+            body("    private fun askAutoSend(plan: SavePlan) {").contains(
+                "engineChoice.autoSendQuestion(\n" +
+                    "            summaries.isChecked, titles.isChecked, useLlmSwitch.isChecked,\n" +
+                    "            settings.autoSendGranted, settings.autoSendOrigin, origin?.key\n        )\n"
+            )
+        )
         // While the endpoint waits for Save, the switches neither ask nor grant.
         for (switch in listOf(
             "    private fun confirmEndpointSummaries(): Boolean {", "    private fun confirmEndpointTitles() {"

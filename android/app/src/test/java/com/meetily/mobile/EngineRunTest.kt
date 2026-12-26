@@ -237,6 +237,9 @@ class EngineRunTest {
         for (entry in entries) {
             assertTrue(entry.groupValues[1], entry.groupValues[2].contains("\n        engine: EngineRun,\n"))
         }
+        // How much goes into one question (seven places) and who answers it
+        // (one) go by the run.
+        assertEquals(8, Regex("""\bengine\.onDevice\b""").findAll(text).count())
         // One place answers on the phone and one goes to the endpoint.
         assertEquals(1, Regex("""LocalLlm\.chat\(""").findAll(text).count())
         val chat = text.substringAfter("    private fun chat(").substringBefore("\n    }\n")
@@ -264,10 +267,42 @@ class EngineRunTest {
         assertTrue(start.contains("chargingOnly && currentMode == MODE_SUMMARY && engine.onDevice"))
         assertTrue(service.contains("useLlm, engine.onDevice, settings.localLlmModel, settings.llmModel"))
         assertTrue(service.contains("val endpointUsed = useLlm && !engine.onDevice"))
+        assertTrue(source("AiReport.kt").contains("            onDevice = engine.onDevice,\n"))
         // A title is asked for unprompted: the run and its consent are read together.
         val title = source("MeetingDetailActivity.kt").substringAfter("private fun maybeAutoTitle(")
             .substringBefore("Thread {")
         assertNotNull(title)
         assertTrue(title.indexOf("if (settings.autoTitleAllowed) {") in 0 until title.indexOf("EngineRun.begin(this)"))
+    }
+
+    /**
+     * What a failed run leaves in the meeting. The words of an error from an
+     * endpoint can hold the key, the address or what the server said; those
+     * of the phone cannot.
+     */
+    @Test
+    fun aMeetingKeepsNoWordsOfAnEndpoint() {
+        val ask = source("MeetingDetailActivity.kt").substringAfter("    private fun sendQuestion() {")
+            .substringBefore("\n    }\n")
+        assertTrue(
+            ask.contains(
+                "val why = LocalNetworkUi.savedFailureText(this, e)\n" +
+                    "                    ?: if (engine.onDevice) {\n" +
+                    "                        e.message\n" +
+                    "                    } else {\n" +
+                    "                        LocalNetworkUi.endpointFailedText(this, baseUrl)\n"
+            )
+        )
+        assertEquals("nothing else of the error", 1, ask.split("e.message").size - 1)
+        val summary = source("SummaryService.kt").substringAfter("    private fun runGeneration(")
+            .substringBefore("\n    }\n")
+        assertTrue(
+            summary.contains(
+                "localNetworkText = LocalNetworkUi.savedFailureText(this, e)\n" +
+                    "                    ?: if (endpointUsed) {\n" +
+                    "                        LocalNetworkUi.endpointFailedText(this, settings.llmBaseUrl)\n"
+            )
+        )
+        assertTrue(summary.contains("?: (if (endpointUsed) null else e.message)\n"))
     }
 }
