@@ -42,8 +42,9 @@ object NotesRenderer {
                     }
                 )
                 is NotesMarkdown.Block.Bullet -> container.addView(
-                    textView(context, null).apply {
-                        text = SpannableStringBuilder("•  ").append(inline(block.text))
+                    textView(
+                        context, SpannableStringBuilder("•  ").append(inline(block.text))
+                    ).apply {
                         setPadding(dp(context, 6), dp(context, 2), 0, dp(context, 2))
                     }
                 )
@@ -66,8 +67,7 @@ object NotesRenderer {
                             }
                         )
                         addView(
-                            textView(context, null).apply {
-                                text = inline(block.text)
+                            textView(context, inline(block.text)).apply {
                                 // The checkbox carries this text as its name;
                                 // read here as well, each item is heard twice.
                                 importantForAccessibility =
@@ -81,8 +81,7 @@ object NotesRenderer {
                     }
                 )
                 is NotesMarkdown.Block.Para -> container.addView(
-                    textView(context, null).apply {
-                        text = inline(block.text)
+                    textView(context, inline(block.text)).apply {
                         setPadding(0, dp(context, 2), 0, dp(context, 2))
                     }
                 )
@@ -102,9 +101,9 @@ object NotesRenderer {
 
     private fun inline(text: String): CharSequence = MarkdownSpans.inline(text)
 
-    private fun textView(context: Context, text: String?, bold: Boolean = false): TextView =
+    private fun textView(context: Context, text: CharSequence, bold: Boolean = false): TextView =
         TextView(context).apply {
-            if (text != null) this.text = text
+            ModelText.show(this, text)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             if (bold) setTypeface(typeface, Typeface.BOLD)
             val color = TypedValue()

@@ -51,8 +51,14 @@ object NotesMarkdown {
         var runs = 0
         for ((index, raw) in lines.withIndex()) {
             val line = raw.trim()
+            if (line.isEmpty()) {
+                if (blocks.isNotEmpty() && blocks.last() != Block.Gap) {
+                    blocks.add(Block.Gap)
+                }
+                continue
+            }
             runs += styledRuns(line.removePrefix("* "))
-            if (line.isNotEmpty() && (blocks.size >= MAX_BLOCKS || runs > MAX_RUNS)) {
+            if (blocks.size >= MAX_BLOCKS || runs > MAX_RUNS) {
                 blocks.add(
                     Block.Rest(lines.subList(index, lines.size).joinToString("\n").trimEnd())
                 )
@@ -60,10 +66,6 @@ object NotesMarkdown {
             }
             val check = CHECK.matchEntire(line)
             when {
-                line.isEmpty() ->
-                    if (blocks.isNotEmpty() && blocks.last() != Block.Gap) {
-                        blocks.add(Block.Gap)
-                    }
                 check != null -> blocks.add(
                     Block.Check(
                         check.groupValues[2],

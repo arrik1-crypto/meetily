@@ -9,6 +9,7 @@ import com.meetily.mobile.data.ActionItem
 import com.meetily.mobile.data.ElapsedTime
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.PlainLine
+import com.meetily.mobile.notes.ModelText
 import com.meetily.mobile.summarize.AiDisclaimers
 import java.io.OutputStream
 import java.text.DateFormat
@@ -245,8 +246,9 @@ object MeetingExporter {
                 typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             }
             val width = (pageWidth - 2 * margin).toInt()
+            val shown = ModelText.inShortLines(text)
             val layout = StaticLayout.Builder
-                .obtain(text, 0, text.length, paint, width)
+                .obtain(shown, 0, shown.length, paint, width)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .build()
             ensurePage()

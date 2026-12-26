@@ -1986,7 +1986,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             val check = row.findViewById<CheckBox>(R.id.actionCheck)
             val text = row.findViewById<TextView>(R.id.actionText)
             val owner = row.findViewById<TextView>(R.id.actionOwner)
-            text.text = item.task
+            ModelText.show(text, item.task)
             applyStrike(text, item.done)
             check.isChecked = item.done
             val remindAt = item.remindAtMs
@@ -2004,7 +2004,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             if (ownerLine.isEmpty()) {
                 owner.visibility = View.GONE
             } else {
-                owner.text = ownerLine
+                ModelText.show(owner, ownerLine)
                 owner.visibility = View.VISIBLE
             }
             check.setOnCheckedChangeListener { _, checked ->
@@ -4307,7 +4307,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         renderStats(m)
         renderSummary(m.summary)
         renderActionItems(m)
-        notesInput.setText(m.notes)
+        ModelText.show(notesInput, m.notes)
         if (headerView.findViewById<View>(R.id.notesViewMode).visibility == View.VISIBLE) {
             renderNotes(m)
         }
@@ -4872,7 +4872,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         m.notes = m.notesOriginal
         m.notesOriginal = ""
         persist(m)
-        notesInput.setText(m.notes)
+        ModelText.show(notesInput, m.notes)
         renderNotes(m)
         syncNotesButtons()
         Toast.makeText(this, R.string.notes_reverted, Toast.LENGTH_SHORT).show()
@@ -4890,7 +4890,7 @@ class MeetingDetailActivity : AppCompatActivity() {
                 return@render
             }
             m.notes = NotesMarkdown.toggleCheck(m.notes, line)
-            notesInput.setText(m.notes)
+            ModelText.show(notesInput, m.notes)
             persist(m)
             renderNotes(m)
         }

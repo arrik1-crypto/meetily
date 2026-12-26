@@ -168,7 +168,8 @@ class PreMeetingBriefActivity : AppCompatActivity() {
         )
         // A clinical or legal summary keeps its fixed notice here too, in
         // front, where the card's line limit cannot cut it off.
-        findViewById<TextView>(R.id.briefLastBody).text =
+        ModelText.show(
+            findViewById(R.id.briefLastBody),
             if (body.isBlank()) {
                 getString(R.string.pre_brief_no_summary)
             } else {
@@ -176,6 +177,7 @@ class PreMeetingBriefActivity : AppCompatActivity() {
                     body, AiDisclaimers.texts(this, AiDisclaimers.summaryCategories(last))
                 )
             }
+        )
         card.setOnClickListener {
             startActivity(
                 Intent(this, MeetingDetailActivity::class.java)
@@ -233,8 +235,8 @@ class PreMeetingBriefActivity : AppCompatActivity() {
                 val check = row.findViewById<CheckBox>(R.id.actionCheck)
                 val text = row.findViewById<TextView>(R.id.actionText)
                 val meta = row.findViewById<TextView>(R.id.actionOwner)
-                text.text = item.task
-                meta.text = buildString {
+                ModelText.show(text, item.task)
+                val metaLine = buildString {
                     if (!item.owner.isNullOrBlank()) {
                         append(item.owner).append(" · ")
                     }
@@ -243,6 +245,7 @@ class PreMeetingBriefActivity : AppCompatActivity() {
                             .format(Date(meeting.createdAtMs))
                     )
                 }
+                ModelText.show(meta, metaLine)
                 meta.visibility = View.VISIBLE
                 check.isChecked = false
                 check.setOnCheckedChangeListener { _, checked ->

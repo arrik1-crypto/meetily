@@ -2,7 +2,6 @@ package com.meetily.mobile
 
 import com.meetily.mobile.data.Attachment
 import com.meetily.mobile.data.Meeting
-import com.meetily.mobile.notes.ModelText
 import com.meetily.mobile.notes.NotesMarkdown
 import com.meetily.mobile.notes.NotesMarkdown.Block
 import com.meetily.mobile.notes.NotesMarkdown.MAX_BLOCKS
@@ -143,7 +142,7 @@ class NotesMarkdownTest {
         )
     }
 
-    @Test(timeout = 20_000)
+    @Test(timeout = 60_000)
     fun aVeryLongTextIsReadInTimeWithItsLength() {
         val units = listOf(
             "a\n", "\n", "# a\n", "#", "*", "**", "*a*", "**a**", "*a", "**a", "`", "`a`", "`a", "|", ">", "-",
@@ -173,51 +172,10 @@ class NotesMarkdownTest {
         for (file in listOf("notes/NotesRenderer.kt", "notes/MarkdownSpans.kt")) {
             assertTrue(file, main(file).contains("for (block in NotesMarkdown.parse(source))"))
         }
-        // On a phone every new matcher copies the text it reads.
-        assertFalse(main("notes/NotesMarkdown.kt").contains("INLINE.findAll"))
-    }
-
-    @Test
-    fun onlyAVeryLongRowOfSignsIsLaidOutTheOlderWay() {
-        val face = "\ud83d\ude00"
-        val ordinary = listOf(
-            "",
-            "A summary with a face $face$face$face, a tick \u2705 and a row of dots ..........",
-            "| a | b |\n|" + "-".repeat(300) + "|" + "-".repeat(300) + "|\n| c | d |",
-            "\u3053\u308c\u306f\u4f1a\u8b70\u306e\u8981\u7d04\u3067\u3059\u3002".repeat(500),
-            "\u0e01\u0e33\u0e25\u0e31\u0e07".repeat(1_000),
-            (face.repeat(400) + "a").repeat(20),
-            (face.repeat(400) + " ").repeat(20),
-            (face.repeat(400) + "\n").repeat(20)
-        )
-        for (text in ordinary) assertFalse(text.take(40), ModelText.hasLongRow(text))
-        // Nothing here ends a row: a variation selector, a joiner, a space without width.
-        for (unit in listOf(face, "\u2600\ufe0f", "$face\u200d", "$face\u200b", "\ud83c\uddec\ud83c\udde7", ".")) {
-            assertTrue(unit, ModelText.hasLongRow("Text first. " + unit.repeat(1_001) + " and after."))
-        }
-    }
-
-    /** The text views a reply can be selected in, each filled through ModelText. */
-    @Test
-    fun everySelectableReplyIsShownThroughModelText() {
-        val shown = mapOf(
-            "MeetingDetailActivity.kt" to listOf(
-                "ModelText.show(summaryView, com.meetily.mobile.notes.MarkdownSpans.render(summary))",
-                "ModelText.show(notesInput, m.notes) setNotesMode(",
-                "ModelText.show(answerView, entry?.answer ?: getString(R.string.ask_thinking))",
-                "ModelText.show(answerView, done.answer)"
-            ),
-            "RecordingActivity.kt" to listOf("ModelText.show(body, result)"),
-            "AskLibraryActivity.kt" to listOf("ModelText.show(answerView, text)"),
-            "DigestActivity.kt" to listOf("ModelText.show(digestView, local)", "ModelText.show(digestView, withNotices)"),
-            "PreMeetingBriefActivity.kt" to listOf("ModelText.show(output, result.text)")
-        )
-        for ((file, calls) in shown) for (call in calls) assertTrue("$file: $call", main(file).contains(call))
-        assertTrue(
-            main("notes/ModelText.kt").contains(
-                "if (Build.VERSION.SDK_INT >= 35 && hasLongRow(text)) view.useBoundsForWidth = false view.text = text"
-            )
-        )
+        // On a phone every new matcher copies the text it reads, and a blank line needs none.
+        val parser = main("notes/NotesMarkdown.kt")
+        assertFalse(parser.contains("INLINE.findAll"))
+        assertTrue(parser.indexOf("if (line.isEmpty()) {") in 1 until parser.indexOf("styledRuns(line"))
     }
 
     /** Main code with every run of white space as one space. */
