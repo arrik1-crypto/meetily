@@ -7,9 +7,10 @@ plugins {
 }
 
 // Release signing is driven by a keystore.properties file or environment
-// variables (set in the release CI workflow from repository secrets). When
-// neither is present, the release build falls back to the debug key so the
-// normal sideload APK build keeps working without any secrets.
+// variables, both for a build on your own computer: the workflows set
+// neither, and a job of its own signs what they build (sign-android.yml).
+// When neither is present, the release build falls back to the debug key so
+// the normal sideload APK build keeps working without any secrets.
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
     if (keystorePropsFile.exists()) load(FileInputStream(keystorePropsFile))
@@ -35,8 +36,8 @@ android {
         // OnBackPressedDispatcher here), and screenOrientation is ignored on
         // displays 600dp and wider (see RecordingStartStage).
         targetSdk = 36
-        versionCode = 120
-        versionName = "3.25.0-beta1"
+        versionCode = 121
+        versionName = "3.25.0-beta2"
         // The commit a CI build is made from, named after the version in crash,
         // bug and AI reports (diag/BuildStamp.kt): two builds can carry the
         // same version. Empty without GITHUB_SHA, as in a local build.
