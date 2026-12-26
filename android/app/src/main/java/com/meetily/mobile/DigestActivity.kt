@@ -9,24 +9,24 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.MeetingStore
-import com.meetily.mobile.llm.LocalLlm
+import com.meetily.mobile.llm.EngineRun
 import com.meetily.mobile.summarize.AiDisclaimers
+import com.meetily.mobile.summarize.DigestOffer
 import com.meetily.mobile.summarize.LlmClient
 import com.meetily.mobile.summarize.QuotedAiText
 import com.meetily.mobile.summarize.WeeklyDigest
 import java.text.DateFormat
 import java.util.Date
-import java.util.concurrent.Callable
-import java.util.concurrent.FutureTask
 
 /**
  * "Your week in meetings": always shows the offline digest immediately
  * (meetings, open action items by owner, highlights); with an LLM
  * configured it upgrades in place to a written digest with themes and
- * decisions. Shareable as text.
+ * decisions. The on-device engine writes that by itself; the private
+ * endpoint is sent the week only at a tap on "Write with AI", beside a line
+ * that names the host (DigestOffer). Shareable as text.
  */
 class DigestActivity : AppCompatActivity() {
 
@@ -47,6 +47,18 @@ class DigestActivity : AppCompatActivity() {
      */
     private var offlineReport: AiReport.Subject? = null
 
+    /** The week as the model is given it; null until it is read, when it is empty and with AI off. */
+    private var week: List<Pair<String, String>>? = null
+
+    /** The host named beside "Write with AI", while that is offered. */
+    private var offeredHost: String? = null
+
+    /** A digest is being written, for this screen or for one before it. */
+    private var writing = false
+
+    /** Takes this screen's listener off the run it waits for; see [RetainedRun.Run.whenDone]. */
+    private var detachRun: (() -> Unit)? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ThemeManager.apply(this)
@@ -62,7 +74,9 @@ class DigestActivity : AppCompatActivity() {
         toolbar.setNavigationOnClickListener { finish() }
 
         digestView = findViewById(R.id.digestText)
-        val progress = findViewById<LinearProgressIndicator>(R.id.digestProgress)
+        findViewById<View>(R.id.digestWriteButton).setOnClickListener {
+            offeredHost?.let { followEngine(tappedFor = it) }
+        }
         val settings = AppSettings(this)
         val useLlm = settings.useLlm && settings.llmConfigured
         val dateFormat = DateFormat.getDateInstance(DateFormat.MEDIUM)
@@ -120,67 +134,125 @@ class DigestActivity : AppCompatActivity() {
                 DisclaimerViews.copyWithNotices(digestView) { digestNotices }
                 offlineReport = offline
                 invalidateOptionsMenu()
-                if (useLlm) progress.visibility = View.VISIBLE
             }
             if (!useLlm) return@Thread
             val blocks = WeeklyDigest.contextBlocks(meetings, formatDate) { reduced[it]?.excerpt.orEmpty() }
-            // Plain values only: the run outlives this activity, so it must
-            // not hold on to it (AppSettings keeps the Context it was given).
-            val baseUrl = settings.llmBaseUrl
-            val apiKey = settings.llmApiKey
-            val model = settings.llmModel
-            val localOnly = settings.localOnlyLlm
-            val modelKey = AiReport.currentModelKey(this)
-            val pending = digestRun(blocks) {
-                try {
-                    LlmClient.digest(baseUrl, apiKey, model, localOnly, blocks)
-                } catch (_: Exception) {
-                    null
-                }
-            }
-            if (pending == null) {
-                // On-device, and a recording, import or summary holds the
-                // phone: loading the chat model on top of it is the double
-                // load JobGate exists to prevent. The offline digest stands.
-                runOnUiThread {
-                    if (isFinishing || isDestroyed) return@runOnUiThread
-                    progress.visibility = View.GONE
-                    Toast.makeText(this, R.string.digest_llm_busy, Toast.LENGTH_LONG).show()
-                }
-                return@Thread
-            }
-            val upgraded = try {
-                pending.get()
-            } catch (_: Exception) {
-                null
-            }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                progress.visibility = View.GONE
-                if (upgraded != null) {
-                    val withNotices = AiDisclaimers.appendTo(upgraded, notices)
-                    shareText = withNotices
-                    digestView.text = withNotices
-                    generatedDigest = upgraded
-                    generatedModel = modelKey
-                    invalidateOptionsMenu()
-                } else {
-                    Toast.makeText(this, R.string.digest_llm_failed, Toast.LENGTH_SHORT)
-                        .show()
-                }
+                week = blocks
+                followEngine()
             }
         }.start()
     }
 
-    companion object {
-        private val runLock = Any()
-        private var runBlocks: List<Pair<String, String>>? = null
-        private var run: FutureTask<String?>? = null
+    override fun onResume() {
+        super.onResume()
+        // The engine or its address may have been changed in Settings since:
+        // the line beside the button says where a tap sends now.
+        if (offeredHost != null) followEngine()
+    }
 
+    override fun onDestroy() {
+        // The run outlives this screen and must not keep it.
+        detachRun?.invoke()
+        detachRun = null
+        super.onDestroy()
+    }
+
+    /**
+     * What AI does with the week, by the engine and address in Settings now
+     * ([DigestOffer]). [tappedFor] is the host named beside the button when
+     * it was tapped; [failed] says a run just ended without a digest.
+     */
+    private fun followEngine(tappedFor: String? = null, failed: Boolean = false) {
+        val blocks = week ?: return
+        if (writing || generatedDigest != null) return
+        val settings = AppSettings(this)
+        val engine = EngineRun.begin(this)
+        // Read once: the address named is the address used.
+        val baseUrl = settings.llmBaseUrl
+        val host = LocalNetworkUi.hostOf(baseUrl)
+        val known = knownRun(blocks)
+        val step = DigestOffer.step(
+            useLlm = settings.useLlm && settings.llmConfigured,
+            known = known != null,
+            onDevice = engine.onDevice,
+            host = host,
+            tappedFor = tappedFor,
+            failed = failed
+        )
+        offeredHost = host.takeIf { step == DigestOffer.Step.OFFER }
+        findViewById<View>(R.id.digestWriteOffer).visibility =
+            if (offeredHost == null) View.GONE else View.VISIBLE
+        when (step) {
+            DigestOffer.Step.NOTHING -> Unit
+            DigestOffer.Step.SHOW -> known?.let { show(it) }
+            DigestOffer.Step.WRITE -> write(blocks, settings, baseUrl, engine)
+            DigestOffer.Step.OFFER -> findViewById<TextView>(R.id.digestWriteSends).text =
+                getString(R.string.digest_write_ai_sends, host)
+            DigestOffer.Step.UNAVAILABLE ->
+                Toast.makeText(this, R.string.digest_llm_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun write(
+        blocks: List<Pair<String, String>>,
+        settings: AppSettings,
+        baseUrl: String,
+        engine: EngineRun
+    ) {
+        if (engine.onDevice && !JobGate.canStartBatch()) {
+            // On-device, and a recording, import or summary holds the
+            // phone: loading the chat model on top of it is the double
+            // load JobGate exists to prevent. The offline digest stands.
+            Toast.makeText(this, R.string.digest_llm_busy, Toast.LENGTH_LONG).show()
+            return
+        }
+        // Plain values only: the run outlives this activity, so it must not
+        // hold on to it.
+        val apiKey = settings.llmApiKey
+        val model = settings.llmModel
+        val localOnly = settings.localOnlyLlm
+        val modelKey = AiReport.modelKey(this, engine)
+        show(runs.start(blocks, "digest") {
+            Written(LlmClient.digest(baseUrl, apiKey, model, localOnly, engine, blocks), modelKey)
+        })
+    }
+
+    /** Shows [run] under way, then the digest it wrote, or that there is none. */
+    private fun show(run: RetainedRun.Run<Written>) {
+        val progress = findViewById<View>(R.id.digestProgress)
+        writing = true
+        progress.visibility = View.VISIBLE
+        detachRun = run.whenDone { done ->
+            val upgraded = digestOf(done)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                writing = false
+                progress.visibility = View.GONE
+                if (upgraded != null) {
+                    val withNotices = AiDisclaimers.appendTo(upgraded.text, digestNotices)
+                    shareText = withNotices
+                    digestView.text = withNotices
+                    generatedDigest = upgraded.text
+                    generatedModel = upgraded.modelKey
+                    invalidateOptionsMenu()
+                } else {
+                    Toast.makeText(this, R.string.digest_llm_failed, Toast.LENGTH_SHORT)
+                        .show()
+                    followEngine(failed = true)
+                }
+            }
+        }
+    }
+
+    /** A written digest, and what wrote it ([AiReport.modelKey]). */
+    private class Written(val text: String, val modelKey: String)
+
+    companion object {
         /**
-         * The written digest for [blocks]: the run already in flight or
-         * finished for exactly this input, or a new one. Null when a new run
-         * may not start now (see JobGate).
+         * The digest written last, by the week it was written from; see
+         * [RetainedRun].
          *
          * Held outside the activity because the activity does not survive a
          * rotation, a theme switch or a fold, and each recreation used to
@@ -189,27 +261,19 @@ class DigestActivity : AppCompatActivity() {
          * A recreated screen now waits on the same run, and reopening the
          * digest for an unchanged week shows the finished one at once.
          */
-        private fun digestRun(
-            blocks: List<Pair<String, String>>,
-            compute: () -> String?
-        ): FutureTask<String?>? {
-            synchronized(runLock) {
-                val existing = run
-                if (existing != null && runBlocks == blocks) {
-                    // A finished run that produced nothing is retried rather
-                    // than served forever.
-                    val failed = existing.isDone &&
-                        (try { existing.get() } catch (_: Exception) { null }) == null
-                    if (!failed) return existing
-                }
-                if (LocalLlm.isSelected() && !JobGate.canStartBatch()) return null
-                val task = FutureTask<String?>(Callable { compute() })
-                run = task
-                runBlocks = blocks
-                Thread(task, "digest").start()
-                return task
-            }
-        }
+        private val runs = RetainedRun<List<Pair<String, String>>, Written>()
+
+        /**
+         * The run for exactly [blocks], under way or finished with a digest,
+         * or null. One that produced nothing does not count, so it is
+         * retried rather than served forever.
+         */
+        private fun knownRun(blocks: List<Pair<String, String>>): RetainedRun.Run<Written>? =
+            runs.existing(blocks)?.takeUnless { it.isDone && digestOf(it) == null }
+
+        /** What a finished [run] wrote, or null when it failed. */
+        private fun digestOf(run: RetainedRun.Run<Written>): Written? =
+            try { run.get() } catch (_: Exception) { null }
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {

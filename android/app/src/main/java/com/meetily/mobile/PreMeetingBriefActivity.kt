@@ -17,6 +17,7 @@ import com.meetily.mobile.data.CompleteActionItem
 import com.meetily.mobile.data.LibraryScan
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
+import com.meetily.mobile.llm.EngineRun
 import com.meetily.mobile.reminders.Reminders
 import com.meetily.mobile.search.MeetingGroups
 import com.meetily.mobile.summarize.AiDisclaimers
@@ -286,11 +287,12 @@ class PreMeetingBriefActivity : AppCompatActivity() {
         val apiKey = settings.llmApiKey
         val model = settings.llmModel
         val localOnly = settings.localOnlyLlm
-        val modelKey = AiReport.currentModelKey(this)
+        val engine = EngineRun.begin(this)
+        val modelKey = AiReport.modelKey(this, engine)
         val run = briefRuns.start(query, "pre-brief") {
             brief(
                 app, store, query, series,
-                baseUrl, apiKey, model, localOnly, modelKey
+                baseUrl, apiKey, model, localOnly, engine, modelKey
             )
         }
         attachBrief(run)
@@ -437,6 +439,7 @@ class PreMeetingBriefActivity : AppCompatActivity() {
             apiKey: String,
             model: String,
             localOnly: Boolean,
+            engine: EngineRun,
             modelKey: String
         ): Brief {
             // Fresh copies: items may have been checked off moments ago. Only
@@ -472,7 +475,7 @@ class PreMeetingBriefActivity : AppCompatActivity() {
                 label to content
             }
             return try {
-                val brief = LlmClient.preBrief(baseUrl, apiKey, model, localOnly, series, blocks)
+                val brief = LlmClient.preBrief(baseUrl, apiKey, model, localOnly, engine, series, blocks)
                 // Built from these summaries, so it carries their notices.
                 Brief(
                     AiDisclaimers.appendTo(

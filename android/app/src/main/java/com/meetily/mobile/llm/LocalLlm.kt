@@ -13,7 +13,8 @@ import java.util.concurrent.ConcurrentHashMap
  * pressure or model switch, and an idle timer drops it [IDLE_RELEASE_MS]
  * after the last generation, or later while its answer is being read
  * ([IdleHold]). LlmClient routes here instead of HTTP when the
- * AI engine setting is "local" — no socket is ever opened for local chat.
+ * AI engine setting was "local" as the run began ([EngineRun]) — no socket
+ * is ever opened for local chat.
  */
 object LocalLlm {
 
@@ -189,17 +190,6 @@ object LocalLlm {
 
     fun init(context: Context) {
         appContext = context.applicationContext
-    }
-
-    /**
-     * True when this runtime should serve chat rather than a network
-     * endpoint. Routed through [EngineRouting] so the predicate that decides
-     * it has JVM test coverage; this method itself needs a Context and so
-     * cannot have any.
-     */
-    fun isSelected(): Boolean {
-        val context = appContext ?: return false
-        return EngineRouting.staysOnDevice(AppSettings(context).llmEngine)
     }
 
     /** @see PromptShaping.stripThinking — kept here so callers and tests don't move. */

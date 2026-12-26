@@ -7,20 +7,27 @@ import java.security.MessageDigest
  * travel on, so such an address is used only on networks the user confirmed
  * for it (EndpointApproval.verdict).
  *
- * A network is told apart by its IPv4 addresses, gateway and connection
- * type: no Wi-Fi name, no location permission, no IPv6 address and no DNS
- * server. This is a guard against sending on another network by mistake, not
+ * A network is told apart by the subnet of the phone that holds the address,
+ * the default gateways and the connection type. An address in no such subnet
+ * is reached through a router, and an IPv6 link-local one (fe80::/10) means
+ * another device on every network: for those it is all the IPv4 subnets the
+ * phone is in, or the IPv6 ones when there is no IPv4, and the gateways of
+ * both kinds. The phone's own address is left out, since it changes with
+ * each lease; only a VPN is told by the IPv4 address the phone has on it.
+ * No Wi-Fi name, no location permission and no DNS server is asked for.
+ *
+ * This is a guard against sending on another network by mistake, not
  * authentication: another network with the same address range and gateway
  * (a common home router default) looks the same, and a hostile one can copy
  * them on purpose. Only https verifies the server.
  *
  * Which network is described: the app never binds a socket to a network, so
  * its traffic takes the default one; with a VPN that applies to the app and
- * routes the address, that VPN. Whenever a network that is not a VPN has an
- * IPv4 subnet containing the address, that subnet's description is part of
- * the fingerprint as well, so a VPN that leaves local traffic out of the
- * tunnel without saying so in its routes still ties the address to the
- * network underneath. Either part changing makes it another network. Pure;
+ * routes the address, that VPN. Whenever a network that is not a VPN has a
+ * subnet containing the address, that subnet's description is part of the
+ * fingerprint as well, so a VPN that leaves local traffic out of the tunnel
+ * without saying so in its routes still ties the address to the network
+ * underneath. Either part changing makes it another network. Pure;
  * unit-tested.
  */
 object NetworkIdentity {
@@ -57,7 +64,8 @@ object NetworkIdentity {
         val plain = nets.filter { !it.vpn }
         val carrier = when {
             !active.vpn -> active
-            routes(active, target) -> active
+            // No VPN carries a link-local address, whatever its routes say.
+            routes(active, target) && !isLinkLocalV6(target) -> active
             // A VPN that does not take this address: the network that routes
             // it most specifically, ties to the likelier local one.
             else -> plain.maxWithOrNull(
@@ -85,32 +93,58 @@ object NetworkIdentity {
         return digest.copyOf(16).joinToString("") { "%02x".format(it) }
     }
 
+    /**
+     * [net] as it is described for [target]. [UNKNOWN] when it has neither a
+     * subnet nor a gateway to tell it by: the type alone fits every network
+     * of that type.
+     */
     private fun describeNet(net: Net, target: ByteArray): String {
         linkFor(net, target)?.let { return linkDescription(net, it) }
-        val addresses = net.links.filter { it.address.size == 4 }
-            .map { ipv4(it.address) + "/" + it.prefixLength }
-            .distinct().sorted().joinToString(",").ifEmpty { "-" }
-        return "route|$addresses|${type(net)}"
+        if (net.vpn) {
+            val addresses = net.links.filter { it.address.size == 4 }
+                .map { text(it.address) + "/" + it.prefixLength }
+            return "route|${listed(addresses)}|${type(net)}"
+        }
+        val subnets = net.links.filter { it.address.size == 4 }
+            .ifEmpty { net.links.filter { !isLinkLocalV6(it.address) } }
+            .map(::subnet)
+        val gateways = gateways(net, 4) + gateways(net, 16)
+        if (subnets.isEmpty() && gateways.isEmpty()) return UNKNOWN
+        return "route|${listed(subnets)}|gw=${listed(gateways)}|${type(net)}"
     }
 
-    /** "link|subnet/length|gw=gateways|type" for [link], a subnet of [net]. */
-    private fun linkDescription(net: Net, link: Link): String {
-        val subnet = ipv4(masked(link.address, link.prefixLength)) + "/" + link.prefixLength
-        val gateways = net.routes
-            .filter { it.unicast && it.prefixLength == 0 && it.destination.size == 4 }
-            .mapNotNull { it.gateway }
-            .filter { it.size == 4 && it.any { b -> b.toInt() != 0 } }
-            .map(::ipv4).distinct().sorted().joinToString(",").ifEmpty { "-" }
-        return "link|$subnet|gw=$gateways|${type(net)}"
-    }
+    /** "link|subnet/length|gw=gateways|type" for [link], a subnet of [net]; the gateways are its kind's. */
+    private fun linkDescription(net: Net, link: Link): String =
+        "link|${subnet(link)}|gw=${listed(gateways(net, link.address.size))}|${type(net)}"
 
-    /** The longest IPv4 subnet of [net] containing [target]; null for an IPv6 target. */
+    /**
+     * The longest subnet of [net] containing [target], null when there is
+     * none. An IPv6 link-local one says nothing about the network, and a VPN
+     * is told by its IPv4 side alone.
+     */
     private fun linkFor(net: Net, target: ByteArray): Link? {
-        if (target.size != 4) return null
+        if (target.size != 4 && (net.vpn || isLinkLocalV6(target))) return null
         return net.links
-            .filter { it.address.size == 4 && contains(it.address, it.prefixLength, target) }
+            .filter { contains(it.address, it.prefixLength, target) }
             .maxByOrNull { it.prefixLength }
     }
+
+    /** The default gateways of [net] with addresses of [size] bytes, 4 or 16. */
+    private fun gateways(net: Net, size: Int): List<String> = net.routes
+        .filter { it.unicast && it.prefixLength == 0 && it.destination.size == size }
+        .mapNotNull { it.gateway }
+        .filter { it.size == size && it.any { b -> b.toInt() != 0 } }
+        .map(::text)
+
+    private fun subnet(link: Link): String =
+        text(masked(link.address, link.prefixLength)) + "/" + link.prefixLength
+
+    private fun listed(items: List<String>): String =
+        items.distinct().sorted().joinToString(",").ifEmpty { "-" }
+
+    /** fe80::/10. */
+    private fun isLinkLocalV6(address: ByteArray): Boolean =
+        address.size == 16 && address[0] == 0xFE.toByte() && (address[1].toInt() and 0xC0) == 0x80
 
     /** Whether [net]'s most specific route for [target] is a unicast one. */
     private fun routes(net: Net, target: ByteArray): Boolean {
@@ -161,5 +195,13 @@ object NetworkIdentity {
         return out
     }
 
-    private fun ipv4(bytes: ByteArray): String = bytes.joinToString(".") { (it.toInt() and 0xFF).toString() }
+    /** Dotted IPv4, or the eight groups of IPv6: one spelling, whatever the platform's own is. */
+    private fun text(address: ByteArray): String =
+        if (address.size == 4) {
+            address.joinToString(".") { (it.toInt() and 0xFF).toString() }
+        } else {
+            address.toList().chunked(2).joinToString(":") { group ->
+                group.fold(0) { sum, b -> (sum shl 8) or (b.toInt() and 0xFF) }.toString(16)
+            }
+        }
 }

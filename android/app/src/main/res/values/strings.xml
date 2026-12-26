@@ -477,6 +477,11 @@
     <string name="digest_title">Weekly digest</string>
     <string name="digest_empty">No meetings in the last 7 days — the digest will fill in as you record.</string>
     <string name="digest_unassigned">Unassigned</string>
+    <!-- With the private endpoint as the AI engine, the button that writes
+         the digest, and the line under it. Nothing is sent before the tap.
+         %1$s is the endpoint's host, such as "api.example.com". -->
+    <string name="digest_write_ai">Write with AI</string>
+    <string name="digest_write_ai_sends">Sends excerpts of this week\'s meetings to %1$s.</string>
     <string name="digest_llm_failed">AI digest unavailable — showing the offline version.</string>
     <string name="share_digest">Share digest</string>
     <string name="digest_llm_busy">Showing the offline digest — the AI digest can run once the current recording, import or summary finishes.</string>
@@ -859,6 +864,10 @@
     <!-- The stored API key has a space, line break or other character a key
          cannot have; nothing was sent. No arguments. -->
     <string name="endpoint_failed_key">Nothing was sent: the saved API key contains a character a key cannot have. Enter it again in Settings.</string>
+    <!-- The engine, the address, Local-only AI or Use AI was changed in
+         Settings after the run had begun: nothing further is sent. No
+         arguments. -->
+    <string name="endpoint_failed_changed">The AI settings were changed, so Recap stopped and sent nothing more.</string>
     <!-- Any other failure, including a reply Recap could not use. -->
     <string name="endpoint_failed_other">The request to the AI endpoint at %1$s failed.</string>
 

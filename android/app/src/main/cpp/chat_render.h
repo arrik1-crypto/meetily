@@ -30,7 +30,10 @@ typedef struct meetily_prompt_span {
 } meetily_prompt_span;
 
 /*
- * Renders the messages with the model's own Jinja template.
+ * Renders the messages with the model's own Jinja template. In an earlier
+ * answer (role "assistant") every control token's text, and that of every
+ * marker the template mentions, is broken first, as meetily_guard_contents
+ * does it.
  *
  * Returns the malloc'd prompt (NUL-terminated) and writes its length, plus a
  * malloc'd array of spans that covers it in order, or NULL with a reason in

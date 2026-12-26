@@ -49,6 +49,7 @@ import com.meetily.mobile.export.DocxExport
 import com.meetily.mobile.export.ExportFile
 import com.meetily.mobile.export.MeetingExporter
 import com.meetily.mobile.export.SubtitleExport
+import com.meetily.mobile.llm.EngineRun
 import com.meetily.mobile.llm.IdleHold
 import com.meetily.mobile.notes.NotesMarkdown
 import com.meetily.mobile.notes.NotesRenderer
@@ -1940,6 +1941,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             val apiKey = settings.llmApiKey
             val model = settings.llmModel
             val localOnly = settings.localOnlyLlm
+            val engine = EngineRun.begin(this)
             val transcript = m.transcriptTextWithSpeakers()
             val notes = m.notes
             val languageClause = com.meetily.mobile.summarize.OutputLanguage.clauseFor(
@@ -1954,7 +1956,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             Thread {
                 try {
                     val generated = LlmClient.title(
-                        baseUrl, apiKey, model, localOnly, transcript, notes, languageClause
+                        baseUrl, apiKey, model, localOnly, engine, transcript, notes, languageClause
                     )
                     if (generated.isNotBlank()) {
                         runOnUiThread {
@@ -2626,6 +2628,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         val apiKey = settings.llmApiKey
         val model = settings.llmModel
         val localOnly = settings.localOnlyLlm
+        val engine = EngineRun.begin(this)
         val transcript = m.transcriptTextWithSpeakers()
         val notes = m.notes
         val summary = m.summary
@@ -2639,7 +2642,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         Thread {
             val entry = try {
                 val answer = LlmClient.ask(
-                    baseUrl, apiKey, model, localOnly, transcript, notes, summary,
+                    baseUrl, apiKey, model, localOnly, engine, transcript, notes, summary,
                     attendees, history, question, languageClause,
                     reader = IdleHold.meeting(m.id)
                 )
@@ -2649,7 +2652,7 @@ class MeetingDetailActivity : AppCompatActivity() {
                 // never the error's own text: that can quote the API key, the
                 // address in full or the server's words.
                 val why = LocalNetworkUi.savedFailureText(this, e)
-                    ?: if (com.meetily.mobile.llm.LocalLlm.isSelected()) {
+                    ?: if (engine.onDevice) {
                         e.message
                     } else {
                         LocalNetworkUi.endpointFailedText(this, baseUrl)
@@ -2743,7 +2746,11 @@ class MeetingDetailActivity : AppCompatActivity() {
 
     private fun offerSpeakerSuggestions() {
         val m = meeting ?: return
-        val staged = com.meetily.mobile.data.SpeakerSuggestions.load(this, m.id)
+        // A run of an earlier version kept the names as the model wrote them.
+        val staged = LlmClient.plainSpeakers(
+            com.meetily.mobile.data.SpeakerSuggestions.load(this, m.id),
+            m.attendees + m.segments.mapNotNull { it.speaker }
+        )
         // Re-filtered against the transcript as it stands now: any line the
         // user tagged themselves while this was running keeps their tag.
         // Indices only mean something against the transcript they came from.
@@ -5128,6 +5135,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         val apiKey = settings.llmApiKey
         val model = settings.llmModel
         val localOnly = settings.localOnlyLlm
+        val engine = EngineRun.begin(this)
         val segmentsSnapshot = m.segments.toList()
         val englishHeuristics = com.meetily.mobile.data.MeetingLanguage
             .englishHeuristics(m.transcriptLanguage())
@@ -5147,7 +5155,7 @@ class MeetingDetailActivity : AppCompatActivity() {
                     // which used to leave long meetings chaptered only at the
                     // start. Progress is reported per window.
                     chapters = LlmClient
-                        .chaptersWindowed(baseUrl, apiKey, model, localOnly, lines) { i, total ->
+                        .chaptersWindowed(baseUrl, apiKey, model, localOnly, engine, lines) { i, total ->
                             runOnUiThread {
                                 if (!isFinishing && !isDestroyed) {
                                     tagHint.text = getString(

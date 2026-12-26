@@ -18,6 +18,7 @@ import androidx.core.app.NotificationCompat
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.SpeakerSuggestions
+import com.meetily.mobile.llm.EngineRun
 import com.meetily.mobile.llm.LocalLlm
 import com.meetily.mobile.summarize.ActionItems
 import com.meetily.mobile.summarize.AiProvenance
@@ -169,6 +170,9 @@ class SummaryService : Service() {
         // decode.
         LocalLlm.clearAbort()
         acquireWakeLock()
+        // This run's engine, decided here once: every step uses it, and what
+        // is said about the run names it, whatever is chosen meanwhile.
+        val engine = EngineRun.begin(this)
         // Only the deferred summary pass is watched. A summary the user
         // tapped for themselves while plugged in is theirs to wait for, and
         // notes/speaker runs are seconds rather than minutes. And only on
@@ -177,7 +181,7 @@ class SummaryService : Service() {
         // summary, only to upload the transcript again on the next charge.
         powerWatch.arm(
             this,
-            chargingOnly && currentMode == MODE_SUMMARY && LocalLlm.isSelected()
+            chargingOnly && currentMode == MODE_SUMMARY && engine.onDevice
         )
         // Only a summary run is worth resuming after a process death: notes
         // enhancement and speaker suggestions are quick, and re-running them
@@ -188,9 +192,9 @@ class SummaryService : Service() {
             )
         }
         when (currentMode) {
-            MODE_NOTES -> runNotesEnhance(meetingId)
-            MODE_SPEAKERS -> runSpeakerSuggest(meetingId)
-            else -> runGeneration(meetingId, templateKey)
+            MODE_NOTES -> runNotesEnhance(meetingId, engine)
+            MODE_SPEAKERS -> runSpeakerSuggest(meetingId, engine)
+            else -> runGeneration(meetingId, templateKey, engine)
         }
         return START_NOT_STICKY
     }
@@ -200,7 +204,7 @@ class SummaryService : Service() {
      * user's rough notes with transcript context via the configured LLM,
      * keeping the pre-enhancement notes on the meeting for revert.
      */
-    private fun runNotesEnhance(meetingId: String) {
+    private fun runNotesEnhance(meetingId: String, engine: EngineRun) {
         val store = MeetingStore(this)
         val settings = AppSettings(this)
         Thread {
@@ -224,7 +228,7 @@ class SummaryService : Service() {
             try {
                 val enhanced = LlmClient.enhanceNotes(
                     settings.llmBaseUrl, settings.llmApiKey, settings.llmModel,
-                    settings.localOnlyLlm,
+                    settings.localOnlyLlm, engine,
                     meeting.notes, meeting.transcriptTextWithSpeakers(),
                     OutputLanguage.clauseFor(
                         OutputLanguage.Kind.NOTES, settings.summaryLanguage,
@@ -269,7 +273,7 @@ class SummaryService : Service() {
      * when they next open it, which is what lets this run happen in the
      * background at all.
      */
-    private fun runSpeakerSuggest(meetingId: String) {
+    private fun runSpeakerSuggest(meetingId: String, engine: EngineRun) {
         val store = MeetingStore(this)
         val settings = AppSettings(this)
         Thread {
@@ -284,7 +288,7 @@ class SummaryService : Service() {
             try {
                 val suggestions = LlmClient.suggestSpeakersWindowed(
                     settings.llmBaseUrl, settings.llmApiKey, settings.llmModel,
-                    settings.localOnlyLlm, lines, attendees
+                    settings.localOnlyLlm, engine, lines, attendees
                 ) { window, total ->
                     setProgress(
                         progressPercent(window, total),
@@ -314,7 +318,7 @@ class SummaryService : Service() {
         }
     }
 
-    private fun runGeneration(meetingId: String, templateKey: String) {
+    private fun runGeneration(meetingId: String, templateKey: String, engine: EngineRun) {
         val store = MeetingStore(this)
         val settings = AppSettings(this)
         Thread {
@@ -361,7 +365,7 @@ class SummaryService : Service() {
             // Recorded with the summary: its fixed disclaimer and any AI
             // output report go by what wrote it, not by later settings.
             val modelUsed = AiProvenance.modelKey(
-                useLlm, LocalLlm.isSelected(), settings.localLlmModel, settings.llmModel
+                useLlm, engine.onDevice, settings.localLlmModel, settings.llmModel
             )
             val rawTranscript = meeting.transcriptText()
             val speakerTranscript = meeting.transcriptTextWithSpeakers()
@@ -391,7 +395,7 @@ class SummaryService : Service() {
                 if (useLlm) {
                     val raw = LlmClient.summarize(
                         settings.llmBaseUrl, settings.llmApiKey, settings.llmModel,
-                        settings.localOnlyLlm, speakerTranscript, notes,
+                        settings.localOnlyLlm, engine, speakerTranscript, notes,
                         meeting.attendees.toList(), highlights, template
                     )
                     val (clean, items) = ActionItems.splitLlmOutput(raw)
@@ -413,7 +417,7 @@ class SummaryService : Service() {
                 // that can quote the API key, the address in full or the
                 // server's own words, and it stays in the meeting, its
                 // backups and its exports.
-                val endpointUsed = useLlm && !LocalLlm.isSelected()
+                val endpointUsed = useLlm && !engine.onDevice
                 localNetworkText = LocalNetworkUi.savedFailureText(this, e)
                     ?: if (endpointUsed) {
                         LocalNetworkUi.endpointFailedText(this, settings.llmBaseUrl)
