@@ -140,6 +140,15 @@ class LibraryWiringTest {
     }
 
     @Test
+    fun aReminderPassPostsNoMoreLateOnesThanItArms() {
+        val pass = body(source("reminders/Reminders.kt"), "private fun rearmItems(context: Context, sweep: Boolean)")
+        val counted = pass.indexOf("if (++late > MAX_ARMED) break")
+        assertTrue(pass, counted >= 0 && pass.indexOf("postActionItem(") > counted)
+        // The rest is due at the next pass.
+        assertTrue(pass, "stale = plan.unsettled || done.failed || late > MAX_ARMED\n" in pass)
+    }
+
+    @Test
     fun aSearchOnAnyHomeScreenStopsEveryPrefill() {
         // The prefill's stop turn is the process's, like the search thread,
         // not one home screen's: a search on a second home screen must stop

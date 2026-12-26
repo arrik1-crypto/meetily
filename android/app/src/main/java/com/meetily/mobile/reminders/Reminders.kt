@@ -599,11 +599,17 @@ object Reminders {
      * any reminder that fell due while it had no alarm ([reArmDecision]),
      * then makes the armed alarms the nearest [MAX_ARMED] ([Cap.plan]).
      * With [sweep] it also clears alarms that are not in the record.
+     *
+     * At most [MAX_ARMED] late ones are posted, and the next pass posts
+     * more. Each rewrites the delivery record, and no alarm is set before
+     * the last one, so thousands would hold every alarm back; and Android
+     * shows only so many notifications of one app at a time.
      */
     private fun rearmItems(context: Context, sweep: Boolean) {
         synchronized(PASS_LOCK) {
             val now = System.currentTimeMillis()
             val upcoming = Cap.Upcoming(now)
+            var late = 0
             // Read once for the pass, not once per past reminder. One
             // delivered meanwhile is still posted once only: posting claims
             // it first (claimDelivery).
@@ -617,11 +623,11 @@ object Reminders {
                 for (item in meeting.actionItems) {
                     val at = item.remindAtMs ?: continue
                     val delivered = at <= now && deliveredIn(deliveries, meeting.id, item.task, at)
-                    if (reArmDecision(at, item.done, delivered, now) == ReArm.DELIVER_NOW) {
-                        try {
-                            ReminderReceiver.postActionItem(context, meeting, item)
-                        } catch (_: Exception) {
-                        }
+                    if (reArmDecision(at, item.done, delivered, now) != ReArm.DELIVER_NOW) continue
+                    if (++late > MAX_ARMED) break
+                    try {
+                        ReminderReceiver.postActionItem(context, meeting, item)
+                    } catch (_: Exception) {
                     }
                 }
             }
@@ -638,7 +644,7 @@ object Reminders {
                 store(
                     context, done.armed,
                     waiting = plan.waiting || done.failed,
-                    stale = plan.unsettled || done.failed
+                    stale = plan.unsettled || done.failed || late > MAX_ARMED
                 )
                 plan.unsettled
             }
