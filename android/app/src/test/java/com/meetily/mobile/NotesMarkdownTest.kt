@@ -204,8 +204,8 @@ class NotesMarkdownTest {
             "MeetingDetailActivity.kt" to listOf(
                 "ModelText.show(summaryView, com.meetily.mobile.notes.MarkdownSpans.render(summary))",
                 "ModelText.show(notesInput, m.notes) setNotesMode(",
-                "ModelText.show(answerView, answer)",
-                "ModelText.show(answerView, entry.answer)"
+                "ModelText.show(answerView, entry?.answer ?: getString(R.string.ask_thinking))",
+                "ModelText.show(answerView, done.answer)"
             ),
             "RecordingActivity.kt" to listOf("ModelText.show(body, result)"),
             "AskLibraryActivity.kt" to listOf("ModelText.show(answerView, text)"),

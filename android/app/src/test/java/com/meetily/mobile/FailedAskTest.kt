@@ -84,10 +84,39 @@ class FailedAskTest {
                 .put(JSONObject().put("q", "Who?").put("a", "Priya."))
                 .put(JSONObject().put("q", "When?").put("a", reason))
         )
-        val qa = Meeting.fromJson(json).qa
-        assertEquals(listOf(QaEntry("Who?", "Priya."), QaEntry("When?", reason)), qa)
         // Those versions kept the sentence alone, and it is recognised.
-        assertEquals(listOf(true, false), qa.map { it.isAnswer })
+        val read = Meeting.fromJson(json)
+        assertEquals(listOf(QaEntry("Who?", "Priya."), QaEntry("When?", reason, failed = true)), read.qa)
+        assertEquals(listOf(true, false), read.qa.map { it.isAnswer })
+        assertEquals(read.qa, Meeting.fromJson(LightJson.parse(json.toString(), null, setOf("words"))).qa)
+        assertEquals(read.qa, Meeting.fromJson(stored(read)).qa)
+        // A mark that is no yes or no says nothing.
+        for (mark in listOf(JSONObject.NULL, 1, "", JSONObject())) {
+            json.getJSONArray("qa").getJSONObject(0).put("failed", mark)
+            json.getJSONArray("qa").getJSONObject(1).put("failed", mark)
+            assertEquals("$mark", read.qa, Meeting.fromJson(json).qa)
+        }
+    }
+
+    @Test
+    fun anAnswerThatOpensLikeTheAppsOwnSentenceStaysAnAnswer() {
+        val answer = "Couldn't get an answer: that is what Priya said twice."
+        val m = meeting(QaEntry("Who?", "Priya."), QaEntry("What?", answer), QaEntry("When?", reason, failed = true))
+        assertEquals(listOf(true, true, false), m.qa.map { it.isAnswer })
+        val json = stored(m)
+        // Said only where the opening would speak against it; other files are as before.
+        val marks = (0..2).map { json.getJSONArray("qa").getJSONObject(it).opt("failed") }
+        assertEquals(listOf(null, false, true), marks)
+        assertEquals(m.qa, Meeting.fromJson(json).qa)
+        assertEquals(m.qa, Meeting.fromJson(LightJson.parse(json.toString(), null, setOf("words"))).qa)
+        assertEquals(json.toString(), stored(Meeting.fromJson(json)).toString())
+        // A follow-up is asked with it.
+        for (onDevice in listOf(true, false)) {
+            assertEquals(
+                listOf("user" to "Who?", "assistant" to "Priya.", "user" to "What?", "assistant" to answer),
+                history(m.qa, onDevice)
+            )
+        }
     }
 
     // --- What a model is told --------------------------------------------------------
@@ -111,8 +140,7 @@ class FailedAskTest {
             QaEntry("One?", "First."),
             QaEntry("Two?", "Second."),
             QaEntry("Three?", "Something else went wrong.", failed = true),
-            // Stored by an older version.
-            QaEntry("Four?", reason),
+            QaEntry("Four?", reason, failed = true),
             QaEntry("Five?", "Fifth."),
             QaEntry("Six?", reason, failed = true)
         )
@@ -172,6 +200,7 @@ class FailedAskTest {
         val failure = send.substringAfter("} catch (e: Exception) {").substringBefore("// SAVE FIRST")
         assertTrue(failure.contains("R.string.ask_failed"))
         assertTrue(failure.contains("failed = true"))
+        assertTrue(send.substringBefore("} catch (e: Exception) {").contains("QaEntry(question, answer, failed = false)"))
         assertTrue(send.contains("val history = m.qa.toList()"))
         // Nowhere else is an entry's answer paired up for a prompt.
         assertFalse(text.contains("it.question to it.answer"))
@@ -184,8 +213,16 @@ class FailedAskTest {
         val text = main("java/com/meetily/mobile/MeetingDetailActivity.kt")
         val listed = text.substringAfter("for (entry in m.qa) {\n            // A failed").substringBefore("answerSubject(")
         assertTrue(listed.contains("if (entry.isAnswer && entry.answer.isNotBlank()) {"))
-        val row = text.substringAfter("private fun addQaView(").substringBefore("AiReport.show(")
-        assertTrue(row.contains("!QaEntry(question, shown).isAnswer"))
+        val row = text.substringAfter("private fun addQaView(").substringBefore("\n    }\n")
+        assertTrue(row.contains("var shown = entry\n"))
+        assertTrue(row.contains("val answered = shown?.takeIf { it.isAnswer }\n            if (answered == null) {"))
         assertTrue(row.contains("R.string.aisafety_nothing_to_report"))
+        assertTrue(row.contains("AiReport.show(this, answerSubject(answered.question, answered.answer))"))
+        assertTrue(row.contains("shown = done\n"))
+        // The entry itself, stored or just made: never one rebuilt from the text on the screen.
+        assertEquals(1, Regex("addQaView\\(entry\\.question, entry\\)").findAll(text).count())
+        assertTrue(text.contains("val showAnswer = addQaView(question, null)"))
+        assertTrue(text.contains("showAnswer(entry)"))
+        assertEquals(2, Regex("[^.]QaEntry\\(").findAll(text).count())
     }
 }

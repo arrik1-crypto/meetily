@@ -48,19 +48,19 @@ data class QaEntry(
     /**
      * No answer came, and [answer] says why. Kept and shown under its
      * question like any other, but it is the app's own sentence: see
-     * [isAnswer]. Stored only when true, and ignored by versions before it.
+     * [isAnswer]. Stored when true, and ignored by versions before it. Those
+     * stored the sentence alone, and reading a meeting recognises it by its
+     * opening, the same in every one of them; so an answer that happens to
+     * open the same way is stored with false.
      */
     val failed: Boolean = false
 ) {
     /**
      * Whether a model wrote [answer]. The history a follow-up question is
      * asked with takes only these: a failure sent along told the model that
-     * it had already replied that way.
-     *
-     * Versions before [failed] stored the sentence alone. It is recognised
-     * by its opening, the same in every one of them.
+     * it had already replied that way. Only these are offered for a report.
      */
-    val isAnswer: Boolean get() = !failed && !answer.startsWith(FAILED_OPENING)
+    val isAnswer: Boolean get() = !failed
 
     companion object {
         /** How strings.xml's ask_failed opens, up to the reason. The app has it in English only. */
@@ -302,7 +302,9 @@ data class Meeting(
             val q = JSONObject()
             q.put("q", entry.question)
             q.put("a", entry.answer)
-            if (entry.failed) q.put("failed", true)
+            if (entry.failed || entry.answer.startsWith(QaEntry.FAILED_OPENING)) {
+                q.put("failed", entry.failed)
+            }
             qaArr.put(q)
         }
         obj.put("qa", qaArr)
@@ -500,7 +502,8 @@ data class Meeting(
                 val question = q.optString("q", "")
                 val answer = q.optString("a", "")
                 if (question.isNotBlank()) {
-                    meeting.qa.add(QaEntry(question, answer, q.optBoolean("failed", false)))
+                    val failed = q.optBoolean("failed", answer.startsWith(QaEntry.FAILED_OPENING))
+                    meeting.qa.add(QaEntry(question, answer, failed))
                 }
             }
             val actionsArr = obj.optJSONArray("actionItems") ?: JSONArray()

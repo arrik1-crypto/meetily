@@ -2592,29 +2592,35 @@ class MeetingDetailActivity : AppCompatActivity() {
     private fun renderQaHistory(m: Meeting) {
         qaList.removeAllViews()
         for (entry in m.qa) {
-            addQaView(entry.question, entry.answer)
+            addQaView(entry.question, entry)
         }
     }
 
-    /** Adds a question/answer pair to the thread; returns the answer view for updating. */
-    private fun addQaView(question: String, answer: String): TextView {
+    /**
+     * Adds a question to the thread with its [entry], or with a waiting line
+     * while it has none; returns what puts the entry in the row later.
+     */
+    private fun addQaView(question: String, entry: QaEntry?): (QaEntry) -> Unit {
         val item = LayoutInflater.from(this).inflate(R.layout.item_qa, qaList, false)
         item.findViewById<TextView>(R.id.qaQuestion).text = question
         val answerView = item.findViewById<TextView>(R.id.qaAnswer)
-        ModelText.show(answerView, answer)
-        // Reads the answer when tapped: a pending question's row is filled
-        // in later.
+        ModelText.show(answerView, entry?.answer ?: getString(R.string.ask_thinking))
+        // Asked when tapped: a pending question's row is filled in later.
+        var shown = entry
         val report = AiReport.addButton(answerView, R.string.aisafety_report_short) {
-            val shown = answerView.text.toString()
-            if (shown == getString(R.string.ask_thinking) || !QaEntry(question, shown).isAnswer) {
+            val answered = shown?.takeIf { it.isAnswer }
+            if (answered == null) {
                 Toast.makeText(this, R.string.aisafety_nothing_to_report, Toast.LENGTH_SHORT).show()
             } else {
-                AiReport.show(this, answerSubject(question, shown))
+                AiReport.show(this, answerSubject(answered.question, answered.answer))
             }
         }
         report.contentDescription = getString(R.string.aisafety_report_answer_desc)
         qaList.addView(item)
-        return answerView
+        return { done ->
+            shown = done
+            ModelText.show(answerView, done.answer)
+        }
     }
 
     private fun sendQuestion() {
@@ -2625,7 +2631,7 @@ class MeetingDetailActivity : AppCompatActivity() {
 
         askInput.setText("")
         askSend.isEnabled = false
-        val answerView = addQaView(question, getString(R.string.ask_thinking))
+        val showAnswer = addQaView(question, null)
 
         val baseUrl = settings.llmBaseUrl
         val apiKey = settings.llmApiKey
@@ -2648,7 +2654,7 @@ class MeetingDetailActivity : AppCompatActivity() {
                     attendees, history, question, languageClause,
                     reader = IdleHold.meeting(m.id)
                 )
-                QaEntry(question, answer)
+                QaEntry(question, answer, failed = false)
             } catch (e: Exception) {
                 // Saved in the answer's place, so it is the endpoint's fixed sentence,
                 // never the error's own text: that can quote the API key, the
@@ -2677,7 +2683,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                ModelText.show(answerView, entry.answer)
+                showAnswer(entry)
                 askSend.isEnabled = true
                 if (saved) {
                     // Taken in from disk like any other background write;
