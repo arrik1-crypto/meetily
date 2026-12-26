@@ -115,6 +115,10 @@ The same four must not also exist as repository secrets (Settings → Secrets
 and variables → Actions), where a job that builds the app could be given
 them. Delete any that are there.
 
+Put the certificate SHA-256 above into UPLOAD_CERT_SHA256 in
+.github/workflows/sign-android.yml and into android/PLAY_RELEASE.md,
+section 1, and push both: the job that signs refuses any other certificate.
+
 Then run the Build Android APK workflow twice and confirm both APKs report
 the certificate SHA-256 above; that is what proves signing is stable.
 EOF
