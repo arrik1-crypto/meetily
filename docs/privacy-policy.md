@@ -6,7 +6,7 @@ _Effective date: [effective date — set before publishing, and match
 <!-- This page and the in-app policy (privacy_policy_body in
      android/app/src/main/res/values/strings.xml) must say the same thing.
      Change both together. The app's copy may have at most 32,767 bytes
-     (30,197 at 3.25.0-beta2): Android's build tool puts the words
+     (30,380 at 3.25.0-beta2): Android's build tool puts the words
      STRING_TOO_LARGE in place of a longer one, and the build still
      succeeds. -->
 
@@ -217,17 +217,18 @@ Recap's own instructions:
   attendee names, tags, summary (or the start of the transcript when there
   is none), open action items with their owners and highlighted lines.
 
-Long texts are cut to a fixed length before they are sent. A summary or an
-answer is sent this way also when it was made on the phone. Like any
+Long texts are cut to a fixed length before they are sent, except that
+Topics and Suggest speakers send the whole transcript, in parts. A summary
+or an answer is sent this way also when it was made on the phone. Like any
 website, the server also sees your IP address and the technical details
 Android sends with a web request, such as the Android version and phone
 model.
 
 This happens when you use one of these features. It happens without a tap
 only if you agreed to send meetings automatically: after every meeting with
-Summarise after the meeting on, and the first time you open a meeting that
-still has its date-and-time name with Name meetings from the transcript on.
-The weekly digest is sent only when you tap Write with AI. If you turn the
+Summarise after the meeting on, and, with Name meetings from the transcript
+on, when you open a meeting that still has its date-and-time name. The
+weekly digest is sent only when you tap Write with AI. If you turn the
 endpoint off, change its address or turn on Local-only AI while such work is
 under way, Recap sends nothing more for it.
 
@@ -245,11 +246,13 @@ at an address on this phone, another app can answer while your own server is
 not running; at an address on your network, a different device can answer
 when the phone is on another network. Recap sends to an address on your
 network only while the phone is on a network you confirmed for it, and sends
-nothing on any other network. It tells networks apart by their address
-ranges, gateways and connection type, for IPv4 and IPv6 (see Permissions).
-That guards against sending on the wrong network by mistake, but many home
-routers use the same addresses out of the box, and a network set up to copy
-yours looks the same. Only https can show who answers.
+nothing on any other network. If Recap could not tell which network the
+phone was on when you confirmed, it also sends whenever it cannot tell. It
+tells networks apart by their address ranges, gateways and connection type,
+for IPv4 and IPv6 (see Permissions). That guards against sending on the
+wrong network by mistake, but many home routers use the same addresses out
+of the box, and a network set up to copy yours looks the same. Only https
+can show who answers.
 
 For a server you run yourself, entered by its IP address on your network or
 as localhost, with a certificate of its own, save the address as https. If
