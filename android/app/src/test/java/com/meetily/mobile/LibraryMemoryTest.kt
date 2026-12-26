@@ -1,30 +1,43 @@
 package com.meetily.mobile
 
 import com.meetily.mobile.data.ActionItem
+import com.meetily.mobile.data.AtomicJson
 import com.meetily.mobile.data.Attachment
 import com.meetily.mobile.data.Chapter
 import com.meetily.mobile.data.FollowsEvent
+import com.meetily.mobile.data.LibraryCards
 import com.meetily.mobile.data.LightJson
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingFiles
+import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.QaEntry
 import com.meetily.mobile.data.SavedSummary
 import com.meetily.mobile.data.TranscriptSegment
 import com.meetily.mobile.data.WordStamp
 import com.meetily.mobile.search.HomeSearch
 import com.meetily.mobile.search.SearchTexts
+import org.json.JSONException
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.lang.reflect.Modifier
 import java.util.IdentityHashMap
 
 /**
- * The text kept for the home list's search stays within what the app sets
- * aside for it, whatever the meetings are made of: a restored backup brings
- * what its files say.
+ * The text kept for the home list's search and the reading of one file stay
+ * within what the app sets aside for them,
+ * whatever the meetings are made of: a restored backup brings what its files
+ * say, and the list comes up at every start.
  */
 class LibraryMemoryTest {
+
+    @get:Rule
+    val folder = TemporaryFolder()
 
     private val words = MeetingFiles.WORD_TIMINGS
 
@@ -176,5 +189,89 @@ class LibraryMemoryTest {
         assertTrue("$cost for $holds bytes", cost in holds..holds * 5 / 4)
         // The text of 150 such hours fits the quarter of a heap of 256 MB it may take.
         assertTrue("$cost", 150 * cost < (256L shl 20) / 4)
+    }
+
+    /** The least LightJson.parse has to be allowed to read [text]. */
+    private fun leastFor(text: String): Long {
+        var no = 0L
+        var yes = 1L shl 32
+        while (yes - no > 1) {
+            val limit = (no + yes) / 2
+            try {
+                LightJson.parse(text, null, words, limit)
+                yes = limit
+            } catch (_: JSONException) {
+                no = limit
+            }
+        }
+        return yes
+    }
+
+    @Test
+    fun whatReadingAFileTakesIsCounted_whateverItIsMadeOf() {
+        fun nested(open: String, close: String) = open.repeat(60) + "0" + close.repeat(60)
+        for (value in listOf(
+            "{}", "[]", "[0]", "\"\"", "\"a\"", "\"ł\"", "1700000000000", "{\"a\":1}", "{\"ł\":\"ł\"}", "{\"a\":1,\"b\":{},\"c\":[]}",
+            nested("{\"a\":", "}"), nested("[", "]"), "\"" + "x".repeat(500) + "\"", "\"" + "ł".repeat(500) + "\"",
+            "{\"" + "x".repeat(500) + "\":0}", "{\"" + "ł".repeat(500) + "\":0}",
+            (1..4_000).joinToString(",", "{", "}") { "\"${it.toString(36)}\":\"a\"" }
+        )) {
+            val text = "{\"id\":\"m\",\"x\":[" + "$value,".repeat(1 + 3_000 / value.length) + "0]}"
+            val holds = held(LightJson.parse(text, null, words))
+            val counted = leastFor(text)
+            assertTrue("${value.take(20)}: $counted for $holds bytes", counted in holds..3 * holds)
+        }
+    }
+
+    @Test
+    fun aFileIsReadWhileWhatIsKeptOfItFits() {
+        val dense = "[" + "{},".repeat(10_000) + "{}]"
+        val text = "{\"id\":\"m\",\"title\":\"t\",\"x\":$dense,\"segments\":[{\"text\":\"a\",\"words\":$dense}]}"
+        // What is not kept takes nothing.
+        assertEquals("t", LightJson.parse(text, setOf("id", "title"), words, 1_000L).getString("title"))
+        assertEquals("a", Meeting.fromJson(LightJson.parse(text, setOf("id", "segments"), words, 1_000L)).segments.single().text)
+        val refused = assertThrows(JSONException::class.java) { LightJson.parse(text, null, words, 500_000L) }
+        // And no reason repeats the file.
+        assertTrue(refused.message!!, refused.message!!.length < 100)
+        val damaged = assertThrows(JSONException::class.java) { LightJson.parse(text.dropLast(1), null, words) }
+        assertTrue(damaged.message!!.take(200), damaged.message!!.length < 100)
+        // A whole day of transcript is still read on a phone that gives an app 96 MB.
+        val day = ordinary(24).toJson().toString()
+        assertEquals(24 * 900, LightJson.parse(day, null, words, (96L shl 20) / 6).getJSONArray("segments").length())
+    }
+
+    @Test
+    fun aFileThatWouldTakeTooMuchMemoryIsNotListed_andTheOthersAre() {
+        val dir = folder.newFolder("meetings")
+        for (i in 0 until 3) {
+            val meeting = Meeting(id = "m$i", title = "Plan $i", createdAtMs = 1_000L + i)
+            assertTrue(AtomicJson.write(dir, "m$i.json", meeting.toJson().toString()))
+        }
+        val file = File(dir, "big.json")
+        // Objects with nothing in them: more of them than the reader may hold.
+        val count = MeetingFiles.MAX_TREE_BYTES / 160 + 1
+        file.bufferedWriter().use { out ->
+            out.write("{\"id\":\"big\",\"title\":\"Big\",\"createdAtMs\":5000,\"x\":[{}")
+            for (i in 1 until count) out.write(",{}")
+            out.write("]}")
+        }
+        assertTrue(file.length() < MeetingStore.maxListedBytes())
+        val length = file.length()
+        for (other in dir.listFiles()!!) other.setLastModified(1_000L)
+        val cache = LibraryCards.CacheFile(File(folder.root, "cards"), 1L)
+        val cards = LibraryCards()
+        assertEquals(listOf("m2", "m1", "m0"), cards.list(dir, cache, MeetingStore.maxListedBytes()).map { it.id })
+        assertEquals(4, cards.lastRead)
+        // Settled: the next lists do not read it again, in this process and in the next.
+        assertEquals(3, cards.list(dir, cache, MeetingStore.maxListedBytes()).size)
+        assertEquals(0, cards.lastRead)
+        val again = LibraryCards()
+        assertEquals(3, again.list(dir, cache, MeetingStore.maxListedBytes()).size)
+        assertEquals(0, again.lastRead)
+        // A reader that does not need what is in it still meets it, and the file stays.
+        val seen = HashSet<String>()
+        cards.forEach(dir, cache, MeetingStore.maxListedBytes(), MeetingStore.ACTION_FIELDS, { false }) { m, _ -> seen.add(m.id) }
+        assertEquals(setOf("m0", "m1", "m2", "big"), seen)
+        assertEquals(length, file.length())
     }
 }

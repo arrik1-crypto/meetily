@@ -1,6 +1,7 @@
 package com.meetily.mobile.data
 
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
 
@@ -55,11 +56,17 @@ internal object LightJson {
      * [text] as a JSONObject without any member named in [drop], at any depth,
      * and — when [keepTop] is non-null — without top-level members outside it.
      * Throws org.json.JSONException on malformed input, as JSONObject(text)
-     * does, on input nested deeper than [MAX_DEPTH], and on input that
-     * JSONObject(text) reads as something else ([readObject], [skipValue]).
+     * does, on input nested deeper than [MAX_DEPTH], on input that
+     * JSONObject(text) reads as something else ([readObject], [skipValue]),
+     * and when what is read would take more than [maxBytes] of memory
+     * ([Tokens]).
      */
-    fun parse(text: String, keepTop: Set<String>?, drop: Set<String>): JSONObject =
-        readObject(JSONTokener(text), keepTop, drop)
+    fun parse(
+        text: String,
+        keepTop: Set<String>?,
+        drop: Set<String>,
+        maxBytes: Long = Long.MAX_VALUE
+    ): JSONObject = readObject(Tokens(text, maxBytes), keepTop, drop)
 
     /**
      * The top-level members named in [keys], read from the start of [text]
@@ -70,7 +77,33 @@ internal object LightJson {
      * malformed before that point.
      */
     fun parseLeading(text: String, keys: Set<String>): JSONObject =
-        readObject(JSONTokener(text), keys, emptySet(), stopWhenKept = true)
+        readObject(Tokens(text), keys, emptySet(), stopWhenKept = true)
+
+    /**
+     * The tokenizer, which also adds up what the tree made from it takes in
+     * memory, as Android's runtime lays it out: a value of a character or
+     * two can take two hundred bytes, so how long a file is does not say
+     * what reading it takes. What is skipped takes nothing.
+     */
+    private class Tokens(text: String, private var left: Long = Long.MAX_VALUE) : JSONTokener(text) {
+        /** Counts [bytes] more, and the characters of [text]. */
+        fun spend(bytes: Int, text: String? = null) {
+            left -= bytes
+            if (text != null) left -= bytesOf(text)
+            if (left < 0) throw JSONException("Takes more memory than it may")
+        }
+
+        /** Without the text read, which JSONTokener's own has: several copies of a long file at once. */
+        override fun syntaxError(message: String?): JSONException = JSONException(message)
+    }
+
+    /** What [Tokens] counts for an object with room for its members, and for each member with its key. */
+    private const val OBJECT_BYTES = 160
+    private const val MEMBER_BYTES = 55
+
+    /** What it counts for an array with room for its values, and for each string or number. */
+    private const val ARRAY_BYTES = 100
+    private const val VALUE_BYTES = 32
 
     /**
      * What the characters of [text] take in memory on Android: a byte each
@@ -92,7 +125,7 @@ internal object LightJson {
      * writes has any of this.
      */
     private fun readObject(
-        t: JSONTokener,
+        t: Tokens,
         keep: Set<String>?,
         drop: Set<String>,
         stopWhenKept: Boolean = false,
@@ -100,6 +133,7 @@ internal object LightJson {
     ): JSONObject {
         if (depth > MAX_DEPTH) throw t.syntaxError("Nested too deeply")
         if (t.nextClean() != '{') throw t.syntaxError("Expected {")
+        t.spend(OBJECT_BYTES)
         val out = JSONObject()
         if (t.nextClean() == '}') return out
         t.back()
@@ -118,6 +152,7 @@ internal object LightJson {
                 skipValue(t, depth)
             } else {
                 if (out.has(key)) throw t.syntaxError("Member comes twice")
+                t.spend(MEMBER_BYTES, key)
                 out.put(key, readValue(t, drop, depth))
                 if (stopWhenKept && keep != null && out.length() == keep.size) return out
             }
@@ -129,9 +164,10 @@ internal object LightJson {
         }
     }
 
-    private fun readArray(t: JSONTokener, drop: Set<String>, depth: Int): JSONArray {
+    private fun readArray(t: Tokens, drop: Set<String>, depth: Int): JSONArray {
         if (depth > MAX_DEPTH) throw t.syntaxError("Nested too deeply")
         if (t.nextClean() != '[') throw t.syntaxError("Expected [")
+        t.spend(ARRAY_BYTES)
         val out = JSONArray()
         if (t.nextClean() == ']') return out
         t.back()
@@ -146,14 +182,14 @@ internal object LightJson {
     }
 
     /** The value at the tokenizer, inside an object or array at level [depth]. */
-    private fun readValue(t: JSONTokener, drop: Set<String>, depth: Int): Any {
+    private fun readValue(t: Tokens, drop: Set<String>, depth: Int): Any {
         val c = t.nextClean()
         t.back()
         return when (c) {
             '{' -> readObject(t, null, drop, depth = depth + 1)
             '[' -> readArray(t, drop, depth + 1)
             // Strings, numbers, true/false/null: the tokenizer's own reading.
-            else -> t.nextValue()
+            else -> t.nextValue().also { t.spend(VALUE_BYTES, it as? String) }
         }
     }
 

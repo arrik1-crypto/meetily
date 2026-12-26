@@ -31,6 +31,17 @@ internal object MeetingFiles {
      */
     val LARGE_READ_BYTES: Long = Runtime.getRuntime().maxMemory() / 32
 
+    /**
+     * The most memory that what is read of one file may take
+     * (LightJson.parse): a sixth of the heap the app may use, beside the
+     * home list and the text kept for its search. A file that would take
+     * more counts as one that cannot be read, so it is not listed. An hour
+     * of transcript takes under a megabyte of it, a whole day of one fits a
+     * phone that gives an app 128 MB, and the word timings, which are left
+     * out, take none.
+     */
+    val MAX_TREE_BYTES: Long = Runtime.getRuntime().maxMemory() / 6
+
     /** Held while a file longer than [LARGE_READ_BYTES] is read: two such reads never overlap. Fair. */
     internal val largeReads = java.util.concurrent.Semaphore(1, true)
 
@@ -103,7 +114,7 @@ internal object MeetingFiles {
     }
 
     private fun parse(file: File, keepTop: Set<String>?): Meeting =
-        own(file, Meeting.fromJson(LightJson.parse(file.readText(), keepTop, WORD_TIMINGS)))
+        own(file, Meeting.fromJson(LightJson.parse(file.readText(), keepTop, WORD_TIMINGS, MAX_TREE_BYTES)))
             .also { it.loadedPartially = true }
 
     /**
