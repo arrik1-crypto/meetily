@@ -2491,20 +2491,9 @@ class RecordingService : Service() {
         return builder.build()
     }
 
-    /**
-     * What the lock screen's stand-ins say [line] is: that the meeting is
-     * being saved, which capture ended, or that a recording runs. Names
-     * nothing about the meeting. Saving comes first: the microphone is
-     * already closed then, whatever the line was.
-     */
-    private fun publicTitleRes(line: DeviceAudioLock.NotificationLine): Int = when {
-        finishing -> R.string.status_finishing
-        line == DeviceAudioLock.NotificationLine.DEVICE_AUDIO_ENDED ->
-            R.string.devaudio_notif_ended_public
-        line == DeviceAudioLock.NotificationLine.CAPTURE_ENDED ->
-            R.string.services_notif_capture_ended_public
-        else -> R.string.notif_recording
-    }
+    /** What the lock screen's stand-ins say [line] is. */
+    private fun publicTitleRes(line: DeviceAudioLock.NotificationLine): Int =
+        DeviceAudioLock.publicTitleRes(line, finishing)
 
     /** The lock screen's stand-in for the classic notification, Mark button and all. */
     private fun classicPublicVersion(
@@ -2550,10 +2539,7 @@ class RecordingService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setShortCriticalText(chip)
         val confirmation = markConfirmation
-        when {
-            markOffered && confirmation != null -> builder.setContentText(confirmation)
-            paused && !finishing -> builder.setContentText(getString(R.string.status_paused))
-        }
+        if (markOffered && confirmation != null) builder.setContentText(confirmation)
         if (!ended && !paused && !finishing) {
             builder.setWhen(System.currentTimeMillis() - elapsedMs())
             builder.setUsesChronometer(true)
@@ -2588,11 +2574,8 @@ class RecordingService : Service() {
             val confirmation = markConfirmation
             setTextViewText(
                 R.id.notifPublicTitle,
-                when {
-                    finishing || line.ended -> getString(publicTitleRes(line))
-                    markOffered && confirmation != null -> confirmation
-                    else -> getString(R.string.notif_recording)
-                }
+                if (markOffered && confirmation != null) confirmation
+                else getString(publicTitleRes(line))
             )
             setViewVisibility(R.id.notifPublicMark, if (markOffered) View.VISIBLE else View.GONE)
             setOnClickPendingIntent(R.id.notifPublicMark, markIntent)
