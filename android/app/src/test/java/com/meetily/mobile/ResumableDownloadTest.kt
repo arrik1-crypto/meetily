@@ -117,6 +117,42 @@ class ResumableDownloadTest {
     }
 
     @Test
+    fun aTailWithOtherValidatorsIsNotAppended() {
+        // Of the right length and from the right offset each time.
+        fun decide(storedEtag: String?, etag: String?, storedModified: String? = null, modified: String? = null) =
+            ResumeLogic.decide(
+                206, 500, "bytes 500-999/1000", 500, 1000, storedEtag, etag, storedModified, modified
+            )
+        val append = RangeDecision.Append(500, 1000)
+        val friday = "Fri, 04 Dec 2026 03:47:31 GMT"
+        val monday = "Mon, 07 Dec 2026 14:23:38 GMT"
+
+        assertEquals(append, decide("\"a\"", "\"a\""))
+        assertEquals(RangeDecision.Retry, decide("\"a\"", "\"b\""))
+        assertEquals(append, decide(null, null, friday, friday))
+        assertEquals(RangeDecision.Retry, decide(null, null, friday, monday))
+        // Either one is enough.
+        assertEquals(append, decide("\"a\"", "\"a\"", friday, friday))
+        assertEquals(RangeDecision.Retry, decide("\"a\"", "\"b\"", friday, friday))
+        assertEquals(RangeDecision.Retry, decide("\"a\"", "\"a\"", friday, monday))
+        // An ETag is compared to the letter, a leading W/ aside.
+        assertEquals(RangeDecision.Retry, decide("\"a\"", "\"A\""))
+        assertEquals(RangeDecision.Retry, decide("\"a\"", "a"))
+        assertEquals(append, decide("\"a\"", "W/\"a\""))
+        assertEquals(append, decide("W/\"a\"", "\"a\"", friday, friday))
+        assertEquals(RangeDecision.Retry, decide("W/\"a\"", "W/\"b\"", friday, friday))
+        // What only one side has cannot differ: the length decides, as before.
+        assertEquals(append, decide("\"a\"", null))
+        assertEquals(append, decide("\"a\"", null, null, monday))
+        assertEquals(append, decide(null, "\"b\"", friday, null))
+        // A whole answer replaces the part, whatever it is of.
+        assertEquals(
+            RangeDecision.Fresh(1000),
+            ResumeLogic.decide(200, 500, null, 1000, 1000, "\"a\"", "\"b\"", friday, monday)
+        )
+    }
+
+    @Test
     fun theCeilingIsTheCatalogueSizeAndAMargin() {
         val mb = 1024L * 1024
         // No size stated, no ceiling.
@@ -345,22 +381,27 @@ class ResumableDownloadTest {
         override fun close() {}
     }
 
-    /** Honours Range + If-Range like a CDN; [etag] may change between runs. */
+    /** Honours Range + If-Range like a CDN; [etag] and [lastModified] may change between runs. */
     private inner class FakeServer(
-        var etag: String = "\"v1\"",
+        var etag: String? = "\"v1\"",
         var content: ByteArray = data,
         var honourRange: Boolean = true,
         var failAfter: Int = -1,
         /** Answers a range with 206 whatever If-Range says, as a careless CDN might. */
-        var ignoreIfRange: Boolean = false
+        var ignoreIfRange: Boolean = false,
+        var lastModified: String? = null
     ) : RangeTransport {
         val requests = mutableListOf<Map<String, String>>()
+        private fun validators(): Map<String, String> =
+            listOfNotNull(etag?.let { "ETag" to it }, lastModified?.let { "Last-Modified" to it }).toMap()
+
         override fun open(url: String, headers: Map<String, String>): RangeResponse {
             requests.add(headers)
             val range = headers["Range"]
             val ifRange = headers["If-Range"]
             val fail = failAfter.also { failAfter = -1 }
-            if (range != null && honourRange && (ifRange == null || ifRange == etag || ignoreIfRange)) {
+            val current = etag ?: lastModified
+            if (range != null && honourRange && (ifRange == null || ifRange == current || ignoreIfRange)) {
                 val start = range.removePrefix("bytes=").removeSuffix("-").toInt()
                 if (start >= content.size) {
                     return Resp(416, mapOf("Content-Range" to "bytes */${content.size}"), ByteArray(0))
@@ -368,8 +409,7 @@ class ResumableDownloadTest {
                 val tail = content.copyOfRange(start, content.size)
                 return Resp(
                     206,
-                    mapOf(
-                        "ETag" to etag,
+                    validators() + mapOf(
                         "Content-Length" to tail.size.toString(),
                         "Content-Range" to "bytes $start-${content.size - 1}/${content.size}"
                     ),
@@ -379,7 +419,7 @@ class ResumableDownloadTest {
             }
             return Resp(
                 200,
-                mapOf("ETag" to etag, "Content-Length" to content.size.toString()),
+                validators() + mapOf("Content-Length" to content.size.toString()),
                 content,
                 fail
             )
@@ -476,10 +516,75 @@ class ResumableDownloadTest {
     }
 
     @Test
-    fun aResumeOfTheSameFileStillAppendsUnderACarelessServer() {
+    fun aFileReplacedByOneOfTheSameLengthIsNotJoinedEither() {
+        // Only its validators tell it from the one the part was started from.
+        val friday = "Fri, 04 Dec 2026 03:47:31 GMT"
+        val monday = "Mon, 07 Dec 2026 14:23:38 GMT"
+        val v2 = ByteArray(data.size) { (it * 17).toByte() }
+        for ((before, after) in listOf(("\"v1\"" to null) to ("\"v2\"" to null), (null to friday) to (null to monday))) {
+            target.delete()
+            val server = FakeServer(etag = before.first, lastModified = before.second, ignoreIfRange = true)
+            interruptedRun(server, 4_000)
+            server.etag = after.first
+            server.lastModified = after.second
+            server.content = v2
+            val progress = mutableListOf<Long>()
+            run(server, sha = null, progress = progress)
+            assertArrayEquals(v2, target.readBytes())
+            // interrupted run, then the tail that was not taken, then a whole request
+            assertEquals(3, server.requests.size)
+            assertEquals("bytes=4000-", server.requests[1]["Range"])
+            assertNull(server.requests[2]["Range"])
+            assertEquals(0L, progress.first())
+        }
+    }
+
+    @Test
+    fun aTailOfAnotherFileLeavesNothingBehindWhenTheNewStartFailsToo() {
         val server = FakeServer(ignoreIfRange = true)
         interruptedRun(server, 4_000)
-        run(server)
+        server.etag = "\"v2\""
+        server.content = ByteArray(data.size) { (it * 17).toByte() }
+        // The tail is refused, and then there is no connection any more.
+        val gone = RangeTransport { url, headers ->
+            if (headers["Range"] == null) throw IOException("no connection")
+            server.open(url, headers)
+        }
+        try {
+            ResumableDownload.download(url, target, "model.bin", null, { false }, { _, _ -> }, gone)
+            fail("finished without a connection")
+        } catch (_: IOException) {
+        }
+        assertNothingKept()
+        run(server, sha = null)
+        assertArrayEquals(server.content, target.readBytes())
+    }
+
+    @Test
+    fun aResumeOfTheSameFileStillAppendsUnderACarelessServer() {
+        val friday = "Fri, 04 Dec 2026 03:47:31 GMT"
+        for ((etag, modified) in listOf("\"v1\"" to null, null to friday, "\"v1\"" to friday, "W/\"v1\"" to friday)) {
+            target.delete()
+            val server = FakeServer(etag = etag, lastModified = modified, ignoreIfRange = true)
+            interruptedRun(server, 4_000)
+            run(server)
+            assertEquals(2, server.requests.size)
+            assertArrayEquals(data, target.readBytes())
+        }
+    }
+
+    @Test
+    fun aTailWithoutValidatorsIsTakenByItsLength() {
+        val server = FakeServer()
+        interruptedRun(server, 4_000)
+        val bare = RangeTransport { url, headers ->
+            val answer = server.open(url, headers)
+            object : RangeResponse by answer {
+                override fun header(name: String): String? =
+                    if (name == "ETag" || name == "Last-Modified") null else answer.header(name)
+            }
+        }
+        ResumableDownload.download(url, target, "model.bin", dataSha, { false }, { _, _ -> }, bare)
         assertEquals(2, server.requests.size)
         assertArrayEquals(data, target.readBytes())
     }

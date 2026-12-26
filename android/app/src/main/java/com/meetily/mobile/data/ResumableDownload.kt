@@ -85,7 +85,10 @@ sealed class RangeDecision {
     /** 200 (range ignored, or If-Range validator mismatch): truncate, write from 0. */
     data class Fresh(val total: Long) : RangeDecision()
 
-    /** Nothing usable in this body (416, or a 206 for the wrong range): discard and re-request whole. */
+    /**
+     * Nothing usable in this body (416, or a 206 for the wrong range or of
+     * another file): discard and re-request whole.
+     */
     object Retry : RangeDecision()
 
     data class Fail(val status: Int) : RangeDecision()
@@ -140,14 +143,19 @@ object ResumeLogic {
      * [contentLength] is the response's own Content-Length (the tail's
      * length on a 206), <= 0 when absent. [storedTotal] is the full length
      * the part's sidecar recorded when it was started, <= 0 when there is
-     * none to compare with.
+     * none to compare with; [storedEtag] and [storedLastModified] are the
+     * validators it recorded, [etag] and [lastModified] the response's own.
      */
     fun decide(
         status: Int,
         requestedOffset: Long,
         contentRange: String?,
         contentLength: Long,
-        storedTotal: Long = -1L
+        storedTotal: Long = -1L,
+        storedEtag: String? = null,
+        etag: String? = null,
+        storedLastModified: String? = null,
+        lastModified: String? = null
     ): RangeDecision {
         if (status == 206) {
             if (requestedOffset <= 0L) return RangeDecision.Retry
@@ -165,6 +173,17 @@ object ResumeLogic {
             // total other than the recorded one, or none at all, is not
             // that file: start over.
             if (storedTotal > 0L && total != storedTotal) return RangeDecision.Retry
+            // Nor is a file of the same length whose ETag or Last-Modified
+            // is not the recorded one. Both model hosts ignore If-Range, but
+            // give the same file the same validators in every answer, a 206
+            // included: Hugging Face an ETag, GitHub both (seen 2026-12-25).
+            // What only one side has says nothing; then the length decides.
+            // `W/` says how an ETag was made, not which file it is of.
+            if (differ(storedEtag?.removePrefix("W/"), etag?.removePrefix("W/")) ||
+                differ(storedLastModified, lastModified)
+            ) {
+                return RangeDecision.Retry
+            }
             // Asked for an open-ended tail; a closed sub-range would leave a hole.
             if (total > 0L && cr.end != total - 1) return RangeDecision.Retry
             if (contentLength > 0L && contentLength != cr.end - cr.start + 1) {
@@ -176,6 +195,9 @@ object ResumeLogic {
         if (status in 200..299) return RangeDecision.Fresh(contentLength)
         return RangeDecision.Fail(status)
     }
+
+    private fun differ(stored: String?, returned: String?): Boolean =
+        stored != null && returned != null && stored != returned
 
     /**
      * A 4xx other than timeout/rate-limit won't fix itself by retrying the
@@ -362,8 +384,9 @@ object HttpRangeTransport : RangeTransport {
  * sidecar (URL, ETag/Last-Modified, total). A later run finding both asks
  * for `Range: bytes=<len>-` with `If-Range`; on 206 it appends, on 200 (the
  * file changed upstream, or the server ignores ranges) it starts over, on
- * 416 it discards and re-requests whole. The SHA-256 always covers the
- * whole file: an existing prefix is re-read into the digest first.
+ * 416, or a 206 that is not the rest of the same file, it discards and
+ * re-requests whole. The SHA-256 always covers the whole file: an existing
+ * prefix is re-read into the digest first.
  *
  * A part is kept on network errors, cancellation (which includes the
  * system's foreground-service timeout) and early EOF — those are exactly
@@ -455,7 +478,7 @@ object ResumableDownload {
             if (attempt(url, target, label, expectedSha256, cancelled, onBytes, transport, maxBytes, true)) {
                 return
             }
-            // The resume attempt was unusable (416 / wrong range): one clean try.
+            // The resume attempt was unusable (416 / wrong range / another file): one clean try.
             if (!attempt(url, target, label, expectedSha256, cancelled, onBytes, transport, maxBytes, false)) {
                 throw IOException("Server refused the download of $label")
             }
@@ -497,13 +520,21 @@ object ResumableDownload {
 
         val response = transport.open(url, plan.headers)
         try {
+            // As the sidecar stores them, so that validators that are the
+            // same compare as the same.
+            val answered =
+                PartMeta.of(url, response.header("ETag"), response.header("Last-Modified"), -1L)
             val decision = ResumeLogic.decide(
                 response.status,
                 plan.offset,
                 response.header("Content-Range"),
                 response.contentLength,
                 // A resume is only planned from a sidecar with a total.
-                if (plan.offset > 0L) stored?.total ?: -1L else -1L
+                if (plan.offset > 0L) stored?.total ?: -1L else -1L,
+                storedEtag = stored?.etag,
+                etag = answered.etag,
+                storedLastModified = stored?.lastModified,
+                lastModified = answered.lastModified
             )
             val offset: Long
             val total: Long
@@ -542,10 +573,7 @@ object ResumableDownload {
             } else {
                 part.delete()
             }
-            writeMeta(
-                meta,
-                PartMeta.of(url, response.header("ETag"), response.header("Last-Modified"), total)
-            )
+            writeMeta(meta, answered.copy(total = total))
 
             var received = offset
             onBytes(received, total)
