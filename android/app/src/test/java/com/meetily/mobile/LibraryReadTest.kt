@@ -273,12 +273,17 @@ class LibraryReadTest {
     fun aCardKeepsNoMoreOfATitleAndTagsThanAListCanShow() {
         val title = "t".repeat(LibraryCards.MAX_TITLE_CHARS)
         val tag = "g".repeat(LibraryCards.MAX_TAG_CHARS)
-        val tags = List(LibraryCards.MAX_TAGS) { tag }
+        val tags = List(LibraryCards.MAX_TAGS) { "g".repeat(10) }
         assertEquals(title, shown(title).title)
         assertEquals(tags, shown("", tags).tags)
         assertEquals("t".repeat(299) + "…", shown(title + "t").title)
         assertEquals(tags, shown("", tags + "one more").tags)
         assertEquals(listOf(tag), shown("", listOf(tag + "g")).tags)
+        // The first ones that have 1 000 characters between them, each of them whole.
+        assertEquals(LibraryCards.MAX_TAGS_CHARS, tags.sumOf { it.length })
+        assertEquals(List(10) { tag }, shown("", List(11) { tag }).tags)
+        assertEquals(List(90) { "g".repeat(11) }, shown("", List(100) { "g".repeat(11) }).tags)
+        assertEquals(List(9) { tag } + "a", shown("", List(9) { tag } + "a" + tag + "b").tags)
         // Never half of a character.
         val face = "\uD83D\uDE00"
         assertEquals("t".repeat(297) + face + "…", shown("t".repeat(297) + face + "and more").title)
@@ -288,11 +293,13 @@ class LibraryReadTest {
         // A scan is told when the file may say more.
         for (cut in listOf(
             shown(title + "t"), shown("t".repeat(298) + face + "and more"), shown("", tags + "one more"),
-            shown("", listOf("a", tag + "g")), shown("", listOf("g".repeat(99) + face))
+            shown("", listOf("a", tag + "g")), shown("", listOf("g".repeat(99) + face)),
+            shown("", List(11) { tag }), shown("", List(100) { "g".repeat(11) }), shown("", List(9) { tag } + "a" + tag)
         )) {
             assertTrue(cut.mayBeShortened)
         }
         assertFalse(shown("Weekly sync", listOf("budget", "hiring")).mayBeShortened)
+        assertFalse(shown("Weekly sync", List(60) { "client-$it" }).mayBeShortened)
     }
 
     @Test
@@ -315,7 +322,10 @@ class LibraryReadTest {
         for (list in listOf(listed, again.list(dir, cache, unlimited))) {
             val card = list.single { it.id == "big" }
             assertEquals(big.title.take(LibraryCards.MAX_TITLE_CHARS - 1) + "…", card.title)
-            assertEquals(big.tags.take(LibraryCards.MAX_TAGS), card.tags)
+            assertEquals(big.tags.take(card.tags.size), card.tags)
+            val chars = card.tags.sumOf { it.length }
+            assertTrue("$chars", chars <= LibraryCards.MAX_TAGS_CHARS)
+            assertTrue("$chars", chars + big.tags[card.tags.size].length > LibraryCards.MAX_TAGS_CHARS)
         }
         assertEquals(0, again.lastRead)
         // The search reads the file's own words.

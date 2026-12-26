@@ -69,9 +69,10 @@ internal class LibraryCards(
      * Its title and tags are for display only and kept to what a list can
      * show, read from a meeting file or from the cache file: a title of at
      * most [MAX_TITLE_CHARS] characters and [MAX_TAGS] tags of at most
-     * [MAX_TAG_CHARS]. A meeting restored from a backup can hold any number
-     * of tags of any length, and the home screen holds those of every
-     * meeting at once and makes a line and filter chips of them. The
+     * [MAX_TAG_CHARS], the first ones that have [MAX_TAGS_CHARS] between
+     * them. A meeting restored from a backup can hold any number of tags of
+     * any length, and the home screen holds those of every meeting at once
+     * and makes a line and filter chips of them. The
      * meeting's own file keeps them as they are, and is read for whatever
      * changes them (MeetingStore.mutateIf) or needs them whole ([forEach],
      * [mayBeShortened]).
@@ -90,12 +91,26 @@ internal class LibraryCards(
         val hasSummary: Boolean
     ) {
         val title: String = if (title.length <= MAX_TITLE_CHARS) title else cut(title, MAX_TITLE_CHARS - 1) + "…"
-        val tags: List<String> = tags.take(MAX_TAGS).map { cut(it, MAX_TAG_CHARS) }
+        val tags: List<String> = run {
+            var left = MAX_TAGS_CHARS
+            tags.take(MAX_TAGS).map { cut(it, MAX_TAG_CHARS) }.takeWhile { left -= it.length; left >= 0 }
+        }
 
         /** Whether the file may say more than [title] and [tags] do; also true of some that just fit. */
         val mayBeShortened: Boolean
             get() = title.length >= MAX_TITLE_CHARS - 1 || tags.size >= MAX_TAGS ||
-                tags.any { it.length >= MAX_TAG_CHARS - 1 }
+                tags.any { it.length >= MAX_TAG_CHARS - 1 } ||
+                tags.sumOf { it.length } > MAX_TAGS_CHARS - MAX_TAG_CHARS
+
+        /**
+         * About what the home list holds for this card, in bytes, as
+         * Android's runtime lays it out: the card, the copy a list has of it
+         * ([toMeeting]) and their texts. A restore adds them up
+         * (BackupManager.MAX_CARDS_BYTES).
+         */
+        val cost: Long
+            get() = 850L + 3 * LightJson.bytesOf(id) + LightJson.bytesOf(title) +
+                LightJson.bytesOf(audioFile.orEmpty()) + tags.sumOf { 40L + LightJson.bytesOf(it) }
 
         /** A display-only copy with this card's fields, read from [fileName]; see Meeting.listed. */
         fun toMeeting(readNumber: Long, fileName: String): Meeting =
@@ -469,6 +484,9 @@ internal class LibraryCards(
         const val MAX_TITLE_CHARS = 300
         const val MAX_TAGS = 100
         const val MAX_TAG_CHARS = 100
+
+        /** How many characters the tags kept have in all. */
+        const val MAX_TAGS_CHARS = 1_000
 
         private const val MAGIC = 0x52434331 // "RCC1"
         private const val VERSION = 1

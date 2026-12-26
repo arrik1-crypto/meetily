@@ -29,8 +29,8 @@ import java.lang.reflect.Modifier
 import java.util.IdentityHashMap
 
 /**
- * The text kept for the home list's search and the reading of one file stay
- * within what the app sets aside for them,
+ * What the home list holds of every meeting, the text kept for its search
+ * and the reading of one file stay within what the app sets aside for them,
  * whatever the meetings are made of: a restored backup brings what its files
  * say, and the list comes up at every start.
  */
@@ -273,5 +273,27 @@ class LibraryMemoryTest {
         cards.forEach(dir, cache, MeetingStore.maxListedBytes(), MeetingStore.ACTION_FIELDS, { false }) { m, _ -> seen.add(m.id) }
         assertEquals(setOf("m0", "m1", "m2", "big"), seen)
         assertEquals(length, file.length())
+    }
+
+    @Test
+    fun aCardCostsWhatTheHomeListHoldsForIt() {
+        fun card(id: String, title: String, tags: List<String>, audio: String?) =
+            LibraryCards.Card(id, title, 5L, true, tags, audio, 5_000L, 900, 4, true, true)
+        fun distinct(count: Int, length: Int, c: Char) = List(count) { "$it".padStart(length, c) }
+        val id = "0b6e4c1a-1f2d-4c3b-9a8e-7d6c5b4a3f21"
+        for (card in listOf(
+            card("1", "", emptyList(), null), card(id, "Weekly sync", listOf("team", "budget"), "$id.m4a"),
+            card(id, "ł".repeat(300), distinct(100, 10, 'x'), "$id.m4a"), card(id, "x", distinct(100, 10, 'ł'), null),
+            card("i".repeat(100), "x", distinct(10, 100, 'ł'), "ł".repeat(120))
+        )) {
+            val name = "${card.id}.json"
+            val entry = LibraryCards.Entry(LibraryCards.Stamp(0L, 1L, 1L), 1L, card)
+            // With its place among the entries (32 bytes and two references) and in the list.
+            val holds = held(name, entry, card.toMeeting(entry.readNumber, name)) + 44L
+            assertTrue("${card.cost} for $holds bytes", card.cost in holds..holds * 5 / 4)
+        }
+        // Ten thousand ordinary meetings fit what a restore may bring the list to on a phone that gives an app 96 MB.
+        val usual = card(id, "Weekly planning with the team", listOf("team", "planning"), "$id.m4a")
+        assertTrue("${usual.cost}", 10_000 * usual.cost < (96L shl 20) / 8)
     }
 }
