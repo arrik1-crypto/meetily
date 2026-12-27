@@ -365,13 +365,13 @@ class AlignService : Service() {
         // re-timed, not as edited meanwhile, and none is counted twice.
         if (retimed.isNotEmpty()) {
             try {
-                var held = -1
-                store.mutateIf(meetingId) { stored ->
+                var held = saved
+                val written = store.mutateIf(meetingId) { stored ->
                     val changed = WordAlign.apply(stored.segments, retimed)
                     held = WordAlign.holding(stored.segments, retimed)
                     changed > 0
                 }
-                if (held >= 0) saved = held
+                if (written) saved = held
             } catch (_: Throwable) {
             }
         }
@@ -390,17 +390,20 @@ class AlignService : Service() {
      * Puts one pass's [results] into the stored meeting under the store's
      * lock (WordAlign.apply: only onto lines that still read as they did).
      * Returns how many lines took theirs. Kept even when the run was
-     * stopped: what was measured stays measured.
+     * stopped: what was measured stays measured. A meeting that is there
+     * but could not be written fails the run: its lines have the timings
+     * they had, and must not be counted as re-timed, or as edited meanwhile.
      */
     @WorkerThread
     private fun save(store: MeetingStore, meetingId: String, results: List<WordAlign.Retimed>): Int {
         if (results.isEmpty()) return 0
         var count = 0
-        store.mutateIf(meetingId) { stored ->
+        val written = store.mutateIf(meetingId) { stored ->
             count = WordAlign.apply(stored.segments, results)
             count > 0
         }
-        return count
+        if (!written && store.exists(meetingId)) throw java.io.IOException("not saved")
+        return if (written) count else 0
     }
 
     private fun stopped(skipped: Int, total: Int): Outcome =

@@ -5234,6 +5234,12 @@ class MeetingDetailActivity : AppCompatActivity() {
                 if (!onTranscriptTab) switchTab(Tab.TRANSCRIPT)
                 else meeting?.let { renderTranscript(it) }
                 when {
+                    // Found, but nothing of it is marked in the transcript.
+                    !saved -> Toast.makeText(
+                        this,
+                        getString(R.string.topics_failed, getString(R.string.topics_save_failed)),
+                        Toast.LENGTH_LONG
+                    ).show()
                     hadFailure != null -> Toast.makeText(
                         this, getString(R.string.topics_failed, hadFailure), Toast.LENGTH_LONG
                     ).show()

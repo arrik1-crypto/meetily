@@ -167,6 +167,7 @@
     <!-- Topic chapters -->
     <string name="topics_working">Finding topics…</string>
     <string name="topics_failed">Couldn\'t detect topics: %1$s</string>
+    <string name="topics_save_failed">the topics could not be saved</string>
     <string name="topics_offline_note">Topics found without AI (offline keywords)</string>
     <string name="chapter_expand_all">Expand all</string>
     <string name="chapter_collapse_all">Collapse all</string>

@@ -263,6 +263,7 @@ class SummaryService : Service() {
         }.apply {
             name = "notes-enhance-service"
             worker = this
+            failOnError(this, meetingId)
             start()
         }
     }
@@ -314,6 +315,7 @@ class SummaryService : Service() {
         }.apply {
             name = "speaker-suggest-service"
             worker = this
+            failOnError(this, meetingId)
             start()
         }
     }
@@ -587,7 +589,21 @@ class SummaryService : Service() {
         }.apply {
             name = "summary-service"
             worker = this
+            failOnError(this, meetingId)
             start()
+        }
+    }
+
+    /**
+     * What a run's own handlers leave alone, too little memory for a meeting
+     * of very many hours above all, ends the run as failed, as in the other
+     * background services. It would end Recap otherwise, and a recording
+     * that goes on beside the run.
+     */
+    private fun failOnError(thread: Thread, meetingId: String) {
+        thread.setUncaughtExceptionHandler { _, error ->
+            if (error is OutOfMemoryError) lastFailure = getString(R.string.platform_error_memory)
+            main.post { finishRun(meetingId, failed = true) }
         }
     }
 
@@ -898,7 +914,8 @@ class SummaryService : Service() {
         }
         val text = when {
             // Notes and speakers: why an endpoint request failed, in its
-            // fixed words; nothing for any other failure.
+            // fixed words, or that the memory ran out; nothing for any
+            // other failure.
             currentMode != MODE_SUMMARY -> if (failed) lastFailure else null
             failed -> lastFailure
             // Written on the phone because a local server was out of reach:

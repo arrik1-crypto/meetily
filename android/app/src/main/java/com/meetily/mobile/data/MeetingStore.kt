@@ -494,16 +494,16 @@ class MeetingStore(context: Context) {
      * For background work that owns one field and must not care what a screen
      * did to the rest meanwhile: [block] receives the meeting as it is on
      * disk right now, mutates it, and the result is written before any other
-     * writer gets in. Returns false when the meeting is gone.
+     * writer gets in. Returns false when the meeting is gone, does not fit in
+     * memory (AtomicJson.change) or could not be written.
      *
      * Doing this as load-then-save from the caller looks identical and is
      * not: two of those interleave into a lost update, which is exactly how
      * an answer generated over two minutes lands on top of a rename.
      */
-    fun mutate(id: String, block: (Meeting) -> Unit): Boolean = AtomicJson.exclusive {
-        val target = load(id) ?: return@exclusive false
-        block(target)
-        save(target)
+    fun mutate(id: String, block: (Meeting) -> Unit): Boolean = mutateIf(id) {
+        block(it)
+        true
     }
 
     /**
@@ -512,13 +512,20 @@ class MeetingStore(context: Context) {
      * unchanged meeting keeps its file time, which the automatic clean-up
      * reads as "changed recently" (Retention.RECENT_MS).
      *
-     * Returns false when the meeting is gone or the write failed, and true
-     * otherwise, whether or not anything needed writing.
+     * Returns false when the meeting is gone, does not fit in memory or
+     * could not be written, and true otherwise, whether or not anything
+     * needed writing.
      */
-    fun mutateIf(id: String, block: (Meeting) -> Boolean): Boolean = AtomicJson.exclusive {
-        val target = load(id) ?: return@exclusive false
-        if (!block(target)) return@exclusive true
-        save(target)
+    fun mutateIf(id: String, block: (Meeting) -> Boolean): Boolean {
+        val file = fileFor(id) ?: return false
+        return AtomicJson.change(file) {
+            val target = load(id)
+            when {
+                target == null -> false
+                !block(target) -> true
+                else -> save(target)
+            }
+        }
     }
 
     /**

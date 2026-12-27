@@ -64,6 +64,12 @@ class DigestLimitsTest {
         assertEquals(300, over.count { it.startsWith("  – ") })
         assertFalse("Zoe:" in over)
         assertEquals("and 1 more", over.dropLast(1).last())
+        // As many meetings as are listed, and one more.
+        val meetings = Array(WeeklyDigest.MAX_LISTED) { meeting("m$it", "Meeting $it") }
+        val week = digest(*meetings).lines()
+        assertEquals(300, week.count { it.startsWith("• ") })
+        assertFalse(week.any { "more" in it })
+        assertTrue("and 1 more" in digest(*meetings, meeting("last", "Last")).lines())
     }
 
     @Test

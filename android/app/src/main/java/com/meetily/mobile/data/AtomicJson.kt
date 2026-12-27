@@ -79,11 +79,13 @@ internal object AtomicJson {
     fun write(dir: File, name: String, json: String): Boolean = synchronized(lock) {
         val file = File(dir, name)
         val tmp = File(dir, "$name.tmp")
+        // Before the write counts as begun: the one step of it that can take
+        // more memory than there is, and nothing is touched yet ([change]).
+        val bytes = json.toByteArray(Charsets.UTF_8)
         val generation = (generations[file.path] ?: 0L) + 1
         generations[file.path] = generation
         // Every way out, a throw included, marks this write over.
         try {
-            val bytes = json.toByteArray(Charsets.UTF_8)
             try {
                 writeSynced(tmp, bytes)
             } catch (_: Exception) {
@@ -131,4 +133,24 @@ internal object AtomicJson {
      * cannot interleave with another one. See MeetingStore.saveMerging.
      */
     fun <T> exclusive(block: () -> T): T = synchronized(lock) { block() }
+
+    /**
+     * [exclusive] for one tap's change to [file], which [block] reads and
+     * writes whole. False when [block] says so, and also when the memory ran
+     * out before anything was written: a meeting of very many hours, or one
+     * from a crafted backup, must not end the app with the tap that stars it.
+     *
+     * False means that the file is as it was, and callers go by that: some
+     * then delete what the change would have named. So lack of memory once a
+     * write has begun ([writesStarted]) is thrown on.
+     */
+    fun change(file: File, block: () -> Boolean): Boolean = exclusive {
+        val writes = writesStarted(file)
+        try {
+            block()
+        } catch (e: OutOfMemoryError) {
+            if (writesStarted(file) != writes) throw e
+            false
+        }
+    }
 }
