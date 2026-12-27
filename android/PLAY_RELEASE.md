@@ -1662,32 +1662,31 @@ strongest conversion line this app has.
   crash logs and more identifiers to what the Data safety form declares,
   which today is only ML Kit's diagnostics (section 4). Instead the app
   captures crashes to a local file and, on next launch, offers the user a
-  share-sheet report ("Recap crashed last time — share the report?"); on
-  Android 11 and later it also reads Android's own exit records
-  (ApplicationExitInfo) at launch, so native crashes in the
-  whisper/llama/sherpa libraries, ANRs and memory kills become the same
-  kind of local report (offered as "Recap stopped unexpectedly last
-  time"), with a decoded native backtrace (Android 12+) and the job and
-  model that were running (set with `setProcessStateSummary` around model
-  loads: job kind, model key and RAM size only). A "Report a bug" entry
-  in Settings does the same on demand. Reports move only when the user
-  sends them, so the data-safety form is unaffected. From 3.23.0-beta1
-  a report, with any native crash record saved beside it, is deleted at
-  the first start once the date in its name (the phone's clock when it
-  was written) is 30 days or more before the phone's clock, or 30 days
-  or more after it (at most three are kept, as before), and one past
-  that is no longer offered at launch. A report written while the clock
-  was ahead by less than 30 days can stay up to about 60 days, and stays
-  the newest until then; when a report dated ahead is removed, an older
-  crash the user was already asked about can be offered once more. Report a bug asks first
-  when a report is stored ("Attach the last crash report?", with the
-  date it was saved: Attach, Don't attach or Cancel); without the
-  report the draft holds only the app version (from 3.25.0-beta2 followed
-  by the first seven digits of the commit a CI build was made from),
-  Android version, phone maker and model, the ABI and the time. So a user's
-  bug report carries a crash trace only when they chose to attach it, and a
-  crash older than 30 days cannot be asked for any more: ask for the report
-  soon after the crash.
+  share-sheet report ("Recap crashed last time"); on Android 11 and later
+  it also reads Android's own exit records (ApplicationExitInfo) at
+  launch, so native crashes in the whisper/llama/sherpa libraries, ANRs
+  and memory kills become the same kind of local report (offered as "Recap
+  stopped unexpectedly last time"), with a decoded native backtrace
+  (Android 12+) and the job and model that were running (set with
+  `setProcessStateSummary` around model loads: job kind, model key and RAM
+  size only). A "Report a bug" entry in Settings does the same on demand.
+  Reports move only when the user sends them, so the data-safety form is
+  unaffected. From 3.23.0-beta1 a report, with any native crash record
+  saved beside it, is deleted at the first start once the date in its name
+  (the phone's clock when it was written) is 30 days or more before the
+  phone's clock, or 30 days or more after it (at most three are kept, as
+  before), and one past that is no longer offered at launch. A report
+  written while the clock was ahead by less than 30 days can stay up to
+  about 60 days, and stays the newest until then; when a report dated
+  ahead is removed, an older crash the user was already asked about can be
+  offered once more. Report a bug asks first when a report is stored
+  ("Attach the last crash report?", with the date it was saved: Attach,
+  Don't attach or Cancel); without the report the draft holds only the app
+  version (from 3.25.0-beta2 followed by the first seven digits of the
+  commit a CI build was made from), Android version, phone maker and
+  model, the ABI and the time. So a user's bug report carries a crash
+  trace only when they chose to attach it, and a crash older than 30 days
+  cannot be asked for any more: ask for the report soon after the crash.
 - **Bundled SDKs that send data to Google**: only ML Kit text recognition
   (diagnostics, as declared in section 4). AndroidX emoji2, which
   appcompat pulls in, asks Google Play services on the phone for an emoji
@@ -1788,7 +1787,7 @@ Work through it before the first targetSdk 36 upload to any track.
 - [ ] Run CI on the 3.25.0-beta2 release commit. Its run, commit, date,
   and the size, SHA-256 and manifest of its APK: to be filled in after the
   CI build. Read in it: `testReleaseUnitTest` (every JVM test passes; the
-  log prints no count, locally there are 2,630, up from 2,318 at
+  log prints no count, locally there are 2,668, up from 2,318 at
   3.25.0-beta1); "Check engine source archives" says "matches the recorded
   SHA-256" for both engines, and the pair step prints the same three lines
   as before; `chat_render.cpp`, with its header the only native code that
@@ -3660,14 +3659,13 @@ says what it costs.
   left out. (2) Ask your library can quote three meetings instead of four
   on 80 to 96 MB heaps when caption imports at the share limit are among
   the best four (desktop JVM). (3) A library larger than a quarter of the
-  heap is
-  searched partly from its files on every query: about 1 to 1.4 s per
-  query for 1,000 hour-long meetings and 7 to 8 s for 49 caption imports
-  at the share limit on a desktop JVM, slower on a phone. If that is too
-  slow on a real library, the next step is to keep only the searchable
-  text (`HomeSearch.Indexed`) for more meetings and read a meeting only
-  to quote its matching line. (4) On Android 14 and later the kept
-  search text is read again in the background on most returns after a
+  heap is searched partly from its files on every query: about 1 to 1.4 s
+  per query for 1,000 hour-long meetings and 7 to 8 s for 49 caption
+  imports at the share limit on a desktop JVM, slower on a phone. If that
+  is too slow on a real library, the next step is to keep only the
+  searchable text (`HomeSearch.Indexed`) for more meetings and read a
+  meeting only to quote its matching line. (4) On Android 14 and later the
+  kept search text is read again in the background on most returns after a
   minute away (battery and storage cost not measured, still less than
   3.23.0-beta1's full read at every refresh), and on heaps of 128 MB or
   less the background read leaves caption imports at the share limit to
@@ -3859,14 +3857,15 @@ says what it costs.
   `setting_local_only_desc`), "Keep meeting audio"
   (`setting_save_audio_desc`) and the voices (`setting_voices_desc`,
   `voice_save_prompt`, `enroll_read_hint`, `voice_delete_confirm`,
-  `voice_delete_failed`); the two questions about sending automatically
-  (`auto_summary_endpoint_body`, `auto_title_endpoint_body`); the digest's
-  button and its line (`digest_write_ai`, `digest_write_ai_sends`); the two
-  questions after a crash (`crash_prompt_body`, `exitinfo_prompt_body`);
-  "Recording paused" on a lock screen (`notif_recording_paused`); the line
-  under a long list of action items (`action_items_more`); an app that did
-  not answer (`import_source_silent`, `import_batch_left_silent`); what is
-  too large for the phone's memory or to share (`platform_error_memory`,
+  `voice_delete_failed`, `voice_delete_again`); the two questions about
+  sending automatically (`auto_summary_endpoint_body`,
+  `auto_title_endpoint_body`); the digest's button and its line
+  (`digest_write_ai`, `digest_write_ai_sends`); the two questions after a
+  crash (`crash_prompt_body`, `exitinfo_prompt_body`); "Recording paused"
+  on a lock screen (`notif_recording_paused`); the line under a long list
+  of action items (`action_items_more`); an app that did not answer
+  (`import_source_silent`, `import_batch_left_silent`); what is too large
+  for the phone's memory or to share (`platform_error_memory`,
   `digest_no_memory`, `digest_too_long_to_share`, `followups_failed`,
   `followups_too_many_to_share`); and `backup_cancelled_kept` and
   `endpoint_failed_changed`.
@@ -6161,10 +6160,10 @@ this order: 7.F1 (both gates); 5.I6; P1-7; P2-5.
   card reads "Recording paused" and shows no running time. After Resume it
   reads "Recording in progress" again.
 - [ ] With "Hide content from screenshots" on, a recording of the screen
-  shows the passphrase dialog of an encrypted export, and a question that
-  Save asks about an AI address, as black as the screen behind them. (A
-  screenshot cannot tell: Android refuses it as a whole while any hidden
-  window is up.)
+  shows the passphrase dialog of an encrypted export, a question that Save
+  asks about an AI address, and an open list in the dialog "Remove a
+  passage", as black as the screen behind them. (A screenshot cannot tell:
+  Android refuses it as a whole while any hidden window is up.)
 
 AI engines, the private endpoint, the weekly digest and model downloads
 (3.25.0-beta2). Not run on a phone. Gates: the first four items; the first
