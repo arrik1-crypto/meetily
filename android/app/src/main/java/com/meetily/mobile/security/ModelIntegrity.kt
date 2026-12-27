@@ -1,5 +1,7 @@
 package com.meetily.mobile.security
 
+import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
 import java.security.MessageDigest
 
@@ -21,7 +23,8 @@ import java.security.MessageDigest
  * is updated.
  *
  * A model that is complete on the phone is never checked again: it may be an
- * earlier upload, which goes on working.
+ * earlier upload, which goes on working. A file that a download still has to
+ * build on is ([matches]).
  *
  * Pure JVM, no Android — unit-tested.
  */
@@ -75,6 +78,32 @@ object ModelIntegrity {
                     "(SHA-256 mismatch) and was discarded"
             )
         }
+    }
+
+    /**
+     * True when [file], already on the phone, is byte for byte the pinned
+     * one, or none is pinned. False when it cannot be read: a file that
+     * cannot be checked is not built on. Reads all of it, so call from a
+     * worker thread; stops with InterruptedException once [cancelled].
+     */
+    fun matches(file: File, expectedSha256: String?, cancelled: () -> Boolean): Boolean {
+        val expected = expectedSha256?.trim()?.lowercase()
+        if (expected.isNullOrEmpty()) return true
+        val digest = newDigest()
+        try {
+            FileInputStream(file).use { input ->
+                val buffer = ByteArray(256 * 1024)
+                while (true) {
+                    if (cancelled()) throw InterruptedException("Check cancelled")
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    digest.update(buffer, 0, n)
+                }
+            }
+        } catch (_: IOException) {
+            return false
+        }
+        return toHex(digest.digest()) == expected
     }
 
     /**

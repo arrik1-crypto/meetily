@@ -2,6 +2,8 @@ package com.meetily.mobile.whisper
 
 import android.content.Context
 import com.meetily.mobile.data.DeviceFit
+import com.meetily.mobile.data.HttpRangeTransport
+import com.meetily.mobile.data.RangeTransport
 import com.meetily.mobile.data.ResumableDownload
 import com.meetily.mobile.data.ResumeLogic
 import com.meetily.mobile.security.ModelIntegrity
@@ -338,9 +340,31 @@ object NemoModels {
     }
 
     /**
+     * The files of [model] in [dir] that a download builds on, by name: the
+     * complete ones. When that is all of them they are not even read: a
+     * finished model may be an earlier upload, which goes on working. In an
+     * unfinished one each is compared with its pinned SHA-256 first, and one
+     * that differs is deleted, since the files still to come would not
+     * belong with it. Nothing is deleted when [cancelled] while comparing.
+     */
+    internal fun keptFiles(dir: File, model: NemoModel, cancelled: () -> Boolean): Set<String> {
+        val complete = model.files.filter { fileComplete(dir, it) }
+        if (complete.size == model.files.size) return complete.map { it.name }.toSet()
+        val (kept, others) = complete.partition {
+            ModelIntegrity.matches(File(dir, it.name), it.sha256, cancelled)
+        }
+        for (file in others) {
+            File(dir, file.name).delete()
+            okFile(dir, file).delete()
+        }
+        return kept.map { it.name }.toSet()
+    }
+
+    /**
      * Blocking multi-file download with aggregate progress (0..100 weighted
      * by nominal sizes). Call from a worker thread. Files already complete
-     * are skipped, and an interrupted file resumes from its `.part`.
+     * are skipped ([keptFiles]), and an interrupted file resumes from its
+     * `.part`.
      *
      * Progress is deduped by [NemoProgressAggregator]: reporting on every
      * socket read (as this did before) floods the main thread with
@@ -351,18 +375,26 @@ object NemoModels {
         model: NemoModel,
         onProgress: (Int) -> Unit,
         cancelled: () -> Boolean = { false }
+    ) = download(dir(context, model), model, onProgress, cancelled)
+
+    internal fun download(
+        dir: File,
+        model: NemoModel,
+        onProgress: (Int) -> Unit,
+        cancelled: () -> Boolean = { false },
+        transport: RangeTransport = HttpRangeTransport
     ) {
-        val dir = dir(context, model)
+        val kept = keptFiles(dir, model, cancelled)
         val progress = NemoProgressAggregator(model.totalMb * 1024L * 1024L)
         for (file in model.files) {
             val target = File(dir, file.name)
             val nominal = file.sizeMb * 1024L * 1024L
-            if (fileComplete(dir, file)) {
+            if (file.name in kept) {
                 progress.onFileDone(nominal)?.let(onProgress)
                 continue
             }
             val ceiling = ResumeLogic.maxBytes(file.sizeMb)
-            downloadOne(model.urlFor(file), target, file.sha256, ceiling, cancelled) { read ->
+            downloadOne(model.urlFor(file), target, file.sha256, ceiling, cancelled, transport) { read ->
                 progress.onBytes(read, nominal)?.let(onProgress)
             }
             // Record the verified byte count so completeness never depends on
@@ -378,6 +410,7 @@ object NemoModels {
         expectedSha256: String?,
         maxBytes: Long,
         cancelled: () -> Boolean,
+        transport: RangeTransport,
         onBytes: (Long) -> Unit
     ) {
         // Length (truncation) and content (the pinned SHA-256) are verified
@@ -389,7 +422,8 @@ object NemoModels {
             expectedSha256 = expectedSha256,
             maxBytes = maxBytes,
             cancelled = cancelled,
-            onBytes = { received, _ -> onBytes(received) }
+            onBytes = { received, _ -> onBytes(received) },
+            transport = transport
         )
     }
 }
