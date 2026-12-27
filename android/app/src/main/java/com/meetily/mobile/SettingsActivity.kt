@@ -3055,8 +3055,9 @@ class SettingsActivity : AppCompatActivity() {
     /**
      * After deleting the live selection, fall back to another downloaded
      * model of the same kind if there is one. With none left the setting is
-     * left alone; its status line then reads "not downloaded yet", and every
-     * consumer checks the file before treating it as ready.
+     * left alone here (updateDiarizeSection moves that of a replaced speaker
+     * model on to its successor); its status line then reads "not downloaded
+     * yet", and every consumer checks the file before treating it as ready.
      */
     private fun reselectAfterDelete(kind: String, deletedKey: String, downloaded: List<String>) {
         val next = PendingModelSelection.replacementAfterDelete(deletedKey, downloaded) ?: return

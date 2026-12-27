@@ -73,8 +73,9 @@ object PendingModelSelection {
      * The model to fall back to after [deletedKey], the live selection, was
      * deleted: the first entry of [downloadedInOrder] that is not the
      * deleted one, or null when nothing else is on the device (the
-     * selection is then left as it is; every status line reads it as "not
-     * downloaded", and nothing treats it as ready).
+     * selection is then left as it is, apart from that of a replaced speaker
+     * model: DiarizationModels.retireLegacySelection; every status line reads
+     * it as "not downloaded", and nothing treats it as ready).
      */
     internal fun replacementAfterDelete(
         deletedKey: String,
