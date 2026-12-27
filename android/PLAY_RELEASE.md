@@ -1808,9 +1808,21 @@ Work through it before the first targetSdk 36 upload to any track.
   version to 3.25.0-beta2 (versionCode 121)"). Push it together with the
   fixes and this documentation in one push, as for every release (section
   8, step 1).
-- [ ] Run CI on the 3.25.0-beta2 release commit. Its run, commit, date,
-  and the size, SHA-256 and manifest of its APK: to be filled in after the
-  CI build. Read in it: `testReleaseUnitTest` (every JVM test passes; the
+- [x] Run CI on the 3.25.0-beta2 release commit (done 2026-12-27. Run
+  52090104518, on the push of `62e618e`, which holds the merged code, the bump
+  and this documentation, passed its build, sign and publish jobs and
+  created the prerelease v3.25.0-beta2 on that commit. The APK is
+  26,716,436 bytes (3.25.0-beta1's: 26,679,516), SHA-256
+  `9999df4be85d80a77eb515f664ae24e5d15aa82130222c7429c0be10ac117812`,
+  signed with the upload key, certificate SHA-256 `83:97:D1:…:0C:9B:F0:34`
+  (v2); its manifest is com.recap.mobile, versionCode 121, versionName
+  3.25.0-beta2, minSdk 26, targetSdk 36, with every permission, service and
+  receiver identical to 3.25.0-beta1's, and its string `build_commit` is
+  `62e618e`. Its `classes.dex` is byte for byte that of a separate local
+  build of the same commit, and its two `libmeetily_native*.so` have the
+  instructions of a local build of the same sources, except where the
+  linker's work depends on addresses. The branch got no commit from the
+  run). What was read in it: `testReleaseUnitTest` (every JVM test passed; the
   log prints no count, locally there are 2,715, up from 2,318 at
   3.25.0-beta1); "Check engine source archives" says "matches the recorded
   SHA-256" for both engines, and the pair step prints the same three lines
@@ -1824,11 +1836,9 @@ Work through it before the first targetSdk 36 upload to any track.
   baseline profile check passes (one line of `baseline-prof.txt` follows a
   changed method); and `lintVital` and aapt pass on the three layouts that
   changed or are new (`activity_digest.xml`, `activity_settings.xml`,
-  `item_action_more.xml`) and on the new strings. In the APK, look for the
-  same permissions, services and receivers as 3.25.0-beta1's, and for the
-  first seven digits of the commit in the string `build_commit` (`aapt2
-  dump resources meetily-android.apk`). Then check the published file with
-  `apksigner` (section 1).
+  `item_action_more.xml`) and on the new strings. The string
+  `build_commit` can be read with `aapt2 dump resources
+  meetily-android.apk`.
 - [ ] Run the release gates of 3.25.0-beta2 on phones (Device checks below,
   its five groups; the header of DEVICE_TEST_PLAN.md names the steps)
   before any Play upload. They are ordinary use that a mistake in the fixes
@@ -6438,10 +6448,10 @@ Accessibility:
   language). The arm64 APK is 26,679,516 bytes (run 51533786924).
   3.25.0-beta2 adds no library, model or engine change, only Kotlin,
   strings, one small layout, a few layout rows and some lines of
-  `chat_render.cpp`; its size is in section 11 (Version and build). Every
-  other speech/AI model is downloaded in-app at runtime, so Play's size
-  limits are a non-issue — but the listing should mention large optional
-  downloads.
+  `chat_render.cpp`; its arm64 APK is 26,716,436 bytes (run
+  52090104518). Every other speech/AI model is downloaded in-app at runtime,
+  so Play's size limits are a non-issue — but the listing should mention large
+  optional downloads.
 - **Native engines**: llama.cpp v1.1.1 (commit
   `1579b02545274244eb159d204218d8dfab37baf0`) and whisper.cpp at master
   commit `140136efff9100c7888b276182073c138c4e4fde` (from 3.24.0-beta1;

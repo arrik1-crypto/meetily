@@ -11,10 +11,11 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
   security review of 3.25.0-beta1, on that version's engines, models and
   permissions. Use the v3.25.0-beta2 release APK: the asset
   `meetily-android.apk` of the `v3.25.0-beta2` GitHub prerelease
-  (arm64-v8a only), the only place CI publishes it. Its commit, run, date,
-  size and SHA-256: to be filled in after the CI build (the release's notes
-  give the commit and the SHA-256). It is signed with the upload
-  key and reports versionCode 121. The x86_64 APK is only in the
+  (arm64-v8a only), the only place CI publishes it. It was built from
+  commit `62e618e` by run 52090104518 on 2026-12-27: 26,716,436 bytes, SHA-256
+  `9999df4be85d80a77eb515f664ae24e5d15aa82130222c7429c0be10ac117812`
+  (the release's notes give the commit and the SHA-256). It is signed with
+  the upload key and reports versionCode 121. The x86_64 APK is only in the
   `meetily-android-apk` workflow artifact of its run. For the engine
   gates use a phone that loads `libmeetily_native_v82.so` (tag
   `meetily_native`), which needs dot product and half-precision
