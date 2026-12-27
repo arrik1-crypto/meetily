@@ -167,6 +167,7 @@
     <!-- Topic chapters -->
     <string name="topics_working">Finding topics…</string>
     <string name="topics_failed">Couldn\'t detect topics: %1$s</string>
+    <string name="topics_save_failed">the topics could not be saved</string>
     <string name="topics_offline_note">Topics found without AI (offline keywords)</string>
     <string name="chapter_expand_all">Expand all</string>
     <string name="chapter_collapse_all">Collapse all</string>
@@ -679,7 +680,7 @@
     <!-- Asked by Settings → Report a bug when a crash report is stored.
          %1$s is the date the report was saved. -->
     <string name="bug_report_attach_title">Attach the last crash report?</string>
-    <string name="bug_report_attach_message">Recap saved a report on this phone on %1$s. It holds the time, the app and Android versions, the phone model and processor type, and the technical error, and can include fragments of what the app was working on. If you attach it, it is added to the end of your bug report, where you can read or remove it before you send.</string>
+    <string name="bug_report_attach_message">Recap saved a report on this phone on %1$s. It holds the time, the app and Android versions, the phone model and processor type, and the technical error, and can include fragments of what the app was working on. If Android recorded the close, it also notes which on-device work and model were running, how much memory Recap was using and how much the phone has. If you attach it, it is added to the end of your bug report, where you can read or remove it before you send.</string>
     <string name="bug_report_attach_yes">Attach</string>
     <string name="bug_report_attach_no">Don\'t attach</string>
     <string name="crash_prompt_title">Recap crashed last time</string>

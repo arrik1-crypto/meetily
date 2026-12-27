@@ -91,7 +91,7 @@ class FollowUpsActivity : AppCompatActivity() {
                     AiReport.Subject(
                         label = getString(R.string.aisafety_report_action),
                         surface = "follow_ups",
-                        text = TaskExport.text(openItems()),
+                        text = TaskExport.text(openItems().take(REPORTED_ITEMS)),
                         templateKey = QuotedAiText.joinKeys(runs.map { it.template }),
                         modelKey = QuotedAiText.joinKeys(runs.map { it.model })
                     )
@@ -198,7 +198,9 @@ class FollowUpsActivity : AppCompatActivity() {
         // The destination is often a cloud provider; its stream can block.
         loader.execute {
             val error = try {
-                // A read that failed is said below, not taken for a list with nothing open.
+                // Said below when it fails as a whole, not taken for a list
+                // with nothing open. A meeting too large to be read leaves
+                // only itself out (LightJson.orNull), as on this screen.
                 val items = openItemsOf(withOpenItems(store), ticked)
                 if (items.isEmpty()) {
                     runOnUiThread {
@@ -342,6 +344,14 @@ class FollowUpsActivity : AppCompatActivity() {
     }
 
     companion object {
+        /**
+         * How many open items a report is given: more than it holds, however
+         * short they are (AiReportFormat.TEXT_CAP). A library restored from a
+         * backup can have far more, and a text of all of them can take more
+         * memory than there is.
+         */
+        internal const val REPORTED_ITEMS = 1_000
+
         /**
          * The meetings with an item not done, newest first, read with
          * their titles, dates, items and notice fields one at a time: the

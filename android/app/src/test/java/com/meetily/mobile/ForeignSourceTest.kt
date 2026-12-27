@@ -31,8 +31,9 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * ForeignSource against sources that end, throw, wait for ever, and go on
- * after they were given up. Time without progress is an injected clock, and
- * the looks are a few milliseconds apart, so nothing here really waits.
+ * after they were given up. Time without progress is an injected clock, but
+ * for one test of the real one, and the looks are mostly a few milliseconds
+ * apart, so a test here waits for a fifth of a second at most.
  */
 class ForeignSourceTest {
 

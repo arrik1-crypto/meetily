@@ -246,7 +246,9 @@ class ClearVoiceService : Service() {
         }
         if (!saved || !belongs) {
             target.delete()
-            return Result.GONE
+            // Not written, though the meeting is there: nothing of its audio
+            // was removed or replaced, which is what GONE tells the user.
+            return if (!saved && store.exists(meetingId)) Result.FAILED else Result.GONE
         }
         return Result.READY
     }

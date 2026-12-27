@@ -43,11 +43,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  * made is not: the copy never touches the text this writes. Each file is
  * created new in the folder (names that are already there are avoided) and
  * nothing in the folder is overwritten or deleted, except a file this run
- * created and then failed to fill.
+ * created and then failed to fill. A meeting too large to be read even for
+ * the list (LightJson.orNull) is not in it, and not counted.
  *
  * Cancel stops between meetings. Every file written stays. The final count
  * (written, left out, failed) is shown on the Settings screen, or as a
- * toast when no screen is listening.
+ * toast when no screen is listening. A run that ends for want of memory
+ * says that instead of how many it had written.
  */
 object LibraryExportRunner {
 

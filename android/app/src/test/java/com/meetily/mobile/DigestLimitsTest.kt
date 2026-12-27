@@ -3,6 +3,7 @@ package com.meetily.mobile
 import com.meetily.mobile.data.ActionItem
 import com.meetily.mobile.data.LibraryCards
 import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.diag.AiReportFormat
 import com.meetily.mobile.export.MeetingShareFile
 import com.meetily.mobile.export.TaskExport
 import com.meetily.mobile.summarize.WeeklyDigest
@@ -64,6 +65,12 @@ class DigestLimitsTest {
         assertEquals(300, over.count { it.startsWith("  – ") })
         assertFalse("Zoe:" in over)
         assertEquals("and 1 more", over.dropLast(1).last())
+        // As many meetings as are listed, and one more.
+        val meetings = Array(WeeklyDigest.MAX_LISTED) { meeting("m$it", "Meeting $it") }
+        val week = digest(*meetings).lines()
+        assertEquals(300, week.count { it.startsWith("• ") })
+        assertFalse(week.any { "more" in it })
+        assertTrue("and 1 more" in digest(*meetings, meeting("last", "Last")).lines())
     }
 
     @Test
@@ -98,6 +105,17 @@ class DigestLimitsTest {
     }
 
     /** A meeting's own page makes the same text and calendar file of its items. */
+    /** The text of all open items is not made for a report that holds the first of it. */
+    @Test
+    fun aReportOnFollowUpsGetsWhatItCanHold() {
+        val shortest = List(5_000) { TaskExport.Item("x", null, null, null) }
+        assertEquals(
+            AiReportFormat.capped(TaskExport.text(shortest)),
+            AiReportFormat.capped(TaskExport.text(shortest.take(FollowUpsActivity.REPORTED_ITEMS)))
+        )
+        assertTrue(source("FollowUpsActivity.kt").contains("text = TaskExport.text(openItems().take(REPORTED_ITEMS)),"))
+    }
+
     @Test
     fun aMeetingsOwnItemsAreSharedWithTheShortTitleToo() {
         val made = source("MeetingDetailActivity.kt").substringAfter("private fun openActionItems(", "")
@@ -189,6 +207,29 @@ class DigestLimitsTest {
         val caught = tried.indexOf("} catch (_: OutOfMemoryError) {")
         assertTrue(tried, made in 0 until caught)
         assertTrue(tried, tried.indexOf("getString(R.string.platform_error_memory)") > caught)
+    }
+
+    /** The text of a very long meeting can take more memory than there is left. */
+    @Test
+    fun aShareThereIsNoMemoryForIsSaidAndEndsNothing() {
+        val page = source("MeetingDetailActivity.kt")
+        fun body(name: String) = page.substringAfter("    private fun $name(", "").substringBefore("\n    }\n")
+        val meeting = body("shareMeeting")
+        val items = body("shareActionItemsText")
+        for ((share, made, said) in listOf(
+            Triple(meeting, "MeetingExporter.shareText(", "R.string.share_too_long"),
+            Triple(items, "TaskExport.text(items)", "R.string.followups_too_many_to_share")
+        )) {
+            assertEquals(share, 2, share.split(made).size)
+            val tried = share.substringAfter("        val text = try {\n", "")
+            val caught = tried.indexOf("        } catch (_: OutOfMemoryError) {\n")
+            assertTrue(share, tried.indexOf(made) in 0 until caught)
+            assertTrue(share, said in tried.substring(caught).substringBefore("            return\n        }\n"))
+        }
+        val written = meeting.substringAfter("            val file = try {\n", "")
+        val failed = written.indexOf("            } catch (_: Throwable) {\n")
+        assertTrue(meeting, written.indexOf("MeetingShareFile.write(this, m.id, m.title, text)") in 0 until failed)
+        assertTrue(meeting, "R.string.share_too_long" in written.substring(failed).substringBefore("                return\n            }\n"))
     }
 
     @Test

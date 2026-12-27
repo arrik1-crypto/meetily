@@ -416,6 +416,8 @@ class ExportFileTest {
             assertTrue("$file $header", caught >= 0)
             assertTrue("$file $header", export.indexOf("R.string.platform_error_memory", caught) > caught)
         }
+        val calendarSaid = body(source("FollowUpsActivity.kt"), "private fun writeIcs(").substringAfter("if (error == null) {", "")
+        assertTrue(calendarSaid, "getString(R.string.export_failed, error)" in calendarSaid.substringAfter("} else {", ""))
         // What is written is made inside: from the reading of the library on,
         // so that a library which could not be read is not "no action items",
         // and a calendar's text not on the main thread, where nothing catches it.
@@ -432,9 +434,15 @@ class ExportFileTest {
         // The library's own: the meetings are listed before the first is read.
         val library = body(source("LibraryExportRunner.kt"), "private fun run(")
         val outer = library.substringAfter("\n        try {\n").substringBefore("\n        } finally {\n")
-        assertTrue(outer, outer.indexOf("store.listPartial(") >= 0)
+        assertTrue(outer, outer.indexOf("store.listPartial(") in 0 until outer.indexOf("\n        $handler\n"))
         assertEquals(outer, "memoryFailed = true", outer.substringAfter("\n        $handler\n").trim().lines().last().trim())
         assertTrue(library, "folderFailed, memoryFailed\n" in library)
+        // However it ended, the folder is given back and another export can start.
+        val ended = library.substringAfter("\n        } finally {\n").substringBefore("\n        }").lines().map { it.trim() }
+        assertEquals(library, "if (held) releaseFolder(app, tree)", ended.first())
+        assertEquals(library, "main.post { finish(app, result) }", ended.last())
+        val finished = body(source("LibraryExportRunner.kt"), "private fun finish(").substringBefore("if (")
+        assertTrue(finished, "State(running = false, " in finished && "        state = next\n" in finished)
         val message = body(source("LibraryExportRunner.kt"), "fun message(")
         val said = message.indexOf("result.memoryFailed -> context.getString(\n")
         assertTrue(message, said in 0 until message.indexOf("result.folderFailed ->"))

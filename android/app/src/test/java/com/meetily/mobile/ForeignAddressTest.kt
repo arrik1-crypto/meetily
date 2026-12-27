@@ -510,11 +510,15 @@ class ForeignAddressTest {
         fun said(name: String): String = texts.substringAfter("<string name=\"$name\">", "").substringBefore("</string>")
         assertEquals(
             "the app the file comes from did not answer in time. " +
-                "Save the file on this phone first, then import it.",
+                "Save the file on this phone first, then import it. " +
+                "If that fails the same way, restart the phone.",
             said("import_source_silent")
         )
         val several = said("import_batch_left_silent")
         assertTrue(several, several.contains("did not answer in time: %1\$s. Save them on this phone first"))
+        // While as many as may be stuck are, a file saved on this phone is
+        // refused too: the picker it comes from is another app.
+        assertTrue(several, several.endsWith(" If that fails the same way, restart the phone."))
         // The words for a file that cannot be read are the caption files' only.
         assertEquals(
             setOf("SubtitleFiles.kt"),
@@ -534,6 +538,25 @@ class ForeignAddressTest {
                 "if (failed == R.string.import_failed) { service?.removeObserver(this) " +
                 "showSummary(text, offerSettings = false) } else { " +
                 "Toast.makeText(this@ImportActivity, text, Toast.LENGTH_LONG).show() finish() }"
+        )
+        // It stands until it is closed, through a turn of the phone too, and
+        // closing it closes the screen.
+        val dialog = body(screen, "showSummary")
+        has(dialog, "summary = text summaryOffersSettings = offerSettings ", ".setMessage(text)", ".showSecure()")
+        assertTrue(
+            dialog,
+            flat(body(dialog.replace(".setOnDismissListener {", "fun dismissed() {"), "dismissed"))
+                .endsWith("if (!isChangingConfigurations) { summary = null finish() } }")
+        )
+        has(
+            body(screen, "onSaveInstanceState"),
+            "summary?.let { outState.putString(STATE_SUMMARY, it) " +
+                "outState.putBoolean(STATE_SUMMARY_SETTINGS, summaryOffersSettings) }"
+        )
+        has(
+            body(screen, "onCreate"),
+            "savedInstanceState?.getString(STATE_SUMMARY)?.let { " +
+                "showSummary(it, savedInstanceState.getBoolean(STATE_SUMMARY_SETTINGS, false)) return }"
         )
         has(body(screen, "startImport"), "ImportQueue.Result.SILENT -> { refuseUnreadable() return@onQueued }")
         has(body(screen, "finishBatch"), "is Outcome.Queued -> { refuseUnreadable() return }")
