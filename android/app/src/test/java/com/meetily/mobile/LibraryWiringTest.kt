@@ -124,6 +124,8 @@ class LibraryWiringTest {
         assertTrue(pass, "upcoming.items(), record.armed, settlingCodes(now), now, MAX_ARMED, sweep, upcoming.more\n" in pass)
         val keys = body(receiver, "private fun librarySeriesKeys(")
         assertTrue(keys, "MeetingStore(context).forEachPartial(MeetingStore.HEADER_FIELDS, visit)" in keys)
+        // Asked once, for every event starting now.
+        assertTrue("val seriesKeys by lazy { librarySeriesKeys(context, candidates.map { it.title }) }\n" in receiver)
         val trashed = body(source("data/MeetingTrash.kt"), "fun remindedTasks(): Sequence<Pair<String, List<String>>>")
         assertTrue(trashed, "folder.all().asSequence().map { entry ->" in trashed)
     }

@@ -366,6 +366,13 @@ class LibraryMemoryTest {
     }
 
     @Test
+    fun aTextTakesOneByteALetterOnlyWhileAllAreAscii() {
+        // As Android's runtime keeps a string: a letter with an accent makes it two for each, a zero too.
+        for (text in listOf("", "Weekly sync", "\u0001~\u007f")) assertEquals(text.length.toLong(), LightJson.bytesOf(text))
+        for (text in listOf("Café", "\u0080", "\u00ff", "łódź", "a\u0000")) assertEquals(2L * text.length, LightJson.bytesOf(text))
+    }
+
+    @Test
     fun aCardCostsWhatTheHomeListHoldsForIt() {
         fun card(id: String, title: String, tags: List<String>, audio: String?) =
             LibraryCards.Card(id, title, 5L, true, tags, audio, 5_000L, 900, 4, true, true)
@@ -373,6 +380,7 @@ class LibraryMemoryTest {
         val id = "0b6e4c1a-1f2d-4c3b-9a8e-7d6c5b4a3f21"
         for (card in listOf(
             card("1", "", emptyList(), null), card(id, "Weekly sync", listOf("team", "budget"), "$id.m4a"),
+            card(id, "ł".repeat(300), listOf("team"), "$id.m4a"),
             card(id, "ł".repeat(300), distinct(100, 10, 'x'), "$id.m4a"), card(id, "x", distinct(100, 10, 'ł'), null),
             card("i".repeat(100), "x", distinct(10, 100, 'ł'), "ł".repeat(120))
         )) {
