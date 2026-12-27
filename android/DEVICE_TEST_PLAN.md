@@ -77,14 +77,15 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
   library. Items marked **(+)** are extras: skip them first. With only two
   hours, do the gates of 3.25.0-beta2, in this order: 1.1 with 7.L1, 1.2 to
   1.5 of Setup, P0-1 to P0-4, P0-9 to P0-12, P1-1, P2-3, 7.F1, 5.F1 to 5.F4
-  with 7.F2, and W1 to W3. Leave W4 for the very end: W3 leaves the phone
-  with the test library, which the next session needs. In a second session
-  of about an hour and a half do the gates of 3.25.0-beta1 (7.R1 to 7.R4
-  with 7.S1, 7.S2, 7.A1 to 7.A4, 7.L2 to 7.L4) and 6.M1, 6.M3, 6.M7 and
-  6.E4. The other gates of section 6 need a session of their own (the model
-  downloads of 6.E and the test library of 6.L), and so do P1-14 and P1-15.
-  That order puts what decides this release first, then the paths where a
-  failure would lose data or stop a recording.
+  with 7.F2, and W1 to W3 (in W3 pass over what only a step you left out
+  makes, such as re-timed words). Leave W4 for the very end: W3 leaves the
+  phone with the test library, which the next session needs. In a second
+  session of about an hour and a half do the gates of 3.25.0-beta1 (7.R1 to
+  7.R4 with 7.S1, 7.S2, 7.A1 to 7.A4, 7.L2 to 7.L4) and 6.M1, 6.M3, 6.M7
+  and 6.E4. The other gates of section 6 need a session of their own (the
+  model downloads of 6.E and the test library of 6.L), and so do P1-14 and
+  P1-15. That order puts what decides this release first, then the paths
+  where a failure would lose data or stop a recording.
 
 | Part | Core | With (+) |
 |---|---|---|
@@ -482,7 +483,8 @@ otherwise these release checks stay open.
   few minutes. Look over the first meeting, then record 30 seconds,
   Finish, and summarise the new recording. (+) To check the update path
   without an app start too, wait for the first of S1.2c's reminders
-  before opening Recap.
+  before opening Recap; not after S1.2c's (+), whose force-stop also
+  clears the alarms, which Recap sets again only when it is opened.
   **Expect:** no crash and no crash prompt, and no prompt about the
   import cut off in S1.2c. The reminders arrive within a few minutes of
   their times, each once. The home list shows the same rows, in the same
@@ -1778,23 +1780,24 @@ While each job below runs, run
   from it. Leave for more than 30 s again and return from a notification
   (play a meeting and tap the media notification, as in P1-5c), and once
   more from the launcher icon. Then record the screen, as for a **Video**,
-  while you open the passphrase dialog of an encrypted export (Settings →
-  Data → **Export backup** → **Encrypt**, then save in the picker) and
-  cancel it, and while Save asks about an AI address: tap **Private
-  endpoint**, type `http://192.168.1.50:11434/v1` as the address, tap
-  **Save settings**, press Back at the question and leave Settings, which
-  saves nothing.
+  while you open three dialogs: the passphrase of an encrypted export
+  (Settings → Data → **Export backup** → **Encrypt**, then save in the
+  picker), which you cancel; the question Save asks about an AI address
+  (tap **Private endpoint**, type `http://192.168.1.50:11434/v1` as the
+  address, tap **Save settings**), where you press Back and leave
+  Settings, which saves nothing; and **Remove passage…** on a line of M1
+  (P1-4a), where you open the list under "From the line" and then cancel.
   **Expect:** the Recents card is blank, and so is the picture Android
   shows while Recap reopens; then the lock screen, with no slide-in
   animation, each way in. Recap's last screen may still show for a moment
   before the lock covers it: Hide content keeps it out of screenshots and
   previews, not off the screen (PD: app lock and the Recents preview).
-  In the recording Recap and both dialogs are black (3.25.0-beta2; a
-  screenshot could not tell, since Android refuses it as a whole while any
-  hidden window is up). Turn both off again: each asks "Unlock to turn this
-  off" first (3.23.0-beta1). Cancel that prompt for Hide content once: the
-  switch goes back on and a screenshot still comes out black; then unlock,
-  and a screenshot of Settings works at once.
+  In the recording Recap, the three dialogs and the open list are black
+  (3.25.0-beta2; a screenshot could not tell, since Android refuses it as a
+  whole while any hidden window is up). Turn both off again: each asks
+  "Unlock to turn this off" first (3.23.0-beta1). Cancel that prompt for
+  Hide content once: the switch goes back on and a screenshot still comes
+  out black; then unlock, and a screenshot of Settings works at once.
   Covers: RF 10 (full, with P0-11b and P1-5c), SEC 12 (partial: Hide
   content off), FILES 5 (full).
 
@@ -2521,8 +2524,8 @@ to **On-device**.
   **Expect:** "The API key contains a space, a line break or another
   character a key cannot have. Enter it again, then save.", and nothing
   is saved. With On-device selected, the endpoint fields hidden, Save
-  works whatever the stored key. Then tap **Private endpoint** again, clear
-  the key field and **Save settings**.
+  works whatever the stored key. Then open Settings again, tap **Private
+  endpoint**, clear the key field and **Save settings**.
 - [ ] **5.F8 (+)** (7 min) Automatic sending follows the address. Settings
   closes after each Save, so open it again each time. With the address of
   5.F1 saved, turn on "Summarise after the meeting", read the question,
@@ -2727,7 +2730,7 @@ to **On-device**.
   and summarise the new meeting with the server; while it works, open
   Settings and tap **On-device**. Then the other way round: summarise it
   in another style on the phone, and while that works set up **Private
-  endpoint** again, with Save.
+  endpoint** again, with Save. Delete that meeting afterwards.
   **Expect:** the request already sent may still finish, and nothing more
   goes to the server. Where a request was still to come, the summary is
   made on the phone, headed "The AI settings were changed, so Recap
