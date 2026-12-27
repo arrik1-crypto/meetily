@@ -3,6 +3,8 @@ package com.meetily.mobile.whisper
 import android.content.Context
 import com.meetily.mobile.data.Bzip2InputStream
 import com.meetily.mobile.data.DeviceFit
+import com.meetily.mobile.data.HttpRangeTransport
+import com.meetily.mobile.data.RangeTransport
 import com.meetily.mobile.data.ResumableDownload
 import com.meetily.mobile.data.ResumeLogic
 import com.meetily.mobile.data.TarExtract
@@ -115,7 +117,8 @@ object AlignerModels {
     /**
      * Room the next Download needs on this phone: only the unpacked files
      * when the archive is already here ([hasKeptArchive]), since download()
-     * then only unpacks it. A few stats.
+     * then only unpacks it, or deletes it before fetching another. A few
+     * stats.
      */
     fun spaceNeededMb(context: Context, model: AlignerModel): Int = spaceNeededMb(rootOf(context), model)
 
@@ -167,8 +170,8 @@ object AlignerModels {
      * True when the downloaded archive is on the phone but the model is not
      * unpacked: an unpack that could not write its files (a full disk),
      * was stopped, or did not outlive its process keeps the archive, so the
-     * next Download only unpacks it. Settings' row offers to unpack or
-     * delete it. A few stats.
+     * next Download only unpacks it, once it has proved to be the pinned one
+     * (download). Settings' row offers to unpack or delete it. A few stats.
      */
     fun hasKeptArchive(context: Context, model: AlignerModel): Boolean = hasKeptArchive(rootOf(context), model)
 
@@ -219,7 +222,8 @@ object AlignerModels {
     /**
      * Blocking download and unpack with 0..100 progress; call from a worker
      * thread (ModelDownloadService). An interrupted download resumes from
-     * its part file; an archive already downloaded is only unpacked again.
+     * its part file; an archive already downloaded is only unpacked again,
+     * unless it is not the pinned one: that is deleted and fetched afresh.
      * [cancelled] stops either half with InterruptedException, keeping the
      * downloaded part or archive for next time.
      */
@@ -234,7 +238,8 @@ object AlignerModels {
         root: File,
         model: AlignerModel,
         onProgress: (Int) -> Unit,
-        cancelled: () -> Boolean = { false }
+        cancelled: () -> Boolean = { false },
+        transport: RangeTransport = HttpRangeTransport
     ) {
         if (isDownloaded(root, model)) {
             onProgress(100)
@@ -242,7 +247,13 @@ object AlignerModels {
         }
         root.mkdirs()
         val archive = File(root, model.fileName)
-        if (!archive.isFile || archive.length() <= 0L) {
+        // A kept archive was fetched some days ago, maybe by a version that
+        // compared it with nothing. One fetched here has just been compared.
+        val kept = archive.isFile && archive.length() > 0L &&
+            ModelIntegrity.matches(archive, model.sha256, cancelled)
+        if (!kept) {
+            // Before the download: the space check counted on its room.
+            archive.delete()
             ResumableDownload.download(
                 url = model.url,
                 target = archive,
@@ -250,7 +261,8 @@ object AlignerModels {
                 expectedSha256 = model.sha256,
                 maxBytes = ResumeLogic.maxBytes(model.approxSizeMb),
                 cancelled = cancelled,
-                onBytes = ResumableDownload.percentReporter { p -> onProgress(p * DOWNLOAD_SHARE / 100) }
+                onBytes = ResumableDownload.percentReporter { p -> onProgress(p * DOWNLOAD_SHARE / 100) },
+                transport = transport
             )
         }
         unpack(root, model, archive, onProgress, cancelled)

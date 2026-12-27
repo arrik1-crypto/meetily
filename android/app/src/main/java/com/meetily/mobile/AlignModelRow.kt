@@ -197,9 +197,9 @@ class AlignModelRow(
     private fun download() {
         val model = AlignerModels.DEFAULT
         button.isEnabled = false
-        // Only the unpacked files when the archive was kept: download()
-        // then only unpacks it. Plus any model download running or waiting,
-        // which takes its room before this one starts.
+        // Only the unpacked files when the archive was kept (spaceNeededMb).
+        // Plus any model download running or waiting, which takes its room
+        // before this one starts.
         val sizes = ModelSpaceCheck.sizesFor(
             ModelDownloadService.KIND_ALIGN, model.key, AlignerModels.spaceNeededMb(activity, model)
         )

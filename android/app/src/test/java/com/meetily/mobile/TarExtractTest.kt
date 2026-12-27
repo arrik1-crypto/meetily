@@ -21,8 +21,9 @@ import org.junit.Test
 
 /**
  * Taking the word re-timing model's files out of its tar archive. The
- * archive comes unpinned from the network, so nothing in it may write
- * outside the directory given, or anything but the files asked for.
+ * archive is not trusted, whatever was compared before, so nothing in it
+ * may write outside the directory given, or anything but the files asked
+ * for.
  */
 class TarExtractTest {
 
