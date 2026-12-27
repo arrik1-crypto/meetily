@@ -829,11 +829,11 @@ unit tests, and the gates in A18 decide whether each works on a phone.
 | A plain-http endpoint gets something only on the networks confirmed for it, also where addresses are IPv6 or lie behind a router | `bab9785`. Whoever uses such an address is asked once more at Save. Gate: 5.F4. Check: 5.F19. |
 | An interrupted model download goes on only while the server still offers the same file, and starts again otherwise | `9932aed`; tried with the app's own downloader against both model hosts (2026-12-25, not on a phone). Gate: P2-3. |
 | A meeting file is read as the same meeting by every part of the app, and a restore takes only meetings that Recap can list, open and delete again | `62e30b0`, `41f3214`, `292b0ce`. Gates: P0-9, P0-10, W3 and W4. |
-| The home list, its search, a restore and the reminders keep within fixed limits of memory, also with a very large library. The weekly digest made on the phone lists at most 300 meetings and 300 open items, and it and Follow-ups say so when there is too little memory. A star, a tick or a summary of a meeting too large for the memory fails, where it used to close Recap | `97ffd88`, `9c0d89b`, `d0fb3dd`, `e0f801f`, `1a9735a`, `e0fa15e`, `c84bd1b`, `bb9ea63`, `aa004b8`, `ceea2c0`. Gates: S1.4 and W3. Checks: 7.F3, 5.C11 and 6.L7. |
+| The home list, its search, a restore and the reminders keep within fixed limits of memory, also with a very large library. The weekly digest made on the phone lists at most 300 meetings and 300 open items, and it and Follow-ups say so when there is too little memory. A star, a tick or a summary of a meeting too large for the memory fails, where it used to close Recap; the clean-up goes on past such a meeting, and a recording past a save that does not fit | `97ffd88`, `9c0d89b`, `d0fb3dd`, `e0f801f`, `1a9735a`, `e0fa15e`, `c84bd1b`, `bb9ea63`, `aa004b8`, `ceea2c0`, `3a457d4`, `4e094d6`. Gates: S1.4 and W3. Checks: 7.F3, 5.C11 and 6.L7. |
 | The Play bundle can be built, and holds only the two processor types Recap has engines for. Before, Gradle stopped; and with ML Kit's 32-bit libraries Play would have offered Recap to phones on which it transcribes nothing | `0b10202`. Found by building the bundle on a computer for the 16 KB item, and checked there on 2026-12-27. B1 is its first run in CI. |
 | A weekly digest or a list of action items too long for Android to hand over is refused with a message; Android could drop it without a word | `8e7e6d7`, `9ae8d2d`. Check: 7.F3 (the list of action items). |
 | Deleting a saved voice deletes all speech kept with it. Erasing a meeting also deletes what an unfinished save of its accuracy check or proposed names left, and its title in the home list's cache | `c5e7774`, `30d410f`, `9ce2a65`, `aefc073`. Check: 5.E5. |
-| An export or a backup replaces the file it is saved over, and Cancel at a backup's passphrase leaves that file as it was. An export or a share that takes more memory than there is says so, and an export of the whole library goes on with the other meetings | `b41c80a`, `5662a43`, `dfa4d6e`, `e2c1ff0`, `d857129`, `82ab397`. Gate: 7.F1. |
+| An export or a backup replaces the file it is saved over, and Cancel at a backup's passphrase leaves that file as it was. An export or a share that takes more memory than there is says so, and an export of the whole library goes on with the other meetings | `b41c80a`, `5662a43`, `dfa4d6e`, `e2c1ff0`, `d857129`, `82ab397`, `74237e5`. Gate: 7.F1. |
 | A picked photo, attachment or backup is opened only as a file that another app offers, as imports always were. Photos and attachments are copied without holding up the screen, and only as long as some space stays free. Photos of unusual shape or with damaged details are shown too | `6567955`, `3a3d704`, `f1a2fed`, `5a95ca7`, `8e87f58`, `fc1a746`, `114bc48`, `f259ea5`, `7adb636`. Check: 5.I6. |
 | "Hide content from screenshots" also covers the dialogs for passphrases, voices and summary styles, those that name the AI server, and the open lists of the dialog "Remove a passage". A lock screen that hides contents says "Recording paused" during a pause | `8b41b94`, `e6a57f3`, `7c62c6c`, `40bf718`. Checks: P1-7a and P2-5. |
 | An import does not wait for an app that does not answer: Cancel works at once, and after ten minutes without anything of the file the import ends and says why, in a dialog while its screen is open. Files picked in Recap wait for the unlock, as shared ones did. A stated length of more than a day no longer dates the meeting | `fe36923`, `3b459fc`, `d49b8de`, `b309600`, `f57b8eb`, `e32c16c`, `a20b5f1`, `5296b09`, `49b5d1a`. Gates: P0-11c, P0-12b and P1-1b. Check: 5.A7. |
@@ -930,6 +930,13 @@ documentation and of the privacy policy are not in the table.
 | 8fffb78 | Follow-ups: a message when its calendar export could not read the items |
 | 0b10202 | The Play bundle: can be built, and only for the processor types Recap has engines for |
 | a66d73c | Tests |
+| a6aa9ef | On-device AI: a text longer than any meeting is planned by the estimate instead of counted |
+| bf703c1 | Remove audio: a message when the audio stays because the meeting could not be saved |
+| 74237e5 | Sharing: advice that helps when there is not enough memory |
+| 3a457d4 | Clean-up: goes on past a meeting too large for the memory |
+| 4e094d6 | Recording: goes on past a save there is no memory for |
+| b3e8c9c | Enhanced notes and re-timing: what a failed save left |
+| a16bf40 | Tests |
 
 ### Resolved for 3.25.0-beta2 (ticked in section 11)
 

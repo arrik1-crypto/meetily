@@ -3960,8 +3960,9 @@ says what it costs.
   (`import_source_silent`, `import_batch_left_silent`); what is too large
   for the phone's memory or to share (`platform_error_memory`,
   `digest_no_memory`, `digest_too_long_to_share`, `followups_failed`,
-  `followups_too_many_to_share`); and `backup_cancelled_kept` and
-  `endpoint_failed_changed`.
+  `followups_too_many_to_share`, `share_no_memory`); what could not be
+  stored (`storage_audio_not_saved`, `notes_save_failed`, `align_failed`);
+  and `backup_cancelled_kept` and `endpoint_failed_changed`.
 
 ### Device checks
 
