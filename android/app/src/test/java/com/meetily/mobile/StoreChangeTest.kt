@@ -336,6 +336,57 @@ class StoreChangeTest {
     }
 
     /**
+     * What Remove audio on the meeting's page rests on: one save thread,
+     * and on it first the note, then the page's own save, then the removal,
+     * which deletes the file only once the stored meeting has let go of it.
+     */
+    @Test
+    fun theStepsOfARemovalOnThePageKeepTheirOrder() {
+        val screen = source("MeetingDetailActivity.kt")
+        assertTrue(
+            screen.substringAfter("private val SYNC_EXECUTOR").substringBefore("}")
+                .contains("java.util.concurrent.Executors.newSingleThreadExecutor {")
+        )
+        val removing = screen.substringAfter("    private fun confirmRemoveAudio(").substringBefore("\n    }\n")
+        val steps = listOf(
+            "            if (current.audioFile != name || AudioRemoval.isBlocked(this, current.id)) {\n",
+            "            SYNC_EXECUTOR.execute { AudioRemoval.willRemove(app, name) }\n",
+            "            current.audioFile = null\n",
+            "            persist(current)\n",
+            "            SYNC_EXECUTOR.execute {\n",
+            "                val released = store.mutateIf(id) { stored ->\n",
+            "                if (gone) {\n                    AudioRemoval.deleteFiles(app, name, copy)\n"
+        ).map(removing::indexOf)
+        assertTrue("$steps", steps.first() >= 0 && steps == steps.sorted())
+        assertEquals(2, removing.split("AudioRemoval.deleteFiles(").size)
+    }
+
+    /**
+     * A save of the page works on a copy, what could not be stored is not
+     * the base of the next one, and neither a rotation nor a close leaves a
+     * waiting one behind.
+     */
+    @Test
+    fun aPagesSaveLosesNothingThatIsEditedMeanwhile() {
+        val screen = source("MeetingDetailActivity.kt")
+        fun body(start: String) = screen.substringAfter(start, "").substringBefore("\n    }\n")
+        for ((start, line) in listOf(
+            "    private fun startSync() {" to
+                "        val ours = com.meetily.mobile.data.MeetingMerge.snapshot(m)\n",
+            "    private fun completeSync(" to
+                "        val summaryChanged = merged != null && adoptSynced(pending.ours, merged)\n",
+            "    private fun adoptSynced(" to
+                "        if (m.audioFile == ours.audioFile && m.audioFile != merged.audioFile) {\n",
+            "    override fun onPause() {" to
+                "        if (isFinishing) {\n            flushSync()\n" +
+                "        } else if (isChangingConfigurations && syncWanted) {\n" +
+                "            pendingSync?.let { completeSync(it) }\n"
+        )) {
+            assertTrue(line, body(start).contains(line))
+        }
+    }
+
+    /**
      * The meeting's page drops the recording from its own copy before the
      * removal is stored. When it cannot be stored, no later save of the page
      * may drop it after all, whether one went through before the page took
