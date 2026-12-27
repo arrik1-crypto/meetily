@@ -68,10 +68,13 @@
     <string name="import_batch_left_unreadable">Not added, because the file could not be read: %1$s.</string>
     <!-- Nothing of a file came for ten minutes (ForeignSource): the app that
          has it never answered, or is a cloud app that hands a file over only
-         once all of it has arrived. For several files, and after
+         once all of it has arrived. Or too many files given up like that
+         still hang (ForeignSource.MAX_STUCK): then one saved on this phone
+         is refused as well, because the file picker is another app too, so
+         the texts end with what helps. For several files, and after
          import_failed. -->
-    <string name="import_batch_left_silent">Not added, because the app they come from did not answer in time: %1$s. Save them on this phone first, then add them again.</string>
-    <string name="import_source_silent">the app the file comes from did not answer in time. Save the file on this phone first, then import it.</string>
+    <string name="import_batch_left_silent">Not added, because the app they come from did not answer in time: %1$s. Save them on this phone first, then add them again. If that fails the same way, restart the phone.</string>
+    <string name="import_source_silent">the app the file comes from did not answer in time. Save the file on this phone first, then import it. If that fails the same way, restart the phone.</string>
     <string name="import_batch_left_unsupported">Not added, because it is not audio, video or a WebVTT or SRT transcript: %1$s.</string>
     <string name="import_batch_left_needs_model">Not added, because transcribing needs a model on this phone. Download one in Settings, then import these again: %1$s.</string>
     <string name="import_batch_left_cancelled">Not added, because you cancelled: %1$s.</string>

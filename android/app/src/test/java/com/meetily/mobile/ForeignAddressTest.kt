@@ -510,11 +510,15 @@ class ForeignAddressTest {
         fun said(name: String): String = texts.substringAfter("<string name=\"$name\">", "").substringBefore("</string>")
         assertEquals(
             "the app the file comes from did not answer in time. " +
-                "Save the file on this phone first, then import it.",
+                "Save the file on this phone first, then import it. " +
+                "If that fails the same way, restart the phone.",
             said("import_source_silent")
         )
         val several = said("import_batch_left_silent")
         assertTrue(several, several.contains("did not answer in time: %1\$s. Save them on this phone first"))
+        // While as many as may be stuck are, a file saved on this phone is
+        // refused too: the picker it comes from is another app.
+        assertTrue(several, several.endsWith(" If that fails the same way, restart the phone."))
         // The words for a file that cannot be read are the caption files' only.
         assertEquals(
             setOf("SubtitleFiles.kt"),
