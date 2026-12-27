@@ -3233,6 +3233,9 @@ class MeetingDetailActivity : AppCompatActivity() {
             unfinishedAtMs = m.transcriptResumeMs,
             clearVoiceCopies = if (hasCopy) 1 else 0
         ) {
+            // A save still running may bring in a newer resume point or copy
+            // than the ones this screen would give back (audioStays).
+            flushSync()
             val current = meeting ?: return@confirm
             // Asked again: a job may have started while the question was up.
             if (current.audioFile != name || AudioRemoval.isBlocked(this, current.id)) {

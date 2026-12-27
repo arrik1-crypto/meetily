@@ -295,6 +295,8 @@ class StoreChangeTest {
             )
         )
         val removing = source("MeetingDetailActivity.kt").substringAfter("    private fun confirmRemoveAudio(")
+        // Nothing newer may still be on its way when what would be given back is noted.
+        assertTrue(removing.contains("            flushSync()\n            val current = meeting ?: return@confirm\n"))
         for ((kept, dropped) in listOf(
             "val copy = current.clearVoiceFile\n" to "current.clearVoiceFile = null\n",
             "val resumeMs = current.transcriptResumeMs\n" to "current.transcriptResumeMs = null\n"
@@ -312,6 +314,7 @@ class StoreChangeTest {
         )
         assertTrue(back.contains("showPlayerBar(audioFileOrNull() != null)\n"))
         assertTrue(back.contains("        applyTabState()\n"))
+        assertTrue(back.contains("        renderMeta(m)\n        renderTranscript(m)\n"))
         assertTrue(back.contains("        invalidateOptionsMenu()"))
     }
 
