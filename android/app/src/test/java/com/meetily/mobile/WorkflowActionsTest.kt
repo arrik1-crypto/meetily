@@ -2,6 +2,7 @@ package com.meetily.mobile
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,11 +15,14 @@ class WorkflowActionsTest {
 
     private val names = listOf("build-android.yml", "sign-android.yml", "release-android.yml")
 
-    /** What each `uses:` line of a workflow names, with its comment. Unit tests run from the module directory. */
-    private fun steps(name: String): List<String> =
+    /** Unit tests run from the module directory; the others are fallbacks. */
+    private fun text(name: String): String =
         listOf("../../.github/workflows/$name", "../.github/workflows/$name", ".github/workflows/$name")
-            .map(::File).first { it.isFile }.readLines()
-            .mapNotNull { Regex("""^\s*(?:- )?uses:\s*(.+)$""").find(it)?.groupValues?.get(1)?.trim() }
+            .map(::File).first { it.isFile }.readText()
+
+    /** What each `uses:` line of a workflow names, with its comment. */
+    private fun steps(name: String): List<String> = text(name).lines()
+        .mapNotNull { Regex("""^\s*(?:- )?uses:\s*(.+)$""").find(it)?.groupValues?.get(1)?.trim() }
 
     @Test
     fun everyStepOfOthersIsNamedByItsCommit() {
@@ -46,5 +50,6 @@ class WorkflowActionsTest {
         for (step in used.values.flatten()) {
             assertTrue(step, step.substringAfterLast("# v").substringBefore('.').toInt() >= 8)
         }
+        for (name in names) assertFalse("$name lets an altered archive through", "digest-mismatch:" in text(name))
     }
 }

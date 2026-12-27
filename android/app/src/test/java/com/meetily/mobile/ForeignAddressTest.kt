@@ -539,6 +539,25 @@ class ForeignAddressTest {
                 "showSummary(text, offerSettings = false) } else { " +
                 "Toast.makeText(this@ImportActivity, text, Toast.LENGTH_LONG).show() finish() }"
         )
+        // It stands until it is closed, through a turn of the phone too, and
+        // closing it closes the screen.
+        val dialog = body(screen, "showSummary")
+        has(dialog, "summary = text summaryOffersSettings = offerSettings ", ".setMessage(text)", ".showSecure()")
+        assertTrue(
+            dialog,
+            flat(body(dialog.replace(".setOnDismissListener {", "fun dismissed() {"), "dismissed"))
+                .endsWith("if (!isChangingConfigurations) { summary = null finish() } }")
+        )
+        has(
+            body(screen, "onSaveInstanceState"),
+            "summary?.let { outState.putString(STATE_SUMMARY, it) " +
+                "outState.putBoolean(STATE_SUMMARY_SETTINGS, summaryOffersSettings) }"
+        )
+        has(
+            body(screen, "onCreate"),
+            "savedInstanceState?.getString(STATE_SUMMARY)?.let { " +
+                "showSummary(it, savedInstanceState.getBoolean(STATE_SUMMARY_SETTINGS, false)) return }"
+        )
         has(body(screen, "startImport"), "ImportQueue.Result.SILENT -> { refuseUnreadable() return@onQueued }")
         has(body(screen, "finishBatch"), "is Outcome.Queued -> { refuseUnreadable() return }")
         has(

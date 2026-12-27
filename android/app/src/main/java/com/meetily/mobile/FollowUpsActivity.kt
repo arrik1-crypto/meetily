@@ -198,7 +198,9 @@ class FollowUpsActivity : AppCompatActivity() {
         // The destination is often a cloud provider; its stream can block.
         loader.execute {
             val error = try {
-                // A read that failed is said below, not taken for a list with nothing open.
+                // Said below when it fails as a whole, not taken for a list
+                // with nothing open. A meeting too large to be read leaves
+                // only itself out (LightJson.orNull), as on this screen.
                 val items = openItemsOf(withOpenItems(store), ticked)
                 if (items.isEmpty()) {
                     runOnUiThread {
