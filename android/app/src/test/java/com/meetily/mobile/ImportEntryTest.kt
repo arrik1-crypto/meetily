@@ -400,6 +400,9 @@ class ImportEntryTest {
         val gone = show.substringAfter(locked).substringBefore("\n        }\n")
         assertTrue(gone, gone.contains("\n            confirmDialog?.dismiss()\n            return"))
         assertFalse(gone, gone.contains("awaitingConfirm") || gone.contains("finish()"))
+        assertTrue(show, show.contains(".setOnDismissListener { confirmDialog = null }"))
+        val back = function(sourceOf(real), "override fun onResume() {")
+        assertTrue(back, back.contains("\n        showConfirmWhenAllowed()\n"))
     }
 
     /**

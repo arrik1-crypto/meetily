@@ -1085,6 +1085,16 @@ class LibraryReadTest {
         assertEquals(over.size, searched.size)
     }
 
+    /**
+     * The kept texts in [soft], held weakly. In a function of its own, so
+     * that no local variable of the test holds on to them.
+     */
+    private fun textsIn(soft: java.lang.ref.SoftReference<*>): java.lang.ref.WeakReference<Any> {
+        val held = soft.get()!!
+        val kept = held.javaClass.getDeclaredField("kept").apply { isAccessible = true }
+        return java.lang.ref.WeakReference(kept.get(held))
+    }
+
     @Test
     fun searchTextGivesWayBeforeTheMemoryRunsOut() {
         val meetings = (0 until 6).map { meeting("s$it", now - it * 1_000L, Random(6)) }
@@ -1106,7 +1116,7 @@ class LibraryReadTest {
         val clearing = { card: Meeting ->
             if (++loads == 3) {
                 val kept = soft.get(texts) as java.lang.ref.SoftReference<*>
-                val weak = java.lang.ref.WeakReference(kept.get())
+                val weak = textsIn(kept)
                 kept.clear()
                 for (attempt in 1..20) {
                     System.gc()
