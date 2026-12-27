@@ -2515,10 +2515,16 @@ class MeetingDetailActivity : AppCompatActivity() {
         // The items carry the notice of the summary run that wrote them,
         // which after a switch is not the summary shown: a clinical plan's
         // drugs and doses leave with the clinical notice.
-        val text = AiDisclaimers.appendTo(
-            com.meetily.mobile.export.TaskExport.text(items),
-            AiDisclaimers.texts(this, AiDisclaimers.actionItemCategories(m))
-        )
+        val text = try {
+            AiDisclaimers.appendTo(
+                com.meetily.mobile.export.TaskExport.text(items),
+                AiDisclaimers.texts(this, AiDisclaimers.actionItemCategories(m))
+            )
+        } catch (_: OutOfMemoryError) {
+            // Uncaught it would end Recap, and a recording with it.
+            Toast.makeText(this, R.string.followups_too_many_to_share, Toast.LENGTH_LONG).show()
+            return
+        }
         if (text.length > com.meetily.mobile.export.MeetingShareFile.MAX_TEXT_CHARS) {
             Toast.makeText(this, R.string.followups_too_many_to_share, Toast.LENGTH_LONG).show()
             return
@@ -3045,9 +3051,15 @@ class MeetingDetailActivity : AppCompatActivity() {
     private fun shareMeeting() {
         val m = meeting ?: return
         saveEdits()
-        val text = MeetingExporter.shareText(
-            m, summaryNotices(), com.meetily.mobile.export.ExportTextResources.load(this)
-        )
+        val text = try {
+            MeetingExporter.shareText(
+                m, summaryNotices(), com.meetily.mobile.export.ExportTextResources.load(this)
+            )
+        } catch (_: OutOfMemoryError) {
+            // Uncaught it would end Recap, and a recording with it.
+            Toast.makeText(this, R.string.share_too_long, Toast.LENGTH_LONG).show()
+            return
+        }
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, m.title)
@@ -3063,7 +3075,8 @@ class MeetingDetailActivity : AppCompatActivity() {
             // its use (MeetingShareFile).
             val file = try {
                 com.meetily.mobile.export.MeetingShareFile.write(this, m.id, m.title, text)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
+                // No room for it, on the phone or in memory.
                 Toast.makeText(this, R.string.share_too_long, Toast.LENGTH_LONG).show()
                 return
             }

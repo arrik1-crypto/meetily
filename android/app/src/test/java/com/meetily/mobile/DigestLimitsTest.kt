@@ -209,6 +209,29 @@ class DigestLimitsTest {
         assertTrue(tried, tried.indexOf("getString(R.string.platform_error_memory)") > caught)
     }
 
+    /** The text of a very long meeting can take more memory than there is left. */
+    @Test
+    fun aShareThereIsNoMemoryForIsSaidAndEndsNothing() {
+        val page = source("MeetingDetailActivity.kt")
+        fun body(name: String) = page.substringAfter("    private fun $name(", "").substringBefore("\n    }\n")
+        val meeting = body("shareMeeting")
+        val items = body("shareActionItemsText")
+        for ((share, made, said) in listOf(
+            Triple(meeting, "MeetingExporter.shareText(", "R.string.share_too_long"),
+            Triple(items, "TaskExport.text(items)", "R.string.followups_too_many_to_share")
+        )) {
+            assertEquals(share, 2, share.split(made).size)
+            val tried = share.substringAfter("        val text = try {\n", "")
+            val caught = tried.indexOf("        } catch (_: OutOfMemoryError) {\n")
+            assertTrue(share, tried.indexOf(made) in 0 until caught)
+            assertTrue(share, said in tried.substring(caught).substringBefore("            return\n        }\n"))
+        }
+        val written = meeting.substringAfter("            val file = try {\n", "")
+        val failed = written.indexOf("            } catch (_: Throwable) {\n")
+        assertTrue(meeting, written.indexOf("MeetingShareFile.write(this, m.id, m.title, text)") in 0 until failed)
+        assertTrue(meeting, "R.string.share_too_long" in written.substring(failed).substringBefore("                return\n            }\n"))
+    }
+
     @Test
     fun followUpsThatCouldNotBeReadSaySo() {
         val load = source("FollowUpsActivity.kt").substringAfter("override fun onResume()", "").substringBefore("\n    }\n")
