@@ -36,7 +36,7 @@ class MeetingStore(context: Context) {
     fun list(): List<Meeting> {
         val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return emptyList()
         return files.mapNotNull { file ->
-            LightJson.orNull { MeetingFiles.own(file, Meeting.fromJson(JSONObject(file.readText()))) }
+            LightJson.orNull { MeetingFiles.own(file, Meeting.fromJson(JSONObject(MeetingFiles.textOf(file)))) }
         }.sortedByDescending { it.createdAtMs }
     }
 
@@ -171,7 +171,7 @@ class MeetingStore(context: Context) {
         val file = fileFor(id) ?: return null
         if (!file.exists()) return null
         return try {
-            MeetingFiles.own(file, Meeting.fromJson(JSONObject(file.readText())))
+            MeetingFiles.own(file, Meeting.fromJson(JSONObject(MeetingFiles.textOf(file))))
         } catch (_: Exception) {
             null
         }
@@ -188,7 +188,7 @@ class MeetingStore(context: Context) {
         val file = fileFor(id) ?: return null
         if (!file.exists()) return null
         return try {
-            MeetingFiles.own(file, fromFields(file.readText(), fields))
+            MeetingFiles.own(file, fromFields(MeetingFiles.textOf(file), fields))
         } catch (_: Exception) {
             null
         }
@@ -202,7 +202,7 @@ class MeetingStore(context: Context) {
         val file = fileFor(id) ?: return null
         if (!file.exists()) return null
         return try {
-            MeetingFiles.own(file, fromHeader(file.readText()))
+            MeetingFiles.own(file, fromHeader(MeetingFiles.textOf(file)))
         } catch (_: Exception) {
             null
         }
@@ -228,7 +228,7 @@ class MeetingStore(context: Context) {
         val file = fileFor(id) ?: return null
         if (!file.exists()) return null
         val text = try {
-            file.readText()
+            MeetingFiles.textOf(file)
         } catch (_: Exception) {
             return null
         }
@@ -549,7 +549,7 @@ class MeetingStore(context: Context) {
         val file = fileFor(id) ?: return null
         val meeting = AtomicJson.exclusive {
             val stored = try {
-                if (file.isFile) MeetingFiles.own(file, fromFields(file.readText(), fields)) else null
+                if (file.isFile) MeetingFiles.own(file, fromFields(MeetingFiles.textOf(file), fields)) else null
             } catch (_: Throwable) {
                 null
             }
@@ -700,13 +700,12 @@ class MeetingStore(context: Context) {
          * The longest meeting file the home list reads ([listCards]): a
          * sixteenth of the heap the app may use ([heapBytes]), never more
          * than a restore accepts. Reading a file takes several times its
-         * size in memory for a moment (a 5.4 MB caption meeting needs a heap
-         * of 29 MB on the JVM); a longer one is left out of the list and its
-         * search and counted in the home screen's log line. The app itself can
-         * write one that long: a 4 MB caption import made of escaped
-         * characters becomes a meeting file of 8 to 24 MB, which a phone
-         * whose heap limit is under sixteen times that leaves out. Pure;
-         * unit-tested.
+         * size in memory for a moment (MeetingFiles.textOf); a longer one is
+         * left out of the list and its search and counted in the home
+         * screen's log line. The app itself can write one that long: a 4 MB
+         * caption import made of escaped characters becomes a meeting file
+         * of 8 to 24 MB, which a phone whose heap limit is under sixteen
+         * times that leaves out. Pure; unit-tested.
          */
         internal fun maxListedBytes(heapBytes: Long = Runtime.getRuntime().maxMemory()): Long =
             minOf(BackupManager.MAX_MEETING_BYTES, heapBytes / 16)

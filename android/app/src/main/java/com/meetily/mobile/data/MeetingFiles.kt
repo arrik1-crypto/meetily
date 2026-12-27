@@ -23,13 +23,16 @@ internal object MeetingFiles {
     val WORD_TIMINGS = setOf("words")
 
     /**
-     * Files longer than this are read one at a time across the process
-     * ([largeReads]): a thirty-second of the heap the app may use. Reading
-     * a file takes several times its size in memory for a moment (a 5.4 MB
-     * caption meeting needs a heap of 29 MB on the JVM), and the home list
-     * and the home search read on threads of their own.
+     * A file longer than this, or of which more than this is held once it
+     * is read, is read one at a time across the process ([largeReads]): a
+     * hundred and twenty-eighth of the heap the app may use. When the app
+     * starts, the home list, the home search, the reminder pass, a calendar
+     * nudge and the clean-up of files can all read the library, each on a
+     * thread of its own. Reading a file takes several times its length in
+     * memory for a moment ([textOf]), and when none is left whichever
+     * thread asks next gets the error; on the screen's it ends the app.
      */
-    val LARGE_READ_BYTES: Long = Runtime.getRuntime().maxMemory() / 32
+    val LARGE_READ_BYTES: Long = Runtime.getRuntime().maxMemory() / 128
 
     /**
      * The most memory that what is read of one file may take
@@ -46,8 +49,23 @@ internal object MeetingFiles {
      */
     val MAX_TREE_BYTES: Long = Runtime.getRuntime().maxMemory() / 6
 
-    /** Held while a file longer than [LARGE_READ_BYTES] is read: two such reads never overlap. Fair. */
+    /**
+     * The turn: held while a large file is read ([LARGE_READ_BYTES]), so
+     * that two such reads never overlap. Fair, and not to be taken twice by
+     * one thread. Whoever has it takes no lock and waits for nothing, so it
+     * may be waited for with a lock held.
+     */
     internal val largeReads = java.util.concurrent.Semaphore(1, true)
+
+    /** What [make] gives, made in turn ([largeReads]). Worker threads only, none of which is interrupted to stop it. */
+    inline fun <T> inTurn(make: () -> T): T {
+        largeReads.acquireUninterruptibly()
+        try {
+            return make()
+        } finally {
+            largeReads.release()
+        }
+    }
 
     /**
      * The meeting files in [dir], in the order the directory lists them,
@@ -78,21 +96,47 @@ internal object MeetingFiles {
     }
 
     /**
+     * The text of [file], letter for letter what File.readText gives,
+     * damaged UTF-8 included; for every reader of meeting files. Its buffer
+     * has room for the whole file from the start, which has no more letters
+     * than bytes. readText's doubles until it has, which took up to eight
+     * times the file's length on Android for a moment; this takes up to
+     * four.
+     */
+    fun textOf(file: File): String {
+        val text = StringBuilder(file.length().coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+        file.reader().use { reader ->
+            val letters = CharArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val read = reader.read(letters)
+                if (read < 0) break
+                text.append(letters, 0, read)
+            }
+        }
+        return text.toString()
+    }
+
+    /**
      * The meeting in [file] with only [keepTop] read (every member when
      * null) and no word timings. Display-only ([Meeting.loadedPartially]).
-     * A file longer than [gateAbove] waits for any other such read to end
-     * first ([largeReads]). Throws as LightJson.parse does, and for a file
-     * that holds another meeting ([own]); see [forEach] for the catching.
+     * A file longer than [gateAbove], or one that holds more than
+     * [LARGE_READ_BYTES], waits for any other such read to end first
+     * ([largeReads]). Throws as LightJson.parse does, and for a file that
+     * holds another meeting ([own]); see [forEach] for the catching.
      */
-    fun read(file: File, keepTop: Set<String>?, gateAbove: Long = LARGE_READ_BYTES): Meeting {
-        if (file.length() <= gateAbove) return parse(file, keepTop)
-        // Worker threads only, none of which is interrupted to stop it.
-        largeReads.acquireUninterruptibly()
-        try {
-            return parse(file, keepTop)
-        } finally {
-            largeReads.release()
+    fun read(file: File, keepTop: Set<String>?, gateAbove: Long = LARGE_READ_BYTES): Meeting =
+        own(file, readAny(file, keepTop, gateAbove))
+
+    /** [read] for a file that need not be named for the meeting it holds ([own]). */
+    fun readAny(file: File, keepTop: Set<String>?, gateAbove: Long = LARGE_READ_BYTES): Meeting {
+        if (file.length() <= gateAbove) {
+            try {
+                return parse(file, keepTop, LARGE_READ_BYTES)
+            } catch (_: LightJson.TooLarge) {
+                // Short, but of so many small values that it is read again in turn.
+            }
         }
+        return inTurn { parse(file, keepTop, MAX_TREE_BYTES) }
     }
 
     /**
@@ -117,8 +161,8 @@ internal object MeetingFiles {
         return LightJson.orNull { read(file, null) }
     }
 
-    private fun parse(file: File, keepTop: Set<String>?): Meeting =
-        own(file, Meeting.fromJson(LightJson.parse(file.readText(), keepTop, WORD_TIMINGS, MAX_TREE_BYTES, true)))
+    private fun parse(file: File, keepTop: Set<String>?, maxBytes: Long): Meeting =
+        Meeting.fromJson(LightJson.parse(textOf(file), keepTop, WORD_TIMINGS, maxBytes, true))
             .also { it.loadedPartially = true }
 
     /**

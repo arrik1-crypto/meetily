@@ -64,9 +64,13 @@ object OrphanFiles {
     fun list(dir: File): List<Listed> =
         dir.listFiles()?.filter { it.isFile }?.map { Listed(it.name, it.lastModified(), it.length()) }.orEmpty()
 
-    /** A meeting file's [text] with only the members that name files read; null when it does not read. */
+    /**
+     * The meeting in [file] with only the members that name files read;
+     * null when it does not read, or takes more memory than one file may
+     * (MeetingFiles.MAX_TREE_BYTES).
+     */
     private fun read(file: File): Meeting? = try {
-        MeetingStore.fromFields(file.readText(), Trash.ENTRY_FIELDS)
+        MeetingFiles.readAny(file, Trash.ENTRY_FIELDS)
     } catch (_: Throwable) {
         null
     }

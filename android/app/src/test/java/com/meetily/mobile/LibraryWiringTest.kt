@@ -166,7 +166,8 @@ class LibraryWiringTest {
     fun thePrefillLeavesLargeFilesToTheSearches() {
         val main = source("MainActivity.kt")
         val prefill = body(main, "private fun prefillSearchTexts()")
-        assertTrue(prefill, "store.loadListed(it, com.meetily.mobile.data.MeetingFiles.LARGE_READ_BYTES)" in prefill)
+        assertTrue(prefill, "store.loadListed(it, SearchTexts.PREFILL_FILE_BYTES)" in prefill)
+        assertEquals(Runtime.getRuntime().maxMemory() / 32, com.meetily.mobile.search.SearchTexts.PREFILL_FILE_BYTES)
         // The searches read every file.
         val search = body(main, "private fun applyFilter()")
         assertTrue(search, "SearchTexts.shared.search(candidates, query, { store.loadListed(it) })" in search)
@@ -175,5 +176,15 @@ class LibraryWiringTest {
         val load = store.substringAfter("fun loadListed(card: Meeting, maxBytes: Long", "")
             .substringBefore("\n\n")
         assertTrue(load, "MeetingFiles.readListed(dir, card, maxBytes)" in load)
+    }
+
+    @Test
+    fun aMeetingFilesTextIsReadInOnePlace() {
+        val readers = listOf("MeetingFiles", "MeetingStore", "Trash", "OrphanFiles", "BackupManager").map { source("data/$it.kt") }
+        assertEquals(
+            // Neither is a meeting file: the recording marker, and a passage removal's.
+            listOf("activeMarker.readText()", "PassageSwap.markerNames(file.readText()"),
+            readers.flatMap { Regex("[\\w.(]+\\.readText\\(\\)").findAll(it).map { found -> found.value }.toList() }
+        )
     }
 }

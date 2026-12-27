@@ -185,6 +185,14 @@ class SearchTexts(private val budgetBytes: Long) {
         val shared: SearchTexts by lazy { SearchTexts(Runtime.getRuntime().maxMemory() / 4) }
 
         /**
+         * The longest file the home screen's [prefill] reads: a
+         * thirty-second of the heap the app may use. A longer one is left
+         * to the searches: read at background priority it would hold the
+         * turn (MeetingFiles.largeReads) for long while others wait for it.
+         */
+        val PREFILL_FILE_BYTES: Long = Runtime.getRuntime().maxMemory() / 32
+
+        /**
          * Whether Android asking for memory back at [level] (onTrimMemory)
          * drops the kept text: once the app is in the background, and when
          * memory is critically short while it runs (a level Android reports

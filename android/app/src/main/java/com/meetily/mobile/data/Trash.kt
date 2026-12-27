@@ -343,18 +343,14 @@ object Trash {
          * never its word timings; display-only. Null when it is gone or does
          * not parse, nests deeper than the stack goes or is too large to
          * hold (LightJson.orNull, MeetingFiles.MAX_TREE_BYTES): one bad file
-         * costs that file, not the listing, the purge or the process.
+         * costs that file, not the listing, the purge or the process. Reads
+         * some fields as every reader of the library does, a large file in
+         * turn (MeetingFiles.largeReads).
          */
         fun read(entry: Entry, fields: Set<String>? = ENTRY_FIELDS): Meeting? = LightJson.orNull {
-            val text = fileOf(entry).readText()
-            Meeting.fromJson(
-                if (fields == null) JSONObject(text)
-                else LightJson.parse(text, fields + "id", WORDS, MeetingFiles.MAX_TREE_BYTES)
-            ).also { it.loadedPartially = true }
-        }
-
-        private companion object {
-            val WORDS = setOf("words")
+            val file = fileOf(entry)
+            if (fields != null) MeetingFiles.readAny(file, fields + "id")
+            else Meeting.fromJson(JSONObject(MeetingFiles.textOf(file))).also { it.loadedPartially = true }
         }
     }
 }

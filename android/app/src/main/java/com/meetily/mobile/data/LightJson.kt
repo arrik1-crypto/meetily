@@ -58,8 +58,8 @@ internal object LightJson {
      * Throws org.json.JSONException on malformed input, as JSONObject(text)
      * does, on input nested deeper than [MAX_DEPTH], on input that
      * JSONObject(text) reads as something else ([readObject], [skipValue]),
-     * and when what is read would take more than [maxBytes] of memory
-     * ([Tokens]).
+     * and [TooLarge] when what is read would take more than [maxBytes] of
+     * memory ([Tokens]).
      *
      * With [makeLines], for Meeting.fromJson only, each transcript line is
      * made into its TranscriptSegment as soon as it is read, which takes
@@ -85,6 +85,9 @@ internal object LightJson {
     fun parseLeading(text: String, keys: Set<String>): JSONObject =
         readObject(Tokens(text), keys, emptySet(), stopWhenKept = true)
 
+    /** What [parse] throws when what it reads would take more memory than it may. */
+    class TooLarge : JSONException("Takes more memory than it may")
+
     /**
      * The tokenizer, which also adds up what the tree made from it takes in
      * memory, as Android's runtime lays it out: a value of a character or
@@ -100,7 +103,7 @@ internal object LightJson {
         fun spend(bytes: Int, text: String? = null) {
             left -= bytes
             if (text != null) left -= bytesOf(text)
-            if (left < 0) throw JSONException("Takes more memory than it may")
+            if (left < 0) throw TooLarge()
         }
 
         /** The transcript line made of the object that [read] reads, counted in its place: the object is not kept. */
