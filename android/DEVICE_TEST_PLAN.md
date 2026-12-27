@@ -483,8 +483,9 @@ otherwise these release checks stay open.
   few minutes. Look over the first meeting, then record 30 seconds,
   Finish, and summarise the new recording. (+) To check the update path
   without an app start too, wait for the first of S1.2c's reminders
-  before opening Recap; not after S1.2c's (+), whose force-stop also
-  clears the alarms, which Recap sets again only when it is opened.
+  before opening Recap. Leave that out if you did S1.2c's (+): its
+  force-stop also clears the alarms, and Recap sets them again only when
+  it is opened.
   **Expect:** no crash and no crash prompt, and no prompt about the
   import cut off in S1.2c. The reminders arrive within a few minutes of
   their times, each once. The home list shows the same rows, in the same
@@ -4529,8 +4530,9 @@ On purpose, and why; the §11 items stay open for another pass.
    address, which not every router gives out (5.F19), and the engine changed
    during a run (5.F20); a deleted voice (5.E5), more than 50 late reminders
    (5.C11), a very long meeting (7.F3) and an attachment that finds no
-   space (5.I6); a storage app that refuses to let a file be replaced; and
-   a photo whose file is damaged.
+   space (5.I6); a storage app that refuses to let a file be replaced; a
+   photo whose file is damaged; and what Recap says when an export, the
+   weekly digest or Follow-ups need more memory than there is.
 
 Also known and minor, from reading the code: the first transcript after a
 recording is posted by ImportService as a check, so its notification reads
