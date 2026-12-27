@@ -28,13 +28,6 @@ class AlignerModelsTest {
     }
 
     @Test
-    fun theDownloadIsNotPinnedYet() {
-        // The owner deferred pinning model downloads; the archive is
-        // handled as untrusted instead (TarExtract).
-        assertNull(model.sha256)
-    }
-
-    @Test
     fun sizesMatchTheArchiveAsPublished() {
         // 48,529,641 bytes to download (48,540,205 before 2026-12-04, taken
         // here as the larger), 56,289,729 bytes of files kept.

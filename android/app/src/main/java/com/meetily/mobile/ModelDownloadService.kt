@@ -21,6 +21,7 @@ import com.meetily.mobile.data.HttpRangeTransport
 import com.meetily.mobile.data.ResumableDownload
 import com.meetily.mobile.licences.ModelTerms
 import com.meetily.mobile.llm.LocalLlmModels
+import com.meetily.mobile.security.ModelIntegrity
 import com.meetily.mobile.security.NotificationUnlock
 import com.meetily.mobile.whisper.AlignerModels
 import com.meetily.mobile.whisper.DiarizationModels
@@ -280,6 +281,11 @@ class ModelDownloadService : Service() {
                 // Far larger than the catalogue says this model is: stopped,
                 // and nothing of it kept.
                 error = getString(R.string.download_error_too_large)
+            } catch (e: ModelIntegrity.MismatchException) {
+                // Not the file the catalogue pins, and nothing of it kept.
+                // Where its publisher has replaced it, only a newer Recap
+                // knows the new one.
+                error = getString(R.string.download_error_changed)
             } catch (e: Exception) {
                 error = e.message ?: getString(R.string.platform_error_network)
             }

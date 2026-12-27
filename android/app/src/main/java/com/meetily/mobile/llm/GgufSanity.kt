@@ -10,9 +10,10 @@ import java.io.RandomAccessFile
  *
  * llama.cpp chooses the loader for a model from the file's own
  * "general.architecture" entry, and the engine carries loaders for dozens
- * of architectures the catalogue never downloads. The files are fetched
- * with no pinned hash, so a file that is not the one its catalogue entry
- * names would otherwise pick which of those loaders parses it, in the
+ * of architectures the catalogue never downloads. A download has to match
+ * its pinned SHA-256 (ModelIntegrity), but a file an earlier version fetched
+ * was never compared with one: if it is not the one its catalogue entry
+ * names, it would otherwise pick which of those loaders parses it, in the
  * process that holds every meeting. So that entry is read here first, and
  * a file is refused unless it names the architecture recorded for its
  * catalogue entry (LocalLlmModel.architecture).

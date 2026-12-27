@@ -16,14 +16,14 @@ data class LocalLlmModel(
     val url: String,
     val sizeMb: Int,
     /**
-     * Pinned SHA-256 of the file, when known. Null skips only the hash
-     * comparison; the length check in [ModelIntegrity.verify] still runs.
+     * Pinned SHA-256 of the file; see [ModelIntegrity.verify]. Null, which
+     * no entry has, skips only the hash comparison, not the length check.
      */
     val sha256: String? = null,
     /**
-     * Pinned Hugging Face commit, when known: [downloadUrl] then fetches
-     * `/resolve/<revision>/` instead of the mutable `/resolve/main/`.
-     * Null keeps following main. See android/scripts/model_hashes.py.
+     * Pinned Hugging Face commit: [downloadUrl] fetches
+     * `/resolve/<revision>/` instead of the mutable `/resolve/main/`. Null,
+     * which no entry has, follows main. See android/scripts/model_hashes.py.
      */
     val revision: String? = null,
     /**
@@ -52,7 +52,7 @@ data class LocalLlmModel(
      */
     val architecture: String? = null
 ) {
-    /** [url] with [revision] pinned in, when set. */
+    /** [url] with [revision] pinned in: what is fetched. */
     val downloadUrl: String
         get() = ModelIntegrity.pinRevision(url, revision)
 
@@ -80,8 +80,8 @@ object LocalLlmModels {
      * published GGUF metadata declared on 2026-12-04 (Hugging Face's model
      * API, which reads the files' own "general.architecture"), not a
      * guess from the name: Mistral 7B v0.3's file, for one, declares
-     * "llama". A re-export upstream that changes it makes new downloads
-     * of that model fail until the value here is checked and updated.
+     * "llama". A re-export upstream reaches nobody while the revision and
+     * SHA-256 here stand; whoever moves them to it checks this value too.
      */
     val ALL: List<LocalLlmModel> = listOf(
         LocalLlmModel(
@@ -91,6 +91,8 @@ object LocalLlmModels {
             "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/" +
                 "qwen2.5-1.5b-instruct-q4_k_m.gguf",
             1120,
+            sha256 = "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+            revision = "91cad51170dc346986eccefdc2dd33a9da36ead9",
             architecture = "qwen2"
         ),
         LocalLlmModel(
@@ -100,6 +102,8 @@ object LocalLlmModels {
             "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/" +
                 "qwen2.5-0.5b-instruct-q4_k_m.gguf",
             491,
+            sha256 = "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+            revision = "9217f5db79a29953eb74d5343926648285ec7e67",
             architecture = "qwen2"
         ),
         LocalLlmModel(
@@ -109,6 +113,8 @@ object LocalLlmModels {
             "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/" +
                 "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
             2020,
+            sha256 = "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff",
+            revision = "5ab33fa94d1d04e903623ae72c95d1696f09f9e8",
             architecture = "llama"
         ),
         LocalLlmModel(
@@ -118,6 +124,8 @@ object LocalLlmModels {
             "https://huggingface.co/bartowski/google_gemma-3-1b-it-GGUF/resolve/main/" +
                 "google_gemma-3-1b-it-Q4_K_M.gguf",
             800,
+            sha256 = "12bf0fff8815d5f73a3c9b586bd8fee8e7b248c935de70dec367679873d0f29d",
+            revision = "116f76234503685a98f572982177b11d44ec8ff1",
             architecture = "gemma3"
         ),
         LocalLlmModel(
@@ -127,6 +135,8 @@ object LocalLlmModels {
             "https://huggingface.co/bartowski/google_gemma-3-4b-it-GGUF/resolve/main/" +
                 "google_gemma-3-4b-it-Q4_K_M.gguf",
             2490,
+            sha256 = "4996030242583a40aa151ff93f49ed787ac8c25e4120c3ae4588b2e2a7d1ae94",
+            revision = "71506238f970075ca85125cd749c28b1b0eee84e",
             documentedRamGb = 6,
             architecture = "gemma3"
         ),
@@ -137,6 +147,8 @@ object LocalLlmModels {
             "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/" +
                 "gemma-4-E2B-it-Q4_K_M.gguf",
             3110,
+            sha256 = "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8",
+            revision = "0314792d7f1f7e229411f620751375812bb9faf2",
             documentedRamGb = 8,
             architecture = "gemma4"
         ),
@@ -162,6 +174,8 @@ object LocalLlmModels {
             "https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/main/" +
                 "gemma-4-E2B_q4_0-it.gguf",
             3350,
+            sha256 = "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634",
+            revision = "675cff42a74c774d6cb76f76d8eacb49b48c9b93",
             documentedRamGb = 8,
             architecture = "gemma4"
         ),
@@ -172,6 +186,8 @@ object LocalLlmModels {
             "https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/main/" +
                 "gemma-4-E4B-it-Q4_K_M.gguf",
             4980,
+            sha256 = "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87",
+            revision = "bfc15c382204943c3a8fff0c750b94ae2364d7a3",
             documentedRamGb = 12,
             architecture = "gemma4"
         ),
@@ -182,6 +198,8 @@ object LocalLlmModels {
             "https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/main/" +
                 "gemma-4-E4B_q4_0-it.gguf",
             5155,
+            sha256 = "676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee",
+            revision = "4b4a2c1d584be7264f87aac328a1bc739ce81b6c",
             documentedRamGb = 12,
             architecture = "gemma4"
         ),
@@ -192,6 +210,8 @@ object LocalLlmModels {
             "https://huggingface.co/bartowski/Mistral-7B-Instruct-v0.3-GGUF/resolve/main/" +
                 "Mistral-7B-Instruct-v0.3-Q4_K_M.gguf",
             4370,
+            sha256 = "1270d22c0fbb3d092fb725d4d96c457b7b687a5f5a715abe1e818da303e562b6",
+            revision = "61fd4167fff3ab01ee1cfe0da183fa27a944db48",
             documentedRamGb = 12,
             architecture = "llama"
         ),
@@ -202,6 +222,8 @@ object LocalLlmModels {
             "https://huggingface.co/bartowski/Meta-Llama-3.1-8B-Instruct-GGUF/resolve/main/" +
                 "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
             4920,
+            sha256 = "7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c",
+            revision = "bf5b95e96dac0462e2a09145ec66cae9a3f12067",
             documentedRamGb = 12,
             architecture = "llama"
         ),
@@ -223,6 +245,8 @@ object LocalLlmModels {
             "https://huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF/resolve/main/" +
                 "Qwen_Qwen3.5-2B-Q4_K_M.gguf",
             1396,
+            sha256 = "57a1085840f497d764a7fc5d346922dbde961efb54cc792ea81d694fd846a1d8",
+            revision = "7d26695454df6de5fbcce2e58681e62dae06ce43",
             documentedRamGb = 4,
             architecture = "qwen35"
         ),
@@ -233,6 +257,8 @@ object LocalLlmModels {
             "https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF/resolve/main/" +
                 "Qwen_Qwen3.5-4B-Q4_K_M.gguf",
             3013,
+            sha256 = "13c16f426047e2de38cd075bdade4a7bcbc8c774384876f677740cda65f8a983",
+            revision = "4168f45a16a1290d65a4ec0fa312ae917a4c15d6",
             documentedRamGb = 8,
             architecture = "qwen35"
         ),
@@ -243,6 +269,8 @@ object LocalLlmModels {
             "https://huggingface.co/bartowski/Qwen_Qwen3.5-9B-GGUF/resolve/main/" +
                 "Qwen_Qwen3.5-9B-Q4_K_M.gguf",
             5680,
+            sha256 = "d784ce9eda1a5a7b51e8f705a9e6310844bf4f173654d115823c775fdea56d43",
+            revision = "182be2fd6c7bc44887d88a91cb03ff009cc9f549",
             documentedRamGb = 16,
             architecture = "qwen35"
         ),
@@ -260,6 +288,8 @@ object LocalLlmModels {
             "https://huggingface.co/unsloth/medgemma-4b-it-GGUF/resolve/main/" +
                 "medgemma-4b-it-Q4_K_M.gguf",
             2490,
+            sha256 = "d842e8d2aca3fc5e613c5f9255e693768eeccae729e5c2653159eb79afe751f3",
+            revision = "fa17ea2647ef236db91adfe1465a61ab6562cf2c",
             documentedRamGb = 6,
             architecture = "gemma3"
         )

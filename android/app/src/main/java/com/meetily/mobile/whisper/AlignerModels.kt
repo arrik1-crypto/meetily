@@ -6,6 +6,7 @@ import com.meetily.mobile.data.DeviceFit
 import com.meetily.mobile.data.ResumableDownload
 import com.meetily.mobile.data.ResumeLogic
 import com.meetily.mobile.data.TarExtract
+import com.meetily.mobile.security.ModelIntegrity
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
@@ -29,9 +30,10 @@ data class AlignerModel(
     /** The files kept once unpacked, MB. */
     val unpackedMb: Int,
     /**
-     * Pinned SHA-256 of the archive, when known. Deliberately not pinned
-     * yet: the owner deferred pinning model downloads. The archive is
-     * treated as untrusted either way (TarExtract).
+     * Pinned SHA-256 of the archive; see [ModelIntegrity.verify]. A release
+     * asset has no revision to pin beside it: when upstream replaces it in
+     * place, as on 2026-12-04, new downloads are refused until this is
+     * updated. The archive is treated as untrusted all the same (TarExtract).
      */
     val sha256: String? = null
 ) {
@@ -58,7 +60,8 @@ object AlignerModels {
             fileName = "english-mfa-v3.0.0.tar.bz2",
             dirName = "english-mfa-v3.0.0",
             approxSizeMb = 47,
-            unpackedMb = 54
+            unpackedMb = 54,
+            sha256 = "5c9b19a3011306f58838186eae97fdb73b7af562c1a83dae403bffe9aa789a99"
         )
     )
 
@@ -147,8 +150,9 @@ object AlignerModels {
     fun lexiconFor(context: Context, model: AlignerModel): File = File(dirFor(context, model), "lexicon.txt")
 
     /**
-     * True when the unpacked model is in place. Lenient on sizes (upstream
-     * may repackage), strict on presence. A few stats: workers, or a tap.
+     * True when the unpacked model is in place. Lenient on sizes (it may
+     * be of an earlier archive), strict on presence. A few stats: workers,
+     * or a tap.
      */
     fun isDownloaded(context: Context, model: AlignerModel): Boolean = isDownloaded(rootOf(context), model)
 
