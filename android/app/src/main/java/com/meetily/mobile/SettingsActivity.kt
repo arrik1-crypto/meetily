@@ -2848,9 +2848,12 @@ class SettingsActivity : AppCompatActivity() {
             },
             onPick = { key ->
                 val model = DiarizationModels.byKey(key)
-                val profiles =
-                    if (model.key == settings.diarizationModel) emptyList()
-                    else VoiceProfileStore.load(this)
+                val profiles = DiarizationModels.leftBehind(
+                    VoiceProfileStore.load(this),
+                    model.key,
+                    inUse = model.key == settings.diarizationModel &&
+                        DiarizationModels.isDownloaded(this, model)
+                )
                 if (profiles.isEmpty()) {
                     applyDiarizeModelPick(model)
                 } else {

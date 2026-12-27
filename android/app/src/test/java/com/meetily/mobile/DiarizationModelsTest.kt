@@ -281,7 +281,28 @@ class DiarizationModelsTest {
         }
     }
 
-    // --- What Settings names ----------------------------------------------------------
+    @Test
+    fun aPickAsksAboutTheVoicesOfOtherModels() {
+        val v = floatArrayOf(1f, 0f, 0f)
+        val voices = listOf(
+            VoiceProfile("Mei", v, 3, model = "resnet34-en"),
+            VoiceProfile("Ana", v, 3, model = "resnet34-en-v2"),
+            // From before voices were tagged with their model.
+            VoiceProfile("Bob", v, 3)
+        )
+        fun asked(picked: String, inUse: Boolean) =
+            DiarizationModels.leftBehind(voices, picked, inUse).map { it.name }
+        assertEquals(listOf("Mei", "Bob"), asked("resnet34-en-v2", inUse = false))
+        assertEquals(listOf("Ana", "Bob"), asked("resnet34-en", inUse = false))
+        assertEquals(listOf("Mei", "Ana", "Bob"), asked("titanet-en", inUse = false))
+        // Selected and on the phone: picking it again changes nothing.
+        assertEquals(emptyList<String>(), asked("titanet-en", inUse = true))
+        // All of them made with the model picked, or none at all.
+        assertEquals(emptyList<VoiceProfile>(), DiarizationModels.leftBehind(voices.take(1), "resnet34-en", false))
+        assertEquals(emptyList<VoiceProfile>(), DiarizationModels.leftBehind(emptyList(), "resnet34-en-v2", false))
+    }
+
+    // --- Where Settings asks them -----------------------------------------------------
 
     @Test
     fun theSectionNeverNamesAMissingEarlierDownload() {
@@ -300,6 +321,26 @@ class DiarizationModelsTest {
         assertTrue("DiarizationModels.retireLegacySelection(this)" in source("RecapApp.kt"))
     }
 
+    @Test
+    fun theListAsksBeforeAPickThatLeavesVoicesBehind() {
+        val list = body(source("SettingsActivity.kt"), "    private fun showDiarizeModelDialog() {\n")
+        val pick = squash(list.substringAfter("            onPick = { key ->\n").substringBefore("\n            },\n"))
+        assertTrue(
+            pick,
+            "val profiles = DiarizationModels.leftBehind( VoiceProfileStore.load(this), model.key, " +
+                "inUse = model.key == settings.diarizationModel && " +
+                "DiarizationModels.isDownloaded(this, model) ) " +
+                "if (profiles.isEmpty()) { applyDiarizeModelPick(model) } else {" in pick
+        )
+        // Both numbers are of the voices asked about, not of all saved ones.
+        assertTrue(pick, "val convertible = profiles.count { VoiceProfileStore.hasStoredAudio(this, it.name) }" in pick)
+        assertTrue(pick, "val manual = profiles.size - convertible" in pick)
+        assertTrue(pick, "getString( R.string.voice_switch_auto, convertible, profiles.size )" in pick)
+        // The other way to the pick is the button of the question.
+        assertEquals(pick, 3, pick.split("applyDiarizeModelPick(model)").size)
+        assertTrue(pick, "setPositiveButton(R.string.voice_switch_go) { _, _ -> applyDiarizeModelPick(model) }" in pick)
+    }
+
     /** Unit tests run from the module directory; the others are fallbacks. */
     private fun source(name: String): String {
         val path = "src/main/java/com/meetily/mobile/$name"
@@ -315,4 +356,6 @@ class DiarizationModelsTest {
         assertTrue(header, header in source)
         return source.substringAfter(header).substringBefore("\n    }\n")
     }
+
+    private fun squash(text: String): String = text.split(Regex("\\s+")).joinToString(" ")
 }

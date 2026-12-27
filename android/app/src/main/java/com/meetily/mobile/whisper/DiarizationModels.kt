@@ -187,6 +187,21 @@ object DiarizationModels {
         }
     }
 
+    /**
+     * Those of [profiles] that picking [picked] leaves unrecognised until
+     * they are converted or saved again: every one made with another (or an
+     * unknown) model. Settings asks about them first. None when [inUse]: a
+     * model that is selected and on the phone changes nothing when it is
+     * picked again. One that is only selected does: [retireLegacySelection]
+     * may have selected it, and its file is still to come.
+     */
+    internal fun leftBehind(
+        profiles: List<VoiceProfile>,
+        picked: String,
+        inUse: Boolean
+    ): List<VoiceProfile> =
+        if (inUse) emptyList() else profiles.filter { it.model != picked }
+
     fun dir(context: Context): File =
         File(context.filesDir, "diarization-models").apply { mkdirs() }
 
