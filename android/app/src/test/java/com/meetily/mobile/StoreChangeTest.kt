@@ -1,12 +1,16 @@
 package com.meetily.mobile
 
+import android.content.Context
 import android.content.ContextWrapper
 import com.meetily.mobile.data.AtomicJson
 import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.data.MeetingMerge
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.TranscriptSegment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -91,14 +95,17 @@ class StoreChangeTest {
         assertEquals("200", file.readText())
     }
 
-    private val store by lazy {
-        MeetingStore(
-            object : ContextWrapper(null) {
-                override fun getFilesDir(): File = folder.root
-                override fun getCacheDir(): File? = null
-            }
-        )
+    private val context by lazy {
+        val settings = FakeContext()
+        object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getFilesDir(): File = folder.root
+            override fun getCacheDir(): File? = null
+            override fun getSharedPreferences(name: String, mode: Int) = settings.getSharedPreferences(name, mode)
+        }
     }
+
+    private val store by lazy { MeetingStore(context) }
 
     /** As on a full phone: the new file cannot be written beside the old one. */
     @Test
@@ -246,14 +253,18 @@ class StoreChangeTest {
                     "            else -> -1L\n"
             )
         )
+        assertTrue(AudioRemoval.NOT_SAVED < -1L)
         val said = source("StorageActivity.kt").substringAfter("                val message = when {\n")
             .substringBefore("\n                }\n").lines().map { it.trim() }
         assertEquals(
             listOf(
+                "freed >= 0L ->",
+                "if (untranscribed) R.string.storage_audio_removed_only else R.string.storage_audio_removed",
+                "AudioRemoval.isBlocked(app, meeting.id) -> R.string.storage_audio_busy",
                 "freed == AudioRemoval.NOT_SAVED -> R.string.storage_audio_not_saved",
                 "else -> R.string.storage_audio_already_gone"
             ),
-            said.takeLast(2)
+            said
         )
         // The meeting's own page says it once the save has answered.
         val page = source("MeetingDetailActivity.kt").substringAfter("    private fun confirmRemoveAudio(")
@@ -262,7 +273,8 @@ class StoreChangeTest {
             page.contains(
                 "                val gone = released || !store.exists(id)\n" +
                     "                if (gone) {\n" +
-                    "                    AudioRemoval.deleteFiles(app, name, copy)\n"
+                    "                    AudioRemoval.deleteFiles(app, name, copy)\n" +
+                    "                    AudioRemoval.didRemove(app, name)\n                }\n"
             )
         )
         assertTrue(
@@ -274,6 +286,99 @@ class StoreChangeTest {
         )
         assertEquals(2, page.split("Toast.makeText(").size)
         assertEquals(3, source("MeetingDetailActivity.kt").split("R.string.storage_audio_removed").size)
+        // Whatever came of it, and a recording that stays goes back into the page's own copy.
+        assertTrue(
+            page.contains(
+                "                mainHandler.post {\n" +
+                    "                    if (!gone) audioStays(id, name, copy, resumeMs)\n" +
+                    "                    Toast.makeText(app, said,"
+            )
+        )
+        val removing = source("MeetingDetailActivity.kt").substringAfter("    private fun confirmRemoveAudio(")
+        for ((kept, dropped) in listOf(
+            "val copy = current.clearVoiceFile\n" to "current.clearVoiceFile = null\n",
+            "val resumeMs = current.transcriptResumeMs\n" to "current.transcriptResumeMs = null\n"
+        )) {
+            assertTrue(kept, removing.indexOf(kept) in 0 until removing.indexOf(dropped))
+        }
+        val back = source("MeetingDetailActivity.kt").substringAfter("    private fun audioStays(")
+            .substringBefore("\n    }\n")
+        assertTrue(
+            back.contains(
+                "        val m = meeting?.takeIf { it.id == id } ?: return\n" +
+                    "        if (!AudioRemoval.giveBack(m, name, copy, resumeMs)) return\n" +
+                    "        persist(m)\n"
+            )
+        )
+        assertTrue(back.contains("showPlayerBar(audioFileOrNull() != null)\n"))
+        assertTrue(back.contains("        applyTabState()\n"))
+        assertTrue(back.contains("        invalidateOptionsMenu()"))
+    }
+
+    /** The recording goes only once the meeting is stored without it. */
+    @Test
+    fun aRemovalThatCannotBeStoredDeletesNothing() {
+        val recording = File(File(folder.root, "audio").apply { mkdirs() }, "a.aac").apply { writeText("sound") }
+        assertTrue(store.save(Meeting(id = "a", title = "Sync", createdAtMs = 1L, audioFile = "a.aac")))
+        assertTrue(File(folder.root, "meetings/a.json.tmp/full").mkdirs())
+        assertEquals(
+            AudioRemoval.Cleared.FAILED to 0L,
+            AudioRemoval.clearAndDelete(context, store, "a", clearResume = true) { true }
+        )
+        assertTrue(recording.exists())
+        assertEquals("a.aac", store.load("a")!!.audioFile)
+    }
+
+    /**
+     * The meeting's page drops the recording from its own copy before the
+     * removal is stored. When it cannot be stored, no later save of the page
+     * may drop it after all, whether one went through before the page took
+     * the recording back or not.
+     */
+    @Test
+    fun aPageWhoseRemovalCouldNotBeStoredKeepsTheRecording() {
+        for (savedMeanwhile in listOf(false, true)) {
+            assertTrue(
+                store.save(
+                    Meeting(
+                        id = "a", title = "Sync", createdAtMs = 1L, audioFile = "a.aac",
+                        clearVoiceFile = "a-clear.m4a", transcriptResumeMs = 7L,
+                        segments = mutableListOf(TranscriptSegment(text = "Hello.", timestampMs = 5L))
+                    )
+                )
+            )
+            var base = store.load("a")!!
+            val page = MeetingMerge.snapshot(base)
+            page.audioFile = null
+            page.clearVoiceFile = null
+            page.transcriptResumeMs = null
+            val full = File(folder.root, "meetings/a.json.tmp/full")
+            assertTrue(full.mkdirs())
+            assertNull(store.syncScreenCopy(base, MeetingMerge.snapshot(page), 5L))
+            assertFalse(
+                store.mutateIf("a") {
+                    it.audioFile = null
+                    true
+                }
+            )
+            assertTrue(full.parentFile!!.deleteRecursively())
+            if (savedMeanwhile) {
+                base = store.syncScreenCopy(base, MeetingMerge.snapshot(page), 5L)!!
+                assertNull(store.load("a")!!.audioFile)
+            }
+            assertTrue(AudioRemoval.giveBack(page, "a.aac", "a-clear.m4a", 7L))
+            page.notes = "Typed later."
+            assertNotNull(store.syncScreenCopy(base, MeetingMerge.snapshot(page), 5L))
+            val stored = store.load("a")!!
+            assertEquals("a.aac", stored.audioFile)
+            assertEquals("a-clear.m4a", stored.clearVoiceFile)
+            assertEquals(7L, stored.transcriptResumeMs)
+            assertEquals("Typed later.", stored.notes)
+            // A copy that names a recording by itself is left alone.
+            assertFalse(AudioRemoval.giveBack(page, "b.aac", null, null))
+            assertEquals("a.aac", page.audioFile)
+            assertEquals("a-clear.m4a", page.clearVoiceFile)
+        }
     }
 
     /** Improved notes that could not be stored are said to be just that, in the notification of the run. */
@@ -283,6 +388,7 @@ class StoreChangeTest {
             .substringBefore("\n    }\n")
         assertTrue(notes.contains("                unsaved = !store.mutate(meetingId) { target ->\n"))
         assertTrue(notes.contains("                if (unsaved) throw RuntimeException(\"not saved\")\n"))
+        assertTrue(notes.contains("            } catch (e: Exception) {\n                failed = true"))
         assertTrue(notes.contains("                    ?: if (unsaved) getString(R.string.notes_save_failed) else null\n"))
     }
 

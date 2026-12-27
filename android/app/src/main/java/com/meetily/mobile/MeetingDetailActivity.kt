@@ -3246,6 +3246,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             if (::playerBar.isInitialized) showPlayerBar(false)
             val untranscribed = current.segments.isEmpty()
             val copy = current.clearVoiceFile
+            val resumeMs = current.transcriptResumeMs
             val app = applicationContext
             val id = current.id
             // Noted on disk before either save below can clear the reference
@@ -3298,10 +3299,31 @@ class MeetingDetailActivity : AppCompatActivity() {
                     else -> R.string.storage_audio_removed
                 }
                 mainHandler.post {
+                    if (!gone) audioStays(id, name, copy, resumeMs)
                     Toast.makeText(app, said, if (gone) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
                 }
             }
         }
+    }
+
+    /**
+     * Remove audio could not be stored: this screen's copy names the
+     * recording again (AudioRemoval.giveBack), and the screen shows it
+     * again. Saved at once, also by a screen that is gone: a save taken from
+     * the copy without the recording may have gone through meanwhile, or
+     * still be waiting.
+     */
+    private fun audioStays(id: String, name: String, copy: String?, resumeMs: Long?) {
+        val m = meeting?.takeIf { it.id == id } ?: return
+        if (!AudioRemoval.giveBack(m, name, copy, resumeMs)) return
+        persist(m)
+        if (isFinishing || isDestroyed) return
+        if (::playerBar.isInitialized) showPlayerBar(audioFileOrNull() != null)
+        applyTabState()
+        clearVoiceBar?.render()
+        renderMeta(m)
+        renderTranscript(m)
+        invalidateOptionsMenu()
     }
 
     /** Why Remove audio is held back, naming clear voice when that is the job. */

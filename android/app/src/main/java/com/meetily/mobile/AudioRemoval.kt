@@ -196,6 +196,23 @@ object AudioRemoval {
      */
     const val NOT_SAVED = -2L
 
+    /**
+     * Gives [shown], a screen's copy of a meeting whose recording was
+     * dropped for a removal that could not be stored, what it named before:
+     * the recording [name], the [copy] made from it and the point where the
+     * transcript stops ([resumeMs]). Without it the copy's next save would
+     * be a removal of its own (MeetingMerge), after the user has read that
+     * the audio stays. Nothing is changed, and false returned, once the copy
+     * names a recording again.
+     */
+    internal fun giveBack(shown: Meeting, name: String, copy: String?, resumeMs: Long?): Boolean {
+        if (shown.audioFile != null) return false
+        shown.audioFile = name
+        shown.clearVoiceFile = copy
+        shown.transcriptResumeMs = resumeMs
+        return true
+    }
+
     /** How [clearAndDelete] ended. */
     enum class Cleared {
         /** The reference was cleared and the files deleted. */
