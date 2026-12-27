@@ -23,8 +23,8 @@ import org.junit.rules.TemporaryFolder
 
 /**
  * The speaker-model catalogue, and the re-key of the models whose assets
- * upstream replaced in place with a different graph: CAM++ on 2026-11-19,
- * the three WeSpeaker ResNets on 2026-12-07.
+ * upstream replaced in place with files that give other numbers for the same
+ * voice: CAM++ on 2026-11-19, the three WeSpeaker ResNets on 2026-12-07.
  */
 class DiarizationModelsTest {
 
@@ -268,8 +268,8 @@ class DiarizationModelsTest {
     // --- Saved voices -----------------------------------------------------------------
 
     @Test
-    fun profilesFromTheOldExportNeverMatchTheNewOne() {
-        // The same voice embedded by the two graphs is not comparable, so a
+    fun profilesFromTheOldFileNeverMatchTheNewOne() {
+        // The same voice embedded by the two files is not comparable, so a
         // profile tagged with the old key is skipped under the new key (and
         // re-embedded from its banked audio by reembedForModel).
         val v = floatArrayOf(1f, 0f, 0f)
@@ -336,6 +336,7 @@ class DiarizationModelsTest {
         assertTrue(pick, "val convertible = profiles.count { VoiceProfileStore.hasStoredAudio(this, it.name) }" in pick)
         assertTrue(pick, "val manual = profiles.size - convertible" in pick)
         assertTrue(pick, "getString( R.string.voice_switch_auto, convertible, profiles.size )" in pick)
+        assertTrue(text("voice_switch_auto"), "of %2\$d saved voices made with another model" in text("voice_switch_auto"))
         // The other way to the pick is the button of the question.
         assertEquals(pick, 3, pick.split("applyDiarizeModelPick(model)").size)
         assertTrue(pick, "setPositiveButton(R.string.voice_switch_go) { _, _ -> applyDiarizeModelPick(model) }" in pick)
@@ -355,17 +356,28 @@ class DiarizationModelsTest {
             "if (entriesProvider().any { it.replaced }) R.string.delete_all_replaced_body " +
                 "else R.string.delete_all_models_body" in sheet
         )
+        // Storage's question can be about such a file as well.
+        for (name in listOf("delete_replaced_model_body", "delete_all_replaced_body", "storage_delete_unused_message")) {
+            assertTrue(text(name), Regex("(only|except) [a-z ]*newer model").containsMatchIn(text(name)))
+        }
+    }
+
+    private fun source(name: String): String = read("src/main/java/com/meetily/mobile/$name")
+
+    /** The string resource called [name], as the file has it. */
+    private fun text(name: String): String {
+        val all = read("src/main/res/values/strings.xml") + read("src/main/res/values/strings_storage.xml")
+        assertTrue(name, "<string name=\"$name\">" in all)
+        return all.substringAfter("<string name=\"$name\">").substringBefore("</string>")
     }
 
     /** Unit tests run from the module directory; the others are fallbacks. */
-    private fun source(name: String): String {
-        val path = "src/main/java/com/meetily/mobile/$name"
-        return listOf(path, "app/$path", "android/app/$path").map(::File).firstOrNull { it.exists() }?.readText()
+    private fun read(path: String): String =
+        listOf(path, "app/$path", "android/app/$path").map(::File).firstOrNull { it.exists() }?.readText()
             ?: run {
                 fail("$path not found from ${File(".").absolutePath}")
                 throw IllegalStateException()
             }
-    }
 
     /** The body of the member that starts with [header]. */
     private fun body(source: String, header: String): String {

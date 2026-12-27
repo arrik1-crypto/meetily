@@ -26,7 +26,7 @@ data class DiarizationModel(
      * Name on disk. Differs from [fileName] only for an entry re-keyed after
      * upstream replaced its asset in place: the size check in
      * [DiarizationModels.isDownloaded] would otherwise take the old key's
-     * file, a different graph, for the new one.
+     * file, whose embeddings are not comparable, for the new one.
      */
     val localName: String = fileName,
     /**
@@ -54,11 +54,12 @@ object DiarizationModels {
 
     // Ordered by recommendation: first entry is the fallback for unknown keys.
     val ALL: List<DiarizationModel> = listOf(
-        // Upstream replaced the three WeSpeaker assets in place on 2026-12-07
-        // with exports that give other numbers for the same voice. Same URLs,
-        // different graphs, so each is a new key with its own file, as for
-        // CAM++ below: a voice saved with the earlier file is not recognised
-        // by the new one.
+        // Upstream replaced the three WeSpeaker assets in place on 2026-12-07.
+        // The graphs are the same. A new metadata entry
+        // (feature_normalize_type) has sherpa-onnx take the mean off a clip's
+        // features first, which gives other numbers for the same voice: one
+        // saved with the earlier file is not recognised by the new one. So
+        // each is a new key with its own file, as for CAM++ below.
         DiarizationModel(
             "resnet34-en-v2", "WeSpeaker ResNet34 (English, recommended)",
             "wespeaker_en_voxceleb_resnet34_LM.onnx", 26,
@@ -66,7 +67,7 @@ object DiarizationModels {
             localName = "wespeaker_en_voxceleb_resnet34_LM-2026-12-07.onnx"
         ),
         // The file an earlier Recap downloaded under the old key: the earlier
-        // export only where it was fetched before 2026-12-07, as with the old
+        // one only where it was fetched before 2026-12-07, as with the old
         // CAM++ key below. The other two ResNets likewise.
         DiarizationModel(
             "resnet34-en", "WeSpeaker ResNet34 (English, earlier download)",
