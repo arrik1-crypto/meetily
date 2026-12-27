@@ -316,7 +316,10 @@ object AudioRemoval {
         synchronized(journalLock) {
             val prefs = journal(context)
             val names = prefs.getStringSet(KEY_PENDING, emptySet()).orEmpty()
-            if (audio !in names) prefs.edit().putStringSet(KEY_PENDING, names + audio).commit()
+            // Also when it is in there: the write of an earlier try may have
+            // failed on a full phone, and then only Android's memory has it.
+            // Android writes nothing when the file is up to date.
+            prefs.edit().putStringSet(KEY_PENDING, names + audio).commit()
         }
     }
 

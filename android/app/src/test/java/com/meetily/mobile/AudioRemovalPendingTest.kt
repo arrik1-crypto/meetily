@@ -1,5 +1,8 @@
 package com.meetily.mobile
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import com.meetily.mobile.data.ClearVoice
 import com.meetily.mobile.data.Trash
 import org.junit.Assert.assertEquals
@@ -40,5 +43,51 @@ class AudioRemovalPendingTest {
         assertEquals(AudioRemoval.Settle.FORGET, AudioRemoval.settleFor("m1.aac", held("m1.clear.m4a.part")))
         // Work under way names it (a passage swap, a queued file).
         assertEquals(AudioRemoval.Settle.FORGET, AudioRemoval.settleFor("m1-edit1.aac", held("m1-edit1.aac")))
+    }
+
+    /** The notes as Android keeps them: a write that fails still changes its memory, and apply() writes later. */
+    private class Notes(private val memory: SharedPreferences) : SharedPreferences by memory {
+        var full = true
+        var disk = emptySet<String>()
+
+        fun inMemory(): Set<String> = memory.all.values.flatMap { it as Set<*> }.map { "$it" }.toSet()
+
+        override fun edit(): SharedPreferences.Editor {
+            val edit = memory.edit()
+            return object : SharedPreferences.Editor by edit {
+                override fun putStringSet(key: String, values: Set<String>?): SharedPreferences.Editor {
+                    edit.putStringSet(key, values)
+                    return this
+                }
+
+                override fun commit(): Boolean {
+                    edit.commit()
+                    if (!full) disk = inMemory()
+                    return !full
+                }
+            }
+        }
+    }
+
+    /** Else the next start would know nothing of a second try that Android cut off. */
+    @Test
+    fun aNoteThatCouldNotBeWrittenIsWrittenAtTheNextTry() {
+        val notes = Notes(FakeContext().getSharedPreferences("notes", 0))
+        val phone = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = notes
+        }
+        AudioRemoval.willRemove(phone, "full.aac")
+        assertEquals(emptySet<String>(), notes.disk)
+        notes.full = false
+        AudioRemoval.willRemove(phone, "full.aac")
+        assertEquals(setOf("full.aac"), notes.disk)
+        AudioRemoval.willRemove(phone, "next.aac")
+        assertEquals(setOf("full.aac", "next.aac"), notes.disk)
+        // Each goes when its removal is over.
+        AudioRemoval.didRemove(phone, "full.aac")
+        assertEquals(setOf("next.aac"), notes.inMemory())
+        AudioRemoval.didRemove(phone, "next.aac")
+        assertEquals(emptySet<String>(), notes.inMemory())
     }
 }
