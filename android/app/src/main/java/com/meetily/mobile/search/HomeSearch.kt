@@ -44,9 +44,41 @@ object HomeSearch {
     /** Everything [meeting] is matched against, lowercased. */
     fun blobFor(meeting: Meeting): String = index(meeting).blob
 
-    /** [blobFor], with its transcript lines located. Built once per library load. */
+    /**
+     * The letters of everything [index] reads of [meeting], and room for
+     * what it puts between them: about as long as its text becomes.
+     */
+    fun lengthOf(meeting: Meeting): Int {
+        var length = 0L
+        fun add(text: String?) {
+            if (text != null) length += text.length + 2
+        }
+        add(meeting.title)
+        add(meeting.notes)
+        add(meeting.summary)
+        for (saved in meeting.summaries) add(saved.text)
+        for (name in meeting.attendees) add(name)
+        for (tag in meeting.tags) add(tag)
+        for (item in meeting.actionItems) {
+            add(item.task)
+            add(item.owner)
+        }
+        for (text in meeting.photoTexts.values) add(text)
+        for (attachment in meeting.attachmentsList) add(attachment.name)
+        for (segment in meeting.segments) {
+            add(segment.speaker)
+            add(segment.text)
+        }
+        return length.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+
+    /**
+     * [blobFor], with its transcript lines located. Built once per library
+     * load, with room for all of it from the start: a text that grows by
+     * doubling takes up to three times as much for a moment.
+     */
     fun index(meeting: Meeting): Indexed {
-        val out = StringBuilder()
+        val out = StringBuilder(lengthOf(meeting))
         line(out, meeting.title)
         line(out, meeting.notes)
         line(out, meeting.summary)

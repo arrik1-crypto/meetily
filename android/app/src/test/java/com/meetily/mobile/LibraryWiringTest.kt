@@ -146,6 +146,8 @@ class LibraryWiringTest {
         assertTrue(pass, "upcoming.items(), record.armed, settlingCodes(now), now, MAX_ARMED, sweep, upcoming.more\n" in pass)
         val keys = body(receiver, "private fun librarySeriesKeys(")
         assertTrue(keys, "MeetingStore(context).forEachPartial(MeetingStore.HEADER_FIELDS, visit)" in keys)
+        // Asked once, for every event starting now.
+        assertTrue("val seriesKeys by lazy { librarySeriesKeys(context, candidates.map { it.title }) }\n" in receiver)
         val trashed = body(source("data/MeetingTrash.kt"), "fun remindedTasks(): Sequence<Pair<String, List<String>>>")
         assertTrue(trashed, "folder.all().asSequence().map { entry ->" in trashed)
     }
@@ -188,7 +190,8 @@ class LibraryWiringTest {
     fun thePrefillLeavesLargeFilesToTheSearches() {
         val main = source("MainActivity.kt")
         val prefill = body(main, "private fun prefillSearchTexts()")
-        assertTrue(prefill, "store.loadListed(it, com.meetily.mobile.data.MeetingFiles.LARGE_READ_BYTES)" in prefill)
+        assertTrue(prefill, "store.loadListed(it, SearchTexts.PREFILL_FILE_BYTES)" in prefill)
+        assertEquals(Runtime.getRuntime().maxMemory() / 32, com.meetily.mobile.search.SearchTexts.PREFILL_FILE_BYTES)
         // The searches read every file.
         val search = body(main, "private fun applyFilter()")
         assertTrue(search, "SearchTexts.shared.search(candidates, query, { store.loadListed(it) })" in search)
@@ -197,5 +200,15 @@ class LibraryWiringTest {
         val load = store.substringAfter("fun loadListed(card: Meeting, maxBytes: Long", "")
             .substringBefore("\n\n")
         assertTrue(load, "MeetingFiles.readListed(dir, card, maxBytes)" in load)
+    }
+
+    @Test
+    fun aMeetingFilesTextIsReadInOnePlace() {
+        val readers = listOf("MeetingFiles", "MeetingStore", "Trash", "OrphanFiles", "BackupManager").map { source("data/$it.kt") }
+        assertEquals(
+            // Neither is a meeting file: the recording marker, and a passage removal's.
+            listOf("activeMarker.readText()", "PassageSwap.markerNames(file.readText()"),
+            readers.flatMap { Regex("[\\w.(]+\\.readText\\(\\)").findAll(it).map { found -> found.value }.toList() }
+        )
     }
 }

@@ -560,6 +560,18 @@ class ReminderCapTest {
     }
 
     @Test
+    fun oneReminderWrittenManyTimesDoesNotKeepTheOthersFromBeingArmed() {
+        val own = List(30) { ActionItem("task $it", remindAtMs = now + (9 + it) * minute) }
+        val upcoming = Cap.Upcoming(now)
+        // One alarm, nearer than any other and listed first, more often than there is room for.
+        upcoming.add(meeting("a", List(40_000) { ActionItem("again", remindAtMs = now + minute) }, now + minute), 0)
+        upcoming.add(meeting("m1", own), 1)
+        upcoming.add(meeting("b", List(40_000) { ActionItem("again", remindAtMs = now + minute) }, now + minute), 2)
+        val nearest = Cap.nearest(upcoming.items(), now, Reminders.MAX_ARMED)
+        assertEquals(listOf("a", "b") + own.map { it.task }, nearest.map { if (it.meetingId == "m1") it.task else it.meetingId })
+    }
+
+    @Test
     fun anOrdinaryLibraryIsHeldWhole() {
         val meetings = List(1_000) { n ->
             meeting("0b6e4c1a-1f2d-4c3b-9a8e-%012d".format(n), List(6) {

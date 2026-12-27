@@ -140,6 +140,9 @@ class LibraryMemoryTest {
                 val holds = held(meeting, indexed)
                 val cost = SearchTexts.costOf(meeting, indexed)
                 assertTrue("$member: $cost for $holds bytes", cost >= holds)
+                // And its text had room for all of it from the start.
+                val length = HomeSearch.lengthOf(meeting)
+                assertTrue("$member: ${indexed.blob.length} letters in $length", indexed.blob.length <= length)
             }
         }
     }
@@ -255,6 +258,55 @@ class LibraryMemoryTest {
         assertEquals(24 * 900, LightJson.parse(day, null, words, (96L shl 20) / 6).getJSONArray("segments").length())
     }
 
+    /** The bytes this thread allocates while [work] runs, freed or not. */
+    private fun allocated(work: () -> Unit): Long {
+        val bean = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
+        val bytes = Class.forName("com.sun.management.ThreadMXBean").getMethod("getThreadAllocatedBytes", Long::class.javaPrimitiveType)
+        @Suppress("DEPRECATION") val id = Thread.currentThread().id
+        val before = bytes.invoke(bean, id) as Long
+        work()
+        return bytes.invoke(bean, id) as Long - before
+    }
+
+    @Test
+    fun aFilesTextIsWhatItAlwaysWas_damagedOrNot() {
+        val file = folder.newFile("m.json")
+        val random = java.util.Random(5)
+        // Whole letters of one to four bytes, halves of them, and bytes that are never part of one.
+        val parts = listOf("a", "ł", "→", "\uD83D\uDE00", "\n", "\u0000").map { it.toByteArray() } +
+            listOf(byteArrayOf(0xC3.toByte()), byteArrayOf(0xE2.toByte(), 0x82.toByte()), byteArrayOf(0xED.toByte(), 0xA0.toByte(), 0x80.toByte()),
+                byteArrayOf(0x80.toByte()), byteArrayOf(0xFF.toByte()), byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
+        for (round in 0 until 400) {
+            val out = java.io.ByteArrayOutputStream()
+            // About as long as the reader's own buffers, so that letters fall across their ends.
+            val length = if (round < 20) round else 8_150 * (1 + random.nextInt(3)) + random.nextInt(100)
+            if (round % 2 == 0) {
+                val only = parts.shuffled(random).take(1 + random.nextInt(parts.size))
+                while (out.size() < length) out.write(only[random.nextInt(only.size)])
+            } else {
+                out.write(ByteArray(length).also { random.nextBytes(it) })
+            }
+            file.writeBytes(out.toByteArray())
+            val text = MeetingFiles.textOf(file)
+            assertEquals(file.readText(), text)
+        }
+        assertThrows(java.io.FileNotFoundException::class.java) { MeetingFiles.textOf(File(folder.root, "none.json")) }
+    }
+
+    @Test
+    fun aLongTextIsReadAndIndexedInRoomForAllOfItFromTheStart() {
+        val file = folder.newFile("m.json")
+        val length = 3_000_000
+        file.writeText("n".repeat(length))
+        var text = ""
+        val reading = allocated { text = MeetingFiles.textOf(file) }
+        // Its letters twice, a byte each here: in the buffer, and in the text made of it.
+        assertTrue("$reading", reading in 2L * length..2L * length + 100_000)
+        val meeting = Meeting(id = "m", title = "t", createdAtMs = 1L, notes = text)
+        val indexing = allocated { HomeSearch.index(meeting) }
+        assertTrue("$indexing", indexing in 2L * length..2L * length + 100_000)
+    }
+
     /** Caption files as long as an import may be: of very many short cues, and of few long ones. */
     @Test
     fun aCaptionFileAtTheShareLimitIsReadOnAPhoneWithLittleMemory() {
@@ -314,6 +366,13 @@ class LibraryMemoryTest {
     }
 
     @Test
+    fun aTextTakesOneByteALetterOnlyWhileAllAreAscii() {
+        // As Android's runtime keeps a string: a letter with an accent makes it two for each, a zero too.
+        for (text in listOf("", "Weekly sync", "\u0001~\u007f")) assertEquals(text.length.toLong(), LightJson.bytesOf(text))
+        for (text in listOf("Café", "\u0080", "\u00ff", "łódź", "a\u0000")) assertEquals(2L * text.length, LightJson.bytesOf(text))
+    }
+
+    @Test
     fun aCardCostsWhatTheHomeListHoldsForIt() {
         fun card(id: String, title: String, tags: List<String>, audio: String?) =
             LibraryCards.Card(id, title, 5L, true, tags, audio, 5_000L, 900, 4, true, true)
@@ -321,6 +380,7 @@ class LibraryMemoryTest {
         val id = "0b6e4c1a-1f2d-4c3b-9a8e-7d6c5b4a3f21"
         for (card in listOf(
             card("1", "", emptyList(), null), card(id, "Weekly sync", listOf("team", "budget"), "$id.m4a"),
+            card(id, "ł".repeat(300), listOf("team"), "$id.m4a"),
             card(id, "ł".repeat(300), distinct(100, 10, 'x'), "$id.m4a"), card(id, "x", distinct(100, 10, 'ł'), null),
             card("i".repeat(100), "x", distinct(10, 100, 'ł'), "ł".repeat(120))
         )) {

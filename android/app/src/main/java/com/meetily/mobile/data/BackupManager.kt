@@ -473,7 +473,7 @@ object BackupManager {
         private val maxHeldChars: Long = MAX_HELD_CHARS,
         private val maxCardsBytes: Long = MAX_CARDS_BYTES,
         /** The meeting in a file as MeetingStore.load reads it; see [opensAs]. */
-        private val open: (File) -> Meeting = { Meeting.fromJson(JSONObject(it.readText())) }
+        private val open: (File) -> Meeting = { Meeting.fromJson(JSONObject(MeetingFiles.textOf(it))) }
     ) {
         private val meetingsDir = File(filesDir, "meetings")
         private val staging = File(filesDir, STAGING_DIR)
@@ -714,7 +714,7 @@ object BackupManager {
             // Parsed, not merely non-empty: a truncated JSON object is
             // perfectly plausible as bytes and useless as a meeting.
             val meeting = LightJson.orNull {
-                Meeting.fromJson(LightJson.parse(part.readText(), null, emptySet()))
+                Meeting.fromJson(LightJson.parse(MeetingFiles.textOf(part), null, emptySet()))
             } ?: return false
             if (!mayNameAll(meeting) || !isRestorable(meeting, plain)) return false
             if (names.id != meeting.id || Trash.heldBy(meeting) != files) return false
@@ -1119,7 +1119,7 @@ object BackupManager {
      */
     private fun readNames(file: File, vararg more: String): Meeting? = LightJson.orNull {
         val maxBytes = if (more.isEmpty()) Long.MAX_VALUE else MeetingFiles.MAX_TREE_BYTES
-        Meeting.fromJson(LightJson.parse(file.readText(), Trash.ENTRY_FIELDS + "id" + more, WORDS, maxBytes))
+        Meeting.fromJson(LightJson.parse(MeetingFiles.textOf(file), Trash.ENTRY_FIELDS + "id" + more, WORDS, maxBytes))
     }
 
     private val WORDS = setOf("words")

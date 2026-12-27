@@ -1037,12 +1037,11 @@ class MainActivity : AppCompatActivity() {
      * Reads the text of the listed meetings the search does not keep yet,
      * newest first, on the search worker at background priority, so the
      * first search after a start finds it kept: as much as the budget
-     * holds, each file at most once per change of it (SearchTexts.prefill).
-     * Stops at the next search on any home screen (which goes on from what
-     * is kept), the next prefill, or when this screen goes. A file longer
-     * than MeetingFiles.LARGE_READ_BYTES is left to the searches: read here
-     * it would hold the one large read at a time (MeetingFiles.largeReads)
-     * at background priority while other readers wait for it.
+     * holds, each file at most once per change of it, and again after what
+     * is kept was dropped (SearchTexts). Stops at the next search on any
+     * home screen (which goes on from what is kept), the next prefill, or
+     * when this screen goes. A file longer than
+     * SearchTexts.PREFILL_FILE_BYTES is left to the searches.
      */
     private fun prefillSearchTexts() {
         val turn = ++searchTextsTurn
@@ -1051,14 +1050,11 @@ class MainActivity : AppCompatActivity() {
             if (turn != searchTextsTurn || isDestroyed) return@execute
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
             try {
-                SearchTexts.shared.prefill(
-                    cards,
-                    { store.loadListed(it, com.meetily.mobile.data.MeetingFiles.LARGE_READ_BYTES) }
-                ) {
+                SearchTexts.shared.prefill(cards, { store.loadListed(it, SearchTexts.PREFILL_FILE_BYTES) }) {
                     turn != searchTextsTurn || isDestroyed
                 }
             } catch (_: Throwable) {
-                // Out of memory: what is kept stays; searches read the rest.
+                // Out of memory, also without what was kept: searches read what they need.
             } finally {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT)
             }
