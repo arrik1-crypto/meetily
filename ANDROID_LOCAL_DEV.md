@@ -136,8 +136,8 @@ you downloaded, compare the line with the fingerprint in
 `python3 android/scripts/apk_cert.py path/to/app-arm64-v8a-release.apk`
 prints the fingerprint in keytool's form without the SDK. It does not check
 the signature, so use it for an APK you built yourself, not for one from
-somewhere else. From 3.25.0-beta2 it prints REFUSED and the reason for a file
-that is damaged or can be read in more than one way.
+somewhere else. From 3.25.0-beta2 it prints REFUSED and the reason when the
+certificate can be read in more than one way.
 
 ## 6. What this buys you that CI cannot
 

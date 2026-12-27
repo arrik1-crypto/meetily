@@ -1615,8 +1615,9 @@ imported, results waiting for a review, and shared clips.
 
 The Play version is a paid app (section 9), so say in the same message what
 beta users are offered. And mark the older releases on the release page as
-superseded, those of 3.25.0-beta1 and before now, and all of them once the
-Play version is out: Releases → the release → Edit → a first line such as
+superseded, those of 3.25.0-beta1 and before once 3.25.0-beta2 has passed
+its update steps on a phone, and all of them once the Play version is out:
+Releases → the release → Edit → a first line such as
 "Superseded by 3.25.0-beta2, which fixes security problems: please update."
 The publish job rewrites only the notes of the version it builds, so that
 line stays in the others.
@@ -1889,7 +1890,8 @@ Work through it before the first targetSdk 36 upload to any track.
   every release, look for a newer bundled text recognition, and ask
   nvd.nist.gov as well as osv.dev: for the build tools it had many records
   that osv.dev lacked.
-- [ ] Once 3.25.0-beta2 is published, mark the GitHub releases of
+- [ ] Once 3.25.0-beta2 has passed the update steps on a phone
+  (DEVICE_TEST_PLAN.md S1.3, S1.4 and S1.6), mark the GitHub releases of
   3.25.0-beta1 and before as superseded (section 8, Moving the beta users
   to the Play version).
 - [x] Bump `versionCode` to 120 and `versionName` to `3.25.0-beta1` in
@@ -2494,8 +2496,10 @@ Work through it before the first targetSdk 36 upload to any track.
   the same names, so their digests above are out of date: the three
   WeSpeaker files (2026-12-07), `english-mfa-v3.0.0` (2026-12-04, now
   48,529,641 bytes) and the encoder of `parakeet-ultra` (2026-12-24,
-  commit 4b0343ca, now 653,312,951 bytes). Collect every digest anew just
-  before pinning: a download that does not match its pin is refused.
+  commit 4b0343ca, now 653,312,951 bytes). The encoders of
+  `parakeet-tdt-v2` and `parakeet-tdt-v3`, not in the list above, were
+  replaced on 2026-12-24 as well. Collect every digest anew just before
+  pinning: a download that does not match its pin is refused.
 - [ ] Give the replaced speaker files keys of their own. On 2026-12-07
   upstream put new files under the old names for the three WeSpeaker
   models (`resnet34-en`, the default, `resnet152-en` and `resnet293-en`).
@@ -3972,9 +3976,12 @@ says what it costs.
   that records a new voice does not scroll, so on a small display or with
   very large text its lower part can be cut off; meetings from earlier
   versions keep guests' e-mail addresses and speakers' names as they are;
-  a change made on a meeting's page while the phone is full is lost when
-  the page is closed or turned before the next change stores it, and
+  a change made on a meeting's page while the phone is full can be lost
+  if the page closes or turns before the next change stores it, and
   nothing says so (as in earlier versions);
+  on an Android 10 phone with a PIN but no fingerprint or face hardware the
+  app lock can be turned on and then not opened (as in earlier versions;
+  README, App lock);
   and a change to a meeting of about a day of speech can take more memory
   than a phone with a 128 MB app heap has left: an edit on its page is then
   not stored, and nothing says so, an accuracy check or continuing its
