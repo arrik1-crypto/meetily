@@ -23,8 +23,8 @@
     <string name="exporttext_untitled">Meeting</string>
 
     <!-- The last line of a Markdown export when the meeting has photos.
-         %1$d is how many. Worded as it always has been. -->
-    <string name="exporttext_photos_markdown">%1$d photo attachment(s) stored in the Meetily app.</string>
+         %1$d is how many. -->
+    <string name="exporttext_photos_markdown">%1$d photo attachment(s) stored in the Recap app.</string>
     <!-- The same line in a Word export. %1$d is how many. -->
     <string name="exporttext_photos_word">%1$d photo attachment(s) stored in the Recap app.</string>
 
