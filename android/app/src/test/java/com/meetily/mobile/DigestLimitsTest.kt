@@ -216,20 +216,24 @@ class DigestLimitsTest {
         fun body(name: String) = page.substringAfter("    private fun $name(", "").substringBefore("\n    }\n")
         val meeting = body("shareMeeting")
         val items = body("shareActionItemsText")
-        for ((share, made, said) in listOf(
-            Triple(meeting, "MeetingExporter.shareText(", "R.string.share_too_long"),
-            Triple(items, "TaskExport.text(items)", "R.string.followups_too_many_to_share")
+        // Not the advice to export instead: that takes as much memory, or more.
+        for ((share, made) in listOf(
+            meeting to "MeetingExporter.shareText(",
+            items to "TaskExport.text(items)"
         )) {
             assertEquals(share, 2, share.split(made).size)
             val tried = share.substringAfter("        val text = try {\n", "")
             val caught = tried.indexOf("        } catch (_: OutOfMemoryError) {\n")
             assertTrue(share, tried.indexOf(made) in 0 until caught)
-            assertTrue(share, said in tried.substring(caught).substringBefore("            return\n        }\n"))
+            val said = tried.substring(caught).substringBefore("            return\n        }\n")
+            assertTrue(share, "makeText(this, R.string.share_no_memory, Toast.LENGTH_LONG).show()\n" in said)
         }
         val written = meeting.substringAfter("            val file = try {\n", "")
-        val failed = written.indexOf("            } catch (_: Throwable) {\n")
+        val failed = written.indexOf("            } catch (e: Throwable) {\n")
         assertTrue(meeting, written.indexOf("MeetingShareFile.write(this, m.id, m.title, text)") in 0 until failed)
-        assertTrue(meeting, "R.string.share_too_long" in written.substring(failed).substringBefore("                return\n            }\n"))
+        val said = written.substring(failed).substringBefore("                return\n            }\n")
+        assertTrue(meeting, "if (e is OutOfMemoryError) R.string.share_no_memory else R.string.share_too_long\n" in said)
+        assertTrue(meeting, "makeText(this, reason, Toast.LENGTH_LONG).show()\n" in said)
     }
 
     @Test

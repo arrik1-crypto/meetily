@@ -850,6 +850,8 @@
     <string name="nothing_to_summarize">Nothing to summarize yet</string>
     <string name="share_meeting">Share meeting</string>
     <string name="share_too_long">Couldn\'t share this meeting. Use Export to save it as a file instead.</string>
+    <!-- Every export needs as much memory as sharing does, or more. -->
+    <string name="share_no_memory">Not enough memory to share this. Close Recap, open it again and try once more.</string>
     <string name="llm_failed_fallback">LLM summarization failed (%1$s). Showing on-device summary instead:</string>
     <!-- Failures of an AI endpoint request. Each may be saved at the top of
          a summary written on the phone instead, as a Q&A answer, and in a

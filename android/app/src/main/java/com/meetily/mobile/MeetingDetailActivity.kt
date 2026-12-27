@@ -2522,7 +2522,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             )
         } catch (_: OutOfMemoryError) {
             // Uncaught it would end Recap, and a recording with it.
-            Toast.makeText(this, R.string.followups_too_many_to_share, Toast.LENGTH_LONG).show()
+            Toast.makeText(this, R.string.share_no_memory, Toast.LENGTH_LONG).show()
             return
         }
         if (text.length > com.meetily.mobile.export.MeetingShareFile.MAX_TEXT_CHARS) {
@@ -3057,7 +3057,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             )
         } catch (_: OutOfMemoryError) {
             // Uncaught it would end Recap, and a recording with it.
-            Toast.makeText(this, R.string.share_too_long, Toast.LENGTH_LONG).show()
+            Toast.makeText(this, R.string.share_no_memory, Toast.LENGTH_LONG).show()
             return
         }
         val send = Intent(Intent.ACTION_SEND).apply {
@@ -3075,9 +3075,10 @@ class MeetingDetailActivity : AppCompatActivity() {
             // its use (MeetingShareFile).
             val file = try {
                 com.meetily.mobile.export.MeetingShareFile.write(this, m.id, m.title, text)
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
                 // No room for it, on the phone or in memory.
-                Toast.makeText(this, R.string.share_too_long, Toast.LENGTH_LONG).show()
+                val reason = if (e is OutOfMemoryError) R.string.share_no_memory else R.string.share_too_long
+                Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
                 return
             }
             val uri = androidx.core.content.FileProvider.getUriForFile(
