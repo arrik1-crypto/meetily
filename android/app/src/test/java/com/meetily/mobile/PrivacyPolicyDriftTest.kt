@@ -11,9 +11,9 @@ import org.w3c.dom.Element
 
 /**
  * The in-app privacy policy (privacy_policy_body) and the hosted one
- * (docs/privacy-policy.md, the Play listing's privacy URL) must describe the
- * same app. Their wording is formatted differently, so this pins the part
- * that drifts first: the list of sections, in order.
+ * (docs/privacy-policy.md, the Play listing's privacy URL) must say the same:
+ * the same sections in the same order, and the same words in them, apart
+ * from how each is set and from what each fills in for itself.
  */
 class PrivacyPolicyDriftTest {
 
@@ -56,6 +56,29 @@ class PrivacyPolicyDriftTest {
         assertTrue(inApp.isNotEmpty())
         assertEquals(hosted, inApp)
     }
+
+    /**
+     * Word for word: a change made to one copy only would show the app's
+     * users another policy than the web page. The page's title, its date
+     * and what follows the last sentence's colon (the support address, and
+     * in the app the date) are left out: each copy fills them in for itself.
+     */
+    @Test
+    fun bothPoliciesSayTheSame() {
+        val last = "Questions or requests about privacy:"
+        val hosted = hostedPolicy()
+            .replace(Regex("""(?s)<!--.*?-->"""), "")
+            .replace(Regex("""(?s)^# [^\n]*\s+_Effective date:.*?_\n\n"""), "")
+            .replace(Regex("""\[([^\]]+)]\(https?://[^)]+\)"""), "$1")
+            .replace(Regex("""(?m)^(#+|\s*-) """), "")
+            .replace("**", "")
+        val inApp = inAppPolicy().replace(Regex("""(?m)^• """), "")
+        for (text in listOf(hosted, inApp)) assertEquals(2, text.split(last).size)
+        assertEquals(words(hosted.substringBefore(last)), words(inApp.substringBefore(last)))
+    }
+
+    /** The words of [text] in one line, whatever its line breaks; a heading is in capitals in the app only. */
+    private fun words(text: String): String = text.trim().lowercase().split(Regex("""\s+""")).joinToString(" ")
 
     /**
      * The build tool stores a longer text as the words STRING_TOO_LARGE and
