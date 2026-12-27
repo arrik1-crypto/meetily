@@ -80,6 +80,28 @@ class LibraryWiringTest {
         }
     }
 
+    /**
+     * A removal that an earlier process did not finish deletes a recording
+     * unless something names it by now: a meeting, one in Recently deleted,
+     * or work under way, such as a passage being cut out of it.
+     */
+    @Test
+    fun aRemovalFinishedLaterSparesWhatWorkUnderWayNames() {
+        val sweep = source("OrphanSweep.kt")
+        val settle = body(sweep, "private fun settleRemovals(app: Context, prefs: SharedPreferences, due: Boolean)")
+        assertTrue(settle, "AudioRemoval.settlePending(app) { named(app) }" in settle)
+        val named = body(sweep, "private fun named(app: Context): Trash.Held?").lines().map { it.trim() }
+        assertEquals(
+            listOf(
+                "{",
+                "val claims = claims(app, JobQueue.raw(app)) ?: return null",
+                "val refs = MeetingTrash(app).references() ?: return null",
+                "return Trash.Held(refs.held.audio + claims.names, refs.held.photos, refs.held.attachments)"
+            ),
+            named
+        )
+    }
+
     @Test
     fun whatIsStagedIsWrittenAndDeletedAsTestedOnFolders() {
         // StagedResultsTest runs these on folders.
