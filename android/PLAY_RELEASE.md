@@ -12,7 +12,7 @@ can be cancelled while another app has not delivered its file, and ends by
 itself when nothing of that file arrives for ten minutes. A private AI
 endpoint is used only after Save, a weekly digest goes to it only at a tap,
 and a summary, an answer or a digest under way stays with the engine and
-the address it began with, or stops. Settings names all that goes to an AI
+the address it began with, or stops. Settings names what goes to an AI
 endpoint and every recording that stays with "Keep meeting audio" off, and
 "Hide content from screenshots" also covers the dialogs with passphrases,
 names and the AI server's address. The engines, models, permissions and
@@ -1811,7 +1811,7 @@ Work through it before the first targetSdk 36 upload to any track.
 - [ ] Run CI on the 3.25.0-beta2 release commit. Its run, commit, date,
   and the size, SHA-256 and manifest of its APK: to be filled in after the
   CI build. Read in it: `testReleaseUnitTest` (every JVM test passes; the
-  log prints no count, locally there are 2,712, up from 2,318 at
+  log prints no count, locally there are 2,714, up from 2,318 at
   3.25.0-beta1); "Check engine source archives" says "matches the recorded
   SHA-256" for both engines, and the pair step prints the same three lines
   as before; the steps "Download the build's outputs" (sign job) and
@@ -3971,7 +3971,8 @@ says what it costs.
 - [ ] Review the wording of 3.25.0-beta2's new and changed strings on a
   device: in Settings the lines under the AI engine and its endpoint
   (`engine_endpoint_pending`, `setting_use_llm_desc`,
-  `setting_local_only_desc`), "Keep meeting audio"
+  `setting_local_only_desc`), "Transcribe live"
+  (`live_transcription_summary`), "Keep meeting audio"
   (`setting_save_audio_desc`) and the voices (`setting_voices_desc`,
   `voice_save_prompt`, `enroll_read_hint`, `voice_delete_confirm`,
   `voice_delete_failed`, `voice_delete_again`); the two questions about

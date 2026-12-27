@@ -31,7 +31,7 @@ words, not by line number: line numbers move with every edit.
 **How each item was checked.** Against:
 - the merged app code of 3.25.0-beta2 and its JVM tests, run on a computer
   with the app's own Gradle build (`testReleaseUnitTest`, which compiles
-  the resources too): 2,712 tests passed, up from 2,318. That run compiles
+  the resources too): 2,714 tests passed, up from 2,318. That run compiles
   no native code and builds no APK: the new lines of `chat_render.cpp` were
   run on an x86 desktop only, and no CI build of this code has been read
   yet (B3);
@@ -835,7 +835,7 @@ unit tests, and the gates in A18 decide whether each works on a phone.
 | More of what cannot be stored is now told. Audio that was to be removed stays, also in the meeting's open page; enhanced notes, topics and re-timed words are not reported as done; and the calendar export of Follow-ups says when it could not read the items | `bf703c1`, `876d56c`, `814b8a5`, `a7715a3`, `b3e8c9c`, `ceea2c0`, `8fffb78`. Check: 7.R6 (Remove audio). |
 | A transcript longer than any meeting's is planned for the on-device AI by an estimate. Counting its words with the model could take minutes | `a6aa9ef`. No phone check: it needs more than 20,000 lines. |
 | The Play bundle can be built, and holds only the two processor types Recap has engines for. Before, Gradle stopped; and with ML Kit's 32-bit libraries Play would have offered Recap to phones on which it transcribes nothing | `0b10202`. Found by building the bundle on a computer for the 16 KB item, and checked there on 2026-12-27. B1 is its first run in CI. |
-| A weekly digest or a list of action items too long for Android to hand over is refused with a message; Android could drop it without a word. A meeting's title is handed over in the length a list shows, at most 300 characters | `8e7e6d7`, `9ae8d2d`, `bda6f49`. Check: 7.F3 (the list of action items). |
+| A weekly digest or a list of action items too long for Android to hand over is refused with a message; Android could drop it without a word. A meeting's title is handed over in the length a list shows, at most 300 characters; the brief, which finds a series by it, gets up to 1,000 | `8e7e6d7`, `9ae8d2d`, `bda6f49`, `4258bbb`. Check: 7.F3 (the list of action items). |
 | Deleting a saved voice deletes all speech kept with it. Erasing a meeting also deletes what an unfinished save of its accuracy check or proposed names left, and its title in the home list's cache | `c5e7774`, `30d410f`, `9ce2a65`, `aefc073`. Check: 5.E5. |
 | An export or a backup replaces the file it is saved over, and Cancel at a backup's passphrase leaves that file as it was. An export or a share that takes more memory than there is says so, and an export of the whole library goes on with the other meetings | `b41c80a`, `5662a43`, `dfa4d6e`, `e2c1ff0`, `d857129`, `82ab397`, `74237e5`. Gate: 7.F1. |
 | A picked photo, attachment or backup is opened only as a file that another app offers, as imports always were. Photos and attachments are copied without holding up the screen, and only as long as some space stays free. Photos of unusual shape or with damaged details are shown too | `6567955`, `3a3d704`, `f1a2fed`, `5a95ca7`, `8e87f58`, `fc1a746`, `114bc48`, `f259ea5`, `7adb636`. Check: 5.I6. |
@@ -843,7 +843,7 @@ unit tests, and the gates in A18 decide whether each works on a phone.
 | An import does not wait for an app that does not answer: Cancel works at once, and after ten minutes without anything of the file the import ends and says why, in a dialog while its screen is open. Files picked in Recap wait for the unlock, as shared ones did. A stated length of more than a day no longer dates the meeting | `fe36923`, `3b459fc`, `d49b8de`, `b309600`, `f57b8eb`, `e32c16c`, `a20b5f1`, `5296b09`, `49b5d1a`. Gates: P0-11c, P0-12b and P1-1b. Check: 5.A7. |
 | Names, chapter titles and action items that an AI writes are plain text on one line each, and a task of several people keeps their names. Long notes, summaries and lists open quickly and are exported whole. A question that failed is told from an answer by its mark in the meeting's file | `d11b002`, `bb926e6`, `4da64dc`, `941524b`, `6d7642e`, `091e143`, `6fa9f9a`, `09986ed`, `515d00a`, `80ddc6c`, `604d8f3`, `3290183`, `3470df5`, `97d8e5e`, `a407d65`. Checks: P0-4a, 7.F3, 5.F2 and 5.F14. The changed native lines (`80ddc6c`) ran on an x86 desktop, with the vocabularies and templates of every model family offered. |
 | No e-mail address of a calendar guest is kept as a name | `f35530f`. Check: 5.G5. |
-| Settings names everything that an AI endpoint gets, the recordings that stay with "Keep meeting audio" off, and the speech kept with a saved voice. The questions about a crash report say what it holds, Report AI output names what its email holds, and the reports of a CI build name its commit | `fdf714a`, `4dfb471`, `4438db1`, `37b0720`, `8cea734`, `c039479`, `a7b4591`, `dee3bd2`, `efd6d56`, `14b8948`, `013642d`, `729f9c0`. Checks: P1-9b, P1-12b, and the review of the strings (C1). |
+| Settings names what an AI endpoint gets, the recordings that stay with "Keep meeting audio" off, and the speech kept with a saved voice. The questions about a crash report say what it holds, Report AI output names what its email holds, and the reports of a CI build name its commit | `fdf714a`, `4dfb471`, `4438db1`, `37b0720`, `8cea734`, `c039479`, `a7b4591`, `dee3bd2`, `efd6d56`, `14b8948`, `013642d`, `729f9c0`. Checks: P1-9b, P1-12b, and the review of the strings (C1). |
 | The two scripts around signing: `apk_cert.py` refuses a file whose certificate can be read in more than one way, and `make_upload_key.sh` names the signing environment and the places where a new key's certificate has to be written | `8a500e5`, `0ee6f74`, `1a80df5`, `fbac21e`, `ff5e325`. Nothing of it runs on a phone. |
 | The jobs that sign and publish unpack the build's files with a newer version of GitHub's own step, which keeps every file in its folder and refuses an archive whose digest is not the one recorded at the upload | `4e68a34` (GHSA-6jrj-vc65-c983 is about the library that unpacked for the version before); a test (`631dcbe`) fails when a step of another project is no longer named by its commit, or this one goes back to an older version. Both versions were run on a computer against a stand-in for GitHub's artifact service, with a good archive, a crafted one and a wrong digest. The CI build (B3) is the first real run of the new one. |
 
@@ -955,6 +955,8 @@ last change to the policy (`d19d7b0`).
 | bda6f49 | Sharing and Ask: a meeting's title goes to Android in the length a list shows |
 | 7530b94 | The text about live transcription: one percent sign |
 | e37b12c | Tests |
+| 4258bbb | Pre-meeting brief: it gets all of a title that tells its series |
+| 5af7200, 85dc664 | Tests |
 
 ### Resolved for 3.25.0-beta2 (ticked in section 11)
 
