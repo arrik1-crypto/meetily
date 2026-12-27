@@ -209,7 +209,15 @@ class DisclosureTextsTest {
                 transcriptResumeMs = 60_000L
             }
         )
-        assertSays(said, "whose transcript is incomplete (unless you continue the transcription to its end)")
+        assertSays(
+            said,
+            "whose transcript is incomplete (unless you continue the transcription to its end; " +
+                "if you accept an accuracy check, Recap asks whether to delete the recording)"
+        )
+        assertEquals(
+            listOf("TranscriptCheckActivity.kt"),
+            linesWith("UnkeptAudio.asksAbout(").map { it.substringBefore(':') }.distinct()
+        )
         // The only recordings ever marked to go: not one that was imported,
         // and not one made while the switch was on.
         assertEquals(
@@ -232,6 +240,28 @@ class DisclosureTextsTest {
         assertEquals(setOf("m", "silent", "part"), reached(Retention.Mode.MEETINGS))
         assertEquals(setOf("m"), reached(Retention.Mode.AUDIO))
         assertSays(said, "Automatic clean-up, if you turn it on, can remove them too")
+    }
+
+    /** The question goes on with Remove audio's own words, and with what a clear-voice copy adds to them. */
+    @Test
+    fun theQuestionAboutALeftOverRecordingSaysWhyItStayedAndWhatGoes() {
+        val asked = string("check_delete_audio_body")
+        assertSays(asked, "“${string("setting_save_audio")}” is off")
+        assertSays(asked, "was to stay only until the meeting had a complete transcript")
+        assertSays(asked, "has now gone through the whole recording")
+        // Not every line of it: the user chose what to take from the check.
+        assertSays(asked, "the transcript has what you accepted from it")
+        val goes = string("storage_remove_audio_message", "strings_storage.xml")
+        assertSays(goes, "Frees %1\$s. The transcript, summary, notes, photos and attachments stay.")
+        assertSays(goes, "What stops working")
+        assertSays(goes, "This can't be undone.")
+        assertSays(string("check_delete_audio_kept"), "“${string("setting_save_audio")}” is on again")
+        // Each is a pop-up message, which shows two lines at most.
+        val storage = listOf("storage_audio_removed", "storage_audio_not_saved", "storage_audio_already_gone")
+        for (name in listOf("check_delete_audio_wait", "check_delete_audio_later", "check_delete_audio_kept") + storage) {
+            val said = string(name, if (name in storage) "strings_storage.xml" else "strings.xml")
+            assertTrue("$name: ${said.length}", said.length <= 90)
+        }
     }
 
     @Test

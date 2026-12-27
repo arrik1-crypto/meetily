@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.format.Formatter
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -30,6 +31,31 @@ import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.TranscriptDraft
 import com.meetily.mobile.data.TranscriptReconcile
 import com.meetily.mobile.whisper.TranscriptionModels
+
+/**
+ * What this screen does once a check is applied, one step after the other:
+ * the recording that was to stay only until the transcript was complete
+ * (UnkeptAudio), the summary written from the old words, the meeting.
+ */
+internal enum class AfterApply {
+    /** "Delete the recording?" is asked. */
+    RECORDING,
+
+    /** The summary is out of date: "Generate them again?" is asked. */
+    SUMMARY,
+
+    /** Nothing is left to ask: the meeting opens, built from what is stored now. */
+    MEETING;
+
+    companion object {
+        /** The step to go on to. [asksRecording]: that question is still to be asked (UnkeptAudio.asksAbout). */
+        fun next(asksRecording: Boolean, hasSummary: Boolean): AfterApply = when {
+            asksRecording -> RECORDING
+            hasSummary -> SUMMARY
+            else -> MEETING
+        }
+    }
+}
 
 /**
  * The result of an accuracy check: what a second model heard, next to what is
@@ -63,9 +89,10 @@ class TranscriptCheckActivity : AppCompatActivity() {
     private lateinit var applyButton: MaterialButton
 
     /**
-     * An apply is on a worker. The buttons are disabled and Back is held
-     * until it lands; the job itself lives in [applyJobs] so a rotation
-     * re-attaches to it instead of losing the result.
+     * An apply, or the deletion of the recording after one, is on a worker.
+     * The buttons are disabled and Back is held until it lands; the job
+     * itself lives in [applyJobs] so a rotation re-attaches to it instead of
+     * losing the result.
      */
     private var applying = false
 
@@ -75,14 +102,28 @@ class TranscriptCheckActivity : AppCompatActivity() {
     /** This instance's hook into an in-flight [ApplyJob]; compared by identity. */
     private val applyListener: (Applied) -> Unit = { onApplied(it) }
 
-    /** Swallows Back while an apply is committing, so it cannot land behind a closed screen. */
+    /** Swallows Back while a job is committing, so it cannot land behind a closed screen. */
     private val applyBackGuard = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
+            val deletes = meetingId?.let { applyJobs[it] }?.deletes == true
             Toast.makeText(
-                this@TranscriptCheckActivity, R.string.check_applying_wait, Toast.LENGTH_SHORT
+                this@TranscriptCheckActivity,
+                if (deletes) R.string.check_delete_audio_wait else R.string.check_applying_wait,
+                Toast.LENGTH_SHORT
             ).show()
         }
     }
+
+    /** "Delete the recording?" is up. */
+    private var askingRecording = false
+    private var recordingDialog: AlertDialog? = null
+
+    /**
+     * The screen was left, by a rotation or with its process, while an apply
+     * or a deletion ran or [askingRecording]. With no draft left the check is
+     * in the meeting, and what comes next is decided from what is stored.
+     */
+    private var pastApply = false
 
     /** The "summary is out of date" question is up; re-asked after a rotation. */
     private var offeringRegenerate = false
@@ -156,6 +197,7 @@ class TranscriptCheckActivity : AppCompatActivity() {
             savedInstanceState.getIntArray(STATE_ACCEPTED)?.forEach { acceptFresh.add(it) }
             restoreReview = savedInstanceState.getBoolean(STATE_REVIEWING, false)
             askRegenerate = savedInstanceState.getBoolean(STATE_OFFER_REGENERATE, false)
+            pastApply = savedInstanceState.getBoolean(STATE_PAST_APPLY, false)
         }
 
         findViewById<View>(R.id.checkReviewButton).setOnClickListener { showReview() }
@@ -172,8 +214,8 @@ class TranscriptCheckActivity : AppCompatActivity() {
             finish()
             return
         }
-        // An apply a rotated instance started is re-joined once the meeting
-        // is read (onRead); Back waits for it from now, as it did.
+        // A job a rotated instance started is re-joined once the meeting is
+        // read (onRead); Back waits for it from now, as it did.
         if (applyJobs.containsKey(id)) applyBackGuard.isEnabled = true
         // Both are whole JSON files with every word's timing, megabytes on
         // the long meetings this screen is for: read off the main thread,
@@ -181,7 +223,7 @@ class TranscriptCheckActivity : AppCompatActivity() {
         val askAgain = askRegenerate
         Thread {
             val loaded = store.load(id)
-            // The question after an apply needs only the meeting.
+            // The question about the summary needs only the meeting.
             val pending = if (loaded != null && askAgain) null else TranscriptDraft.pending(this, id)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
@@ -210,9 +252,21 @@ class TranscriptCheckActivity : AppCompatActivity() {
         }
         // An apply started before a rotation may still be running (the
         // draft is still there) or may already have finished (the draft is
-        // gone); either way its result belongs to this screen.
+        // gone), and so may a deletion after it; either way its result
+        // belongs to this screen.
         val job = meetingId?.let { applyJobs[it] }
         if (job == null) applyBackGuard.isEnabled = applying
+        // The question about the recording was up, or the process ended
+        // while a job ran: a recording that is due or gone by now was
+        // answered for, and is not asked about twice.
+        val applied = pastApply && pending == null && job == null
+        pastApply = false
+        if (loaded != null && applied) {
+            meeting = loaded
+            loading.visibility = View.GONE
+            goOn(loaded, UnkeptAudio.asksAbout(this, loaded))
+            return
+        }
         if ((loaded == null || pending == null) && job == null) {
             Toast.makeText(this, R.string.check_nothing_to_review, Toast.LENGTH_LONG).show()
             finish()
@@ -223,15 +277,15 @@ class TranscriptCheckActivity : AppCompatActivity() {
 
         if (job != null) attachJob(job)
         // attachJob may have delivered a finished result that closed the
-        // screen or put the regenerate question up.
-        if (loaded != null && pending != null && !isFinishing && !offeringRegenerate) {
+        // screen or put a question up.
+        if (loaded != null && pending != null && !isFinishing && !offeringRegenerate && !askingRecording) {
             compare(loaded, pending)
         } else if (applying) {
             loading.visibility = View.VISIBLE
         }
     }
 
-    /** Re-joins an apply that a previous instance of this screen started. */
+    /** Re-joins a job that a previous instance of this screen started. */
     private fun attachJob(job: ApplyJob) {
         val finished = job.result
         if (finished != null) {
@@ -363,7 +417,7 @@ class TranscriptCheckActivity : AppCompatActivity() {
         }
     }
 
-    /** An apply's result, on the main thread, for the live instance of this screen. */
+    /** A job's result, on the main thread, for the live instance of this screen. */
     private fun onApplied(outcome: Applied) {
         setApplying(false)
         if (isFinishing || isDestroyed) return
@@ -389,18 +443,43 @@ class TranscriptCheckActivity : AppCompatActivity() {
             }
             is Applied.Done -> {
                 meeting = outcome.meeting
-                if (outcome.hadSummary) offerRegenerate(outcome.meeting)
-                else openMeeting(outcome.meeting.id)
+                goOn(outcome.meeting, UnkeptAudio.asksAbout(this, outcome.meeting))
+            }
+            is Applied.Recording -> {
+                val message = when (outcome.removal) {
+                    UnkeptAudio.Removal.REMOVED -> R.string.storage_audio_removed
+                    UnkeptAudio.Removal.NEEDED -> R.string.check_delete_audio_later
+                    UnkeptAudio.Removal.NOT_SAVED -> R.string.storage_audio_not_saved
+                    UnkeptAudio.Removal.KEPT -> R.string.check_delete_audio_kept
+                    UnkeptAudio.Removal.GONE -> R.string.storage_audio_already_gone
+                }
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                val m = meeting
+                if (m == null) finish() else goOn(m, asksRecording = false)
             }
         }
     }
 
     /**
-     * One apply in flight for a meeting. Main-thread only: the worker hands
-     * its result over with a post, and each instance of the screen attaches
-     * or detaches its [listener] as it is created and destroyed.
+     * The check is in the meeting [m]: the next step (AfterApply). Its page
+     * opens last, once nothing here changes the meeting any more.
      */
-    private class ApplyJob {
+    private fun goOn(m: Meeting, asksRecording: Boolean) {
+        askingRecording = false
+        when (AfterApply.next(asksRecording, m.summary.isNotBlank())) {
+            AfterApply.RECORDING -> askAboutRecording(m)
+            AfterApply.SUMMARY -> offerRegenerate(m)
+            AfterApply.MEETING -> openMeeting(m.id)
+        }
+    }
+
+    /**
+     * One apply, or one deletion of a recording ([deletes]), in flight for a
+     * meeting. Main-thread only: the worker hands its result over with a
+     * post, and each instance of the screen attaches or detaches its
+     * [listener] as it is created and destroyed.
+     */
+    private class ApplyJob(val deletes: Boolean = false) {
         var listener: ((Applied) -> Unit)? = null
 
         /** The result, held while no screen is attached (mid-rotation). */
@@ -431,7 +510,9 @@ class TranscriptCheckActivity : AppCompatActivity() {
          * was written, and the draft is kept.
          */
         object Busy : Applied
-        class Done(val meeting: Meeting, val hadSummary: Boolean) : Applied
+        class Done(val meeting: Meeting) : Applied
+        /** The deletion of the recording that followed an apply is over. */
+        class Recording(val removal: UnkeptAudio.Removal) : Applied
     }
 
     private fun setButtonsEnabled(enabled: Boolean) {
@@ -488,7 +569,6 @@ class TranscriptCheckActivity : AppCompatActivity() {
                     pending.language?.let { onDisk.language = it }
                     onDisk.translated = pending.translated
                 }
-                val hadSummary = onDisk.summary.isNotBlank()
                 // The summaries kept from other templates too.
                 com.meetily.mobile.data.SummaryAlternatives.markStale(onDisk)
                 // The check covered the whole recording and the user chose
@@ -501,7 +581,7 @@ class TranscriptCheckActivity : AppCompatActivity() {
                 // it and reported success: the accepted words existed in
                 // neither place.
                 if (!store.save(onDisk)) return@exclusive Applied.SaveFailed
-                Applied.Done(onDisk, hadSummary)
+                Applied.Done(onDisk)
             }
             if (committed != null) {
                 if (committed is Applied.Done) TranscriptDraft.delete(this, meetingId)
@@ -571,6 +651,67 @@ class TranscriptCheckActivity : AppCompatActivity() {
             fingerprint = com.meetily.mobile.data.MeetingMerge
                 .transcriptFingerprint(fresh.segments)
         )
+    }
+
+    /**
+     * "Keep meeting audio" is off, and the recording stayed only because the
+     * first pass did not make a complete transcript of it (UnkeptAudio). The
+     * user may have left some of what the check heard out of the transcript,
+     * and a deleted recording cannot be brought back: it goes only when they
+     * say so. Back leaves everything as it is.
+     */
+    private fun askAboutRecording(m: Meeting) {
+        askingRecording = true
+        verdictPanel.visibility = View.GONE
+        reviewPanel.visibility = View.GONE
+        val name = m.audioFile.orEmpty()
+        val bytes = AudioStore.bytesWithCopy(this, name)
+        var message = getString(R.string.check_delete_audio_body) + "\n\n" + getString(
+            R.string.storage_remove_audio_message, Formatter.formatShortFileSize(this, bytes)
+        )
+        // The clear-voice copy goes with its recording (AudioRemoval).
+        if (bytes > AudioStore.fileFor(this, name).length()) {
+            message += "\n\n" + resources.getQuantityString(R.plurals.clearvoice_remove_audio_note, 1, 1)
+        }
+        recordingDialog?.dismiss()
+        recordingDialog = AlertDialog.Builder(this)
+            .setTitle(R.string.check_delete_audio_title)
+            .setMessage(message)
+            .setPositiveButton(R.string.check_delete_audio_confirm) { _, _ -> deleteRecording(m.id) }
+            .setNegativeButton(R.string.check_delete_audio_keep) { _, _ ->
+                UnkeptAudio.unmark(this, m.id)
+                goOn(m, asksRecording = false)
+            }
+            .setOnCancelListener { goOn(m, asksRecording = false) }
+            .showSecure()
+    }
+
+    /**
+     * "Delete recording": on a worker, as a job like an apply, so Back waits
+     * for it and a rotation keeps its result.
+     */
+    private fun deleteRecording(id: String) {
+        if (applying) return
+        askingRecording = false
+        // This screen's own player may have the file open.
+        releasePlayer()
+        setApplying(true)
+        val job = ApplyJob(deletes = true)
+        job.listener = applyListener
+        applyJobs[id] = job
+        val app = applicationContext
+        Thread {
+            val removal = try {
+                UnkeptAudio.delete(app, id)
+            } catch (_: Throwable) {
+                // Still due: the next start or daily run tries again.
+                UnkeptAudio.Removal.NOT_SAVED
+            }
+            mainHandler.post { job.complete(id, Applied.Recording(removal)) }
+        }.apply {
+            name = "transcript-check-delete-audio"
+            start()
+        }
     }
 
     /**
@@ -766,6 +907,8 @@ class TranscriptCheckActivity : AppCompatActivity() {
         // listener, so this does not count as an answer.
         regenerateDialog?.dismiss()
         regenerateDialog = null
+        recordingDialog?.dismiss()
+        recordingDialog = null
         val id = meetingId
         val job = if (id != null) applyJobs[id] else null
         if (id != null && job != null && job.listener === applyListener) {
@@ -775,7 +918,7 @@ class TranscriptCheckActivity : AppCompatActivity() {
             if (isFinishing) applyJobs.remove(id)
         } else if (id != null && job != null && job.listener == null && reading && isFinishing) {
             // Closed for good while the meeting was still being read, before
-            // this screen re-joined the apply a rotated one started: the same.
+            // this screen re-joined the job a rotated one started: the same.
             applyJobs.remove(id)
         }
         releasePlayer()
@@ -867,6 +1010,7 @@ class TranscriptCheckActivity : AppCompatActivity() {
             if (compared) reviewPanel.visibility == View.VISIBLE else restoreReview
         )
         outState.putBoolean(STATE_OFFER_REGENERATE, offeringRegenerate || askRegenerate)
+        outState.putBoolean(STATE_PAST_APPLY, applying || askingRecording || pastApply)
     }
 
     companion object {
@@ -875,13 +1019,14 @@ class TranscriptCheckActivity : AppCompatActivity() {
         private const val STATE_ACCEPTED = "accepted_blocks"
         private const val STATE_REVIEWING = "reviewing"
         private const val STATE_OFFER_REGENERATE = "offer_regenerate"
+        private const val STATE_PAST_APPLY = "past_apply"
 
         private val mainHandler = Handler(Looper.getMainLooper())
 
         /**
-         * Applies in flight, by meeting id. Process-wide so the result of a
-         * commit survives the activity being recreated for a rotation.
-         * Touched on the main thread only.
+         * Applies and deletions in flight, by meeting id. Process-wide so
+         * the result of a commit survives the activity being recreated for a
+         * rotation. Touched on the main thread only.
          */
         private val applyJobs = HashMap<String, ApplyJob>()
 

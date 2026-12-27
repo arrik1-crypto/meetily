@@ -341,7 +341,7 @@
 
     <!-- Meeting audio -->
     <string name="setting_save_audio">Keep meeting audio</string>
-    <string name="setting_save_audio_desc">Saves a compact recording (about 29 MB per hour) with each meeting so you can replay any moment, share the audio, or re-transcribe later with a better model. Whisper engine only. Audio stays on this device and is included in backups. When this is off, a meeting recorded to be transcribed after it ends (live transcription off) keeps its recording only until that transcript is made, unless you turn this back on before then. Some recordings are still kept until you delete them: those in which no words were recognised (unless a later transcription finds some), and those whose transcript is incomplete (unless you continue the transcription to its end). Imported recordings, and recordings made while this was on, are kept too. Automatic clean-up, if you turn it on, can remove them too.</string>
+    <string name="setting_save_audio_desc">Saves a compact recording (about 29 MB per hour) with each meeting so you can replay any moment, share the audio, or re-transcribe later with a better model. Whisper engine only. Audio stays on this device and is included in backups. When this is off, a meeting recorded to be transcribed after it ends (live transcription off) keeps its recording only until that transcript is made, unless you turn this back on before then. Some recordings are still kept until you delete them: those in which no words were recognised (unless a later transcription finds some), and those whose transcript is incomplete (unless you continue the transcription to its end; if you accept an accuracy check, Recap asks whether to delete the recording). Imported recordings, and recordings made while this was on, are kept too. Automatic clean-up, if you turn it on, can remove them too.</string>
     <string name="play_audio">Play</string>
     <string name="play_from_here">▶ Play from here</string>
     <string name="player_time">%1$s / %2$s</string>
@@ -380,6 +380,18 @@
     <string name="check_apply">Apply</string>
     <string name="check_apply_none">Keep the current transcript</string>
     <string name="check_kept_current">Kept the current transcript.</string>
+    <!-- After an accepted check of a meeting whose recording was to stay only
+         until its transcript was complete ("Keep meeting audio" off). The
+         question goes on with storage_remove_audio_message. -->
+    <string name="check_delete_audio_title">Delete the recording?</string>
+    <string name="check_delete_audio_body">“Keep meeting audio” is off, so this recording was to stay only until the meeting had a complete transcript. The accuracy check has now gone through the whole recording, and the transcript has what you accepted from it.</string>
+    <string name="check_delete_audio_confirm">Delete recording</string>
+    <string name="check_delete_audio_keep">Keep it</string>
+    <string name="check_delete_audio_wait">Deleting the recording \u2014 one moment.</string>
+    <!-- How it ended when nothing was deleted: something still needs the
+         recording, or the switch was turned on again meanwhile. -->
+    <string name="check_delete_audio_later">The recording is still needed. Recap will delete it later, once nothing uses it.</string>
+    <string name="check_delete_audio_kept">“Keep meeting audio” is on again, so the recording stays.</string>
     <string name="check_summary_stale_title">The transcript changed</string>
     <string name="check_summary_stale_body">The summary and action items were written from the old wording. Generate them again?</string>
     <string name="check_regenerate">Regenerate</string>

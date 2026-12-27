@@ -26,7 +26,10 @@ import com.meetily.mobile.data.OpenMeetings
  * starts, so a removal the process did not live to finish is done at the
  * next start or daily run ([retryDue]). Only due meetings are: a marked
  * meeting whose transcript ended with a warning looks finished, and its
- * recording is kept on purpose.
+ * recording stays. When the user accepts an accuracy check of a marked
+ * meeting that is not due, Recap asks whether its recording is to go
+ * ([asksAbout]): "Delete recording" makes the meeting due and removes it
+ * ([delete]), "Keep it" takes the mark off ([unmark]).
  *
  * Only meeting ids are kept here, never anything of a meeting's content.
  */
@@ -35,7 +38,10 @@ object UnkeptAudio {
     private const val PREFS = "unkept_audio"
     private const val KEY_IDS = "ids"
 
-    /** Marked meetings whose first transcript ended cleanly: their recording is to go. */
+    /**
+     * Marked meetings whose recording is to go: their first transcript ended
+     * cleanly, or the user said so after an accuracy check.
+     */
     private const val KEY_DUE = "due"
 
     private fun prefs(context: Context) =
@@ -54,9 +60,9 @@ object UnkeptAudio {
     fun isMarked(context: Context, meetingId: String): Boolean =
         meetingId in prefs(context).getStringSet(KEY_IDS, emptySet()).orEmpty()
 
-    /** No longer marked, nor due. */
+    /** No longer marked, nor due: an ordinary recording, which stays. */
     @Synchronized
-    private fun unmark(context: Context, meetingId: String) {
+    fun unmark(context: Context, meetingId: String) {
         val ids = prefs(context).getStringSet(KEY_IDS, emptySet()).orEmpty()
         val due = prefs(context).getStringSet(KEY_DUE, emptySet()).orEmpty()
         if (meetingId !in ids && meetingId !in due) return
@@ -67,10 +73,10 @@ object UnkeptAudio {
     }
 
     /**
-     * Notes that [meetingId]'s first transcript ended cleanly, on disk
-     * before it returns: the removal runs on a thread of its own, and one
-     * the process does not live to finish is done by [retryDue]. One small
-     * file, written once per first transcript, so the main thread may.
+     * Notes that [meetingId]'s recording is to go, on disk before it returns
+     * unless the phone is full: a removal the process does not live to
+     * finish is done by [retryDue]. One small file, written once per
+     * meeting, so the main thread may.
      */
     @Synchronized
     private fun markDue(context: Context, meetingId: String) {
@@ -93,12 +99,18 @@ object UnkeptAudio {
         prefs(context).getStringSet(KEY_IDS, emptySet()).orEmpty().toSet() to
             prefs(context).getStringSet(KEY_DUE, emptySet()).orEmpty().toSet()
 
-    /** What the end of a marked meeting's first transcript does with its recording. */
+    /**
+     * What a marked meeting's transcript does with its recording, once the
+     * first pass ends cleanly or an accuracy check is accepted.
+     */
     enum class Outcome {
         /** "Keep meeting audio" is on again: kept for good, no longer marked. */
         KEEP,
 
-        /** Removed now, as Remove audio (keep transcript) would. */
+        /**
+         * Removed now, as Remove audio (keep transcript) would; after an
+         * accuracy check only when the user says so ([asksAbout]).
+         */
         REMOVE,
 
         /** Left as it is, still marked: the meeting still needs it, or is gone. */
@@ -106,14 +118,14 @@ object UnkeptAudio {
     }
 
     /**
-     * The decision for a marked meeting whose first transcript just ended.
-     * [keepAudioNow] is the switch as it is now, not as it was at recording
-     * time: turned back on before the transcript was made, it keeps the
-     * recording. Otherwise the recording goes only once the meeting has
-     * words and a complete transcript (one that stopped part-way still
-     * needs the audio to be finished) and there is a recording to remove.
-     * [meeting] is null when it could not be read (deleted meanwhile).
-     * Pure, so it is unit-tested.
+     * The decision for a marked meeting whose first transcript just ended,
+     * or which has just taken in an accuracy check. [keepAudioNow] is the
+     * switch as it is now, not as it was at recording time: turned back on
+     * before the transcript was made, it keeps the recording. Otherwise the
+     * recording goes only once the meeting has words and a complete
+     * transcript (one that stopped part-way still needs the audio to be
+     * finished) and there is a recording to remove. [meeting] is null when
+     * it could not be read (deleted meanwhile). Pure, so it is unit-tested.
      */
     fun decide(keepAudioNow: Boolean, meeting: Meeting?): Outcome = when {
         keepAudioNow -> Outcome.KEEP
@@ -139,11 +151,12 @@ object UnkeptAudio {
     /**
      * FORGET a mark whose meeting is in neither the library ([inLibrary])
      * nor Recently deleted ([inTrash]). REMOVE only a recording that is
-     * [due] (its first transcript ended cleanly) and that nothing holds
-     * ([blocked]: open on screen, being worked on or waited for).
-     * Everything else waits, a meeting in Recently deleted among them. A
-     * marked meeting that is not due is never removed here: its transcript
-     * may have ended with a warning, and then its recording is kept. Pure.
+     * [due] (its first transcript ended cleanly, or the user said so) and
+     * that nothing holds ([blocked]: open on screen, being worked on or
+     * waited for). Everything else waits, a meeting in Recently deleted
+     * among them. A marked meeting that is not due is never removed here:
+     * its transcript may have ended with a warning, and then its recording
+     * is kept. Pure.
      */
     fun recheck(due: Boolean, inLibrary: Boolean, inTrash: Boolean, blocked: Boolean): Recheck = when {
         !inLibrary && !inTrash -> Recheck.FORGET
@@ -171,9 +184,61 @@ object UnkeptAudio {
     }
 
     /**
-     * Removes the recordings left due by a process that died first, and
-     * drops marks whose meeting is gone. From OrphanSweep: at app start and
-     * after the daily clean-up. Worker threads only.
+     * Whether Recap asks what becomes of [meeting]'s recording, now that an
+     * accepted accuracy check is stored in it (TranscriptCheckActivity):
+     * when it is marked, not due already, and a clean first transcript would
+     * remove it now. With the switch on again nothing is asked, and it is no
+     * longer marked. Asking notes nothing: after a rotation the same call
+     * says the same, until the user has answered.
+     */
+    fun asksAbout(context: Context, meeting: Meeting): Boolean {
+        val (ids, due) = marks(context)
+        if (meeting.id !in ids || meeting.id in due) return false
+        val outcome = decide(AppSettings(context).saveAudio, meeting)
+        if (outcome == Outcome.KEEP) unmark(context, meeting.id)
+        return outcome == Outcome.REMOVE
+    }
+
+    /** How the removal of a marked meeting's recording ended. */
+    enum class Removal {
+        /** It went; the meeting is no longer marked. */
+        REMOVED,
+
+        /**
+         * Still needed: something is using it (AudioRemoval.isBlocked), and
+         * it stays due, or its transcript is incomplete or empty again, and
+         * it stays marked.
+         */
+        NEEDED,
+
+        /** The meeting could not be stored without it (a full phone): still due. */
+        NOT_SAVED,
+
+        /** "Keep meeting audio" is on again: kept for good, no longer marked. */
+        KEPT,
+
+        /** Nothing left to remove: the meeting or its recording went before. */
+        GONE
+    }
+
+    /**
+     * The user's "Delete recording" ([asksAbout]): [meetingId] is due, and
+     * its recording goes now, as after a clean first transcript. While
+     * something is using it, or when the meeting cannot be stored without
+     * it, nothing is deleted and it stays due ([retryDue]).
+     */
+    @WorkerThread
+    fun delete(context: Context, meetingId: String): Removal {
+        val app = context.applicationContext
+        markDue(app, meetingId)
+        return if (AudioRemoval.isBlocked(app, meetingId)) Removal.NEEDED else removeNow(app, meetingId)
+    }
+
+    /**
+     * Removes the recordings still due (the process died first, something
+     * was using them, or their meeting could not be stored), and drops marks
+     * whose meeting is gone. From OrphanSweep: at app start and after the
+     * daily clean-up. Worker threads only.
      */
     @WorkerThread
     fun retryDue(context: Context) {
@@ -200,7 +265,7 @@ object UnkeptAudio {
     }
 
     @WorkerThread
-    private fun removeNow(context: Context, meetingId: String) {
+    private fun removeNow(context: Context, meetingId: String): Removal {
         // The transcript can run hours or days after the meeting (waiting
         // for a charger or for a model), and the user may have turned "Keep
         // meeting audio" back on meanwhile. Deleting the recording for good
@@ -210,19 +275,32 @@ object UnkeptAudio {
         // Only the switch decides KEEP, so the meeting is not read for it.
         if (decide(keepAudio, meeting = null) == Outcome.KEEP) {
             unmark(context, meetingId)
-            return
+            return Removal.KEPT
         }
+        val store = MeetingStore(context)
+        // Decided only for a meeting that still has its recording.
+        var needed = false
         val (cleared, _) = AudioRemoval.clearAndDelete(
-            context, MeetingStore(context), meetingId, clearResume = false
-        ) { decide(keepAudio, it) == Outcome.REMOVE }
-        when (cleared) {
-            AudioRemoval.Cleared.REMOVED -> unmark(context, meetingId)
+            context, store, meetingId, clearResume = false
+        ) {
+            needed = decide(keepAudio, it) != Outcome.REMOVE
+            !needed
+        }
+        return when (cleared) {
+            AudioRemoval.Cleared.REMOVED -> {
+                unmark(context, meetingId)
+                Removal.REMOVED
+            }
             // Left as it is (Outcome.LEAVE): still marked, as before, for a
             // later first transcript; no longer due.
-            AudioRemoval.Cleared.UNCHANGED -> undue(context, meetingId)
+            AudioRemoval.Cleared.UNCHANGED -> {
+                undue(context, meetingId)
+                if (needed) Removal.NEEDED else Removal.GONE
+            }
             // Not in the library, or its save failed: nothing was deleted,
             // and it stays due (retryDue).
-            AudioRemoval.Cleared.FAILED -> Unit
+            AudioRemoval.Cleared.FAILED ->
+                if (store.exists(meetingId)) Removal.NOT_SAVED else Removal.GONE
         }
     }
 }
