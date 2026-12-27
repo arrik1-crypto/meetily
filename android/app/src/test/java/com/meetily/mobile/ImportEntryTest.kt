@@ -388,6 +388,21 @@ class ImportEntryTest {
     }
 
     /**
+     * The question about files from outside is shown only while Recap is
+     * unlocked. When the lock comes back it goes from the screen, which is
+     * no answer: the files keep waiting, and the next unlock asks again.
+     */
+    @Test
+    fun theQuestionIsShownOnlyWhileRecapIsUnlocked() {
+        val show = function(sourceOf(real), "private fun showConfirmWhenAllowed() {")
+        val locked = "if (!ImportIntake.mayAsk(external, confirmed, AppLock.shouldLock(this))) {"
+        assertTrue(show, show.indexOf(locked) in 0 until show.indexOf("confirmDialog?.let {"))
+        val gone = show.substringAfter(locked).substringBefore("\n        }\n")
+        assertTrue(gone, gone.contains("\n            confirmDialog?.dismiss()\n            return"))
+        assertFalse(gone, gone.contains("awaitingConfirm") || gone.contains("finish()"))
+    }
+
+    /**
      * Whether a launch came from outside is taken from the launch alone, and
      * whether it was agreed to from the tap on Add, kept across a
      * re-creation. Files that still wait for the unlock then were not
