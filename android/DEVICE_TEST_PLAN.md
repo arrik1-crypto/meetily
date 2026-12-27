@@ -33,10 +33,10 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
     P1-1b (with **Import a recording**);
   - an export over a file that is there already: 7.F1;
   - a model download that is stopped and goes on: P2-3;
-  - with the AI server of S0.4, on a Wi-Fi network that has IPv6: 5.F1
-    and 5.F4 (sending to it) and 7.F2 (the weekly digest). Without a
-    server these three stay open, and the release needs a written
-    decision.
+  - with the AI server of S0.4, on a Wi-Fi network with IPv6 if you have
+    one: 5.F1 and 5.F4 (sending to it) and 7.F2 (the weekly digest).
+    Without a server these three stay open, and the release needs a
+    written decision.
 - **Release gates of 3.25.0-beta1, still open:** none of its changes has
   run on a phone either, and 3.25.0-beta2 carries them all, so run them on
   its build. They block a Play upload just as much: **section 7**: an
@@ -170,27 +170,28 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
   `'3.24.0-beta1'`. For section 6's comparisons with
   3.23.0-beta1 also `git show a12c5d7:android/dist/meetily-android.apk >
   old323.apk` (the build of `901b335`, versionCode 118). Then check the
-  signer of all three with `apksigner verify --print-certs <file> | grep
-  SHA-256`, and compare with the upload certificate in PLAY_RELEASE.md §1
-  (`83:97:D1:…:F0:34`). `apksigner` prints the digest as lowercase hex
-  without colons and `keytool -list -v -keystore <upload keystore>` as
-  colon-separated uppercase, so compare the hex digits only. For the new
-  APK also run `python3 android/scripts/apk_cert.py meetily-android.apk`
-  and `sha256sum meetily-android.apk`.
-  **Expect:** `apksigner` prints the same certificate SHA-256 for all
-  three. It is the check: a file changed after it was signed gives `DOES
-  NOT VERIFY` and no digest. `apk_cert.py` prints the same fingerprint with
-  colons, followed by `[v2]`, but it only reads the certificate and does
-  not check the signature; it refuses a file whose certificate can be read
-  in two ways (3.25.0-beta2). `sha256sum` equals the
-  "SHA-256:" line of the `v3.25.0-beta2` release notes, which also name
-  the commit it was built from. A different certificate means a
+  signer of the new APK and of each older one with `apksigner verify
+  --print-certs <file> | grep SHA-256`, and compare with the upload
+  certificate in PLAY_RELEASE.md §1 (`83:97:D1:…:F0:34`). `apksigner`
+  prints the digest as lowercase hex without colons and `keytool -list -v
+  -keystore <upload keystore>` as colon-separated uppercase, so compare
+  the hex digits only. For the new APK also run `python3
+  android/scripts/apk_cert.py meetily-android.apk` and `sha256sum
+  meetily-android.apk`.
+  **Expect:** `apksigner` prints the same certificate SHA-256 for every
+  one of them. It is the check: a file changed after it was signed gives
+  `DOES NOT VERIFY` and no digest. `apk_cert.py` prints the same
+  fingerprint with colons, followed by `[v2]`, but it only reads the
+  certificate and does not check the signature; it refuses a file whose
+  certificate can be read in two ways (3.25.0-beta2). `sha256sum` equals
+  the "SHA-256:" line of the `v3.25.0-beta2` release notes, which also
+  name the commit it was built from. A different certificate means a
   debug-signed APK, such as the `meetily-android-apk-debug-signed` run
   artifact: from 3.23.0-beta1 CI publishes only what its sign job signed
-  with the upload key and verified, and a run without the signing
-  secrets fails its publish job ("Not publishing: the sign job did not
-  sign this build with the upload key…"). Get the published APK, or fix
-  the signing secrets first.
+  with the upload key and verified, and a run without the signing secrets
+  fails its publish job ("Not publishing: the sign job did not sign this
+  build with the upload key…"). Get the published APK, or fix the signing
+  secrets first.
   Covers: SEC 9 (partial: the computer half; the install is S1.3 and
   S1.4). The related owner item is §11 "Android developer verification":
   register the upload key's SHA-256.
@@ -266,11 +267,12 @@ spaces ("team sync long"), and the VTT must become "zoom call". The
   without one, skip them: the approved-certificate feature then stays
   described as untested, and three gates of 3.25.0-beta2 stay open). The
   computer must be on the same Wi-Fi as the phone; `<IP>` below is its
-  address there (for example 192.168.1.50). Use a Wi-Fi network with IPv6,
-  as most home networks have: Android's details of the network then list an
-  address with colons beside the one with dots. It needs Ollama, `socat`
-  and OpenSSL 1.1.1 or later (on a Mac, Homebrew's). These commands were
-  not tried here.
+  address there (for example 192.168.1.50). If you can, use a Wi-Fi
+  network with IPv6: Android's details of the network then list, beside
+  the address with dots, one with colons that does not begin with `fe80`.
+  Without one do the steps all the same, and note it beside 5.F1 and 5.F4.
+  The server needs Ollama, `socat` and OpenSSL 1.1.1 or later (on a Mac,
+  Homebrew's). These commands were not tried here.
 
 ```bash
 OLLAMA_HOST=0.0.0.0:11434 ollama serve        # terminal 1: one [GIN] line per request
@@ -465,9 +467,9 @@ otherwise these release checks stay open.
   and wait for the home list. Then long-press up to three of the first
   meeting's action items → **Remind me…**, at 5, 6 and 7 minutes from now.
   (+) Then **Import a recording** → `team_sync_long.m4a`, and run `adb
-  shell am force-stop com.recap.mobile` as soon as the import screen shows;
-  do not open this build again (this leaves a cut-off copy for S1.6). Go
-  straight on to S1.3.
+  shell am force-stop com.recap.mobile` as soon as the import screen reads
+  "Transcribing… 0%"; do not open this build again (this leaves a cut-off
+  import for S1.4). Go straight on to S1.3.
 - [ ] **S1.3 (P0, gate) Install over 3.25.0-beta1.** `adb install -r
   meetily-android.apk`, then
   `adb shell dumpsys package com.recap.mobile | grep -E 'versionName|versionCode|targetSdk'`.
@@ -531,14 +533,14 @@ otherwise these release checks stay open.
   the date two days ahead. Run `adb shell am force-stop com.recap.mobile`,
   open Recap, wait a minute, then run `adb logcat -d -s OrphanSweep`. Set
   the date back to automatic.
-  **Expect:** the log has `nothing to remove`, or, after S1.2c's (+),
-  `removed: photos=0 attachments=0 audio=1`; it never names a file.
-  (`skipped: busy` means something was still running: wait and repeat.)
+  **Expect:** the log has `nothing to remove`: what S1.2c's (+) cut off
+  went when home first opened in S1.4. It never names a file. (`skipped:
+  busy` means something was still running: wait and repeat.)
   The first meeting still plays, with its clear-voice copy, photo and
   file; the 30-second one plays; the meeting in Recently deleted restores
-  with its audio. Storage shows the same "Photos and attachments", and the
-  same "Meeting audio" less the cut-off copy, if there was one. A real
-  file gone here is lost meeting data: a blocker (PD: leftover files).
+  with its audio. Storage shows the same "Meeting audio" and "Photos and
+  attachments" as before. A real file gone here is lost meeting data: a
+  blocker (PD: leftover files).
   Covers: SEC 14 (partial: the sweep on an updated phone), RESTORE 1
   (partial: the sweep).
 - **Before 1.2**, run 7.L1 (a gate) on this updated phone and, if you did
@@ -1452,10 +1454,14 @@ review are in extra A.
   "Keep meeting audio" off; before 3.22.0-beta1 the audio was kept). (+)
   Before you turn it back on, record 10 seconds without a word and import
   `stereo_44k.wav`: both keep their player, as the text under the switch
-  says (3.25.0-beta2 names what stays). Delete the two. Turn
-  "Keep meeting audio" back on and save.
-  Covers: RF 20 (partial: no cancelled transcription, and the switch not
-  turned back on before a transcript waiting for the charger).
+  says (3.25.0-beta2 names what stays). Delete these two again, not the
+  "stereo 44k" imported before, which 5.F2 and 5.I4 need. Then record two
+  or three minutes of speech, Finish, and tap **Cancel** on the
+  notification once the first lines are there: the recording still plays;
+  tap **Continue transcription**, and once that has reached the end the
+  recording is gone. Turn "Keep meeting audio" back on and save.
+  Covers: RF 20 (partial: the switch not turned back on before a
+  transcript waiting for the charger).
 
 ### P1-12 AI safety and Report AI output (3 min)
 
@@ -1771,21 +1777,24 @@ While each job below runs, run
   Recap for more than 30 s, and look at its Recents card, then return
   from it. Leave for more than 30 s again and return from a notification
   (play a meeting and tap the media notification, as in P1-5c), and once
-  more from the launcher icon.
+  more from the launcher icon. Then record the screen, as for a **Video**,
+  while you open the passphrase dialog of an encrypted export (Settings →
+  Data → **Export backup** → **Encrypt**, then save in the picker) and
+  cancel it, and while Save asks about an AI address: tap **Private
+  endpoint**, type `http://192.168.1.50:11434/v1` as the address, tap
+  **Save settings**, press Back at the question and leave Settings, which
+  saves nothing.
   **Expect:** the Recents card is blank, and so is the picture Android
   shows while Recap reopens; then the lock screen, with no slide-in
   animation, each way in. Recap's last screen may still show for a moment
   before the lock covers it: Hide content keeps it out of screenshots and
   previews, not off the screen (PD: app lock and the Recents preview).
-  Turn both off again: each asks "Unlock to turn this off" first
-  (3.23.0-beta1). Cancel that prompt for Hide content once: the switch
-  goes back on and a screenshot still comes out black; then unlock, and a
-  screenshot of Settings works at once. Before you turn Hide content off,
-  take a screenshot of the passphrase dialog of an encrypted export too
-  (Settings → Data → **Export backup** → **Encrypt**), then cancel it:
-  Android refuses the screenshot or it is black (3.25.0-beta2). With the
-  server of S0.4, do the same with a question that Save asks about the
-  address.
+  In the recording Recap and both dialogs are black (3.25.0-beta2; a
+  screenshot could not tell, since Android refuses it as a whole while any
+  hidden window is up). Turn both off again: each asks "Unlock to turn this
+  off" first (3.23.0-beta1). Cancel that prompt for Hide content once: the
+  switch goes back on and a screenshot still comes out black; then unlock,
+  and a screenshot of Settings works at once.
   Covers: RF 10 (full, with P0-11b and P1-5c), SEC 12 (partial: Hide
   content off), FILES 5 (full).
 
@@ -1935,18 +1944,23 @@ and 200,000 lines, and one share or pick to 20 caption files, 16 MB and
   `short_call.mp3` imports normally: a recording needs its size plus
   100 MB free.
   Covers: SEC 15 (partial: free space).
-- [ ] **5.A7 (+)** (5 min) With **Import a recording**, pick a large
-  recording from a cloud drive (Google Drive, say), and tap **Cancel**
-  while the screen still reads "Preparing…". Once more, but turn airplane
-  mode on right after picking, wait a few seconds and tap **Cancel**. Turn
-  airplane mode off and import `short_call.mp3`.
-  **Expect:** each time "Import cancelled. Nothing was kept." at once, also
-  while the cloud app sends nothing (3.25.0-beta2), no new meeting, and
-  no change in Storage's "Meeting audio"; `short_call.mp3` then imports.
-  The cloud app may give up before you do: the message then begins "Import
-  failed:". (Left alone, an import whose app sends nothing ends after ten
-  minutes with "Import failed: the file could not be read."; PD: apps that
-  do not answer.)
+- [ ] **5.A7 (+)** (6 min) With **Import a recording**, pick a large
+  recording from a cloud drive (Google Drive, say) that is not on the
+  phone, and tap **Cancel** while the screen still reads "Preparing…". Pick
+  it again, answer the question about the model if one comes, turn airplane
+  mode on as soon as the screen reads "Transcribing… 0%", and tap
+  **Cancel**. Turn airplane mode off and import `short_call.mp3`.
+  **Expect:** the first time the screen closes at once, without a message.
+  The second time "Import cancelled. Nothing was kept." comes within a
+  second or two, as soon as the models are loaded, although the cloud app
+  sends nothing (3.25.0-beta2). Neither leaves a new meeting or a change in
+  Storage's "Meeting audio", and `short_call.mp3` then imports. If the
+  import goes on instead, the whole file had arrived already: take a larger
+  one. The cloud app may give up before you do: the message then begins
+  "Import failed:". (Left alone, an import whose app sends nothing ends
+  after ten minutes with "Import failed: the app the file comes from did
+  not answer in time. Save the file on this phone first, then import it.";
+  PD: apps that do not answer.)
   Covers: SEC 15 (partial: Cancel while copying), IMPORTS 2 (full).
 
 - [ ] **5.A8 (+)** (3 min) The Add button's wait. In Files share
@@ -2440,7 +2454,8 @@ to **On-device**.
 - [ ] **5.F2** Turn off the home Wi-Fi and join the hotspot. Summarise
   "stereo 44k", which has no summary yet, then "short call" with another
   style. Then ask a question on M1 under Ask this meeting, and look at M1's
-  ⋮ → **Report AI output**.
+  ⋮ → **Report AI output**. (+) Open the **Weekly digest** from home and tap
+  **Write with AI**.
   **Expect:** at once, with no 20-second wait, "stereo 44k" gets a summary
   made on the phone, headed "Nothing was sent to <IP>: this is not a
   network you confirmed for it. If it is the right network, open Settings
@@ -2449,10 +2464,11 @@ to **On-device**.
   after two lines); nothing new in Ollama's terminal. The question's saved
   answer is "Couldn't get an answer:" with the same sentence, and the
   report list offers M1's earlier answers but not this one, which no AI
-  wrote. (+) Set the lock screen to hide
-  notification contents, summarise "short call" once more and lock the
-  phone at once: the lock screen shows "Summary not updated" with no
-  reason; with contents shown, the reason shows (3.23.0-beta1).
+  wrote. (+) The digest keeps the phone's listing, with the same sentence
+  under its button. (+) Set the lock screen to hide notification contents,
+  summarise "short call" once more and lock the phone at once: the lock
+  screen shows "Summary not updated" with no reason; with contents shown,
+  the reason shows (3.23.0-beta1).
   Covers: SEC 7 (partial), AITEXT 3 (full).
 - [ ] **5.F3** Still on the hotspot, change an unrelated setting ("Mute
   recognizer chime while recording", say), tap **Save settings** and
@@ -2505,35 +2521,39 @@ to **On-device**.
   **Expect:** "The API key contains a space, a line break or another
   character a key cannot have. Enter it again, then save.", and nothing
   is saved. With On-device selected, the endpoint fields hidden, Save
-  works whatever the stored key. Clear the key field afterwards.
-- [ ] **5.F8 (+)** (7 min) Automatic sending follows the address. With the
-  address of 5.F1, turn on "Summarise after the meeting" and **Save
-  settings**; read the question and answer **Send automatically**. Turn on
-  "Name meetings from the transcript", then turn it off again. Change the
-  port to 11436 and Save: answer the plain-http question, then **Don't send
-  automatically**, and reopen Settings. Put the port back. Turn on only
-  "Name meetings from the transcript", Save, answer **Keep on device**,
-  and Save again.
-  **Expect:** "Send every meeting to <IP>?" for the first address, with a
-  list of what is sent along with the transcript (3.25.0-beta2), and
-  again for the new port. Turning on the titles after **Send
+  works whatever the stored key. Then tap **Private endpoint** again, clear
+  the key field and **Save settings**.
+- [ ] **5.F8 (+)** (7 min) Automatic sending follows the address. Settings
+  closes after each Save, so open it again each time. With the address of
+  5.F1 saved, turn on "Summarise after the meeting", read the question,
+  answer **Send automatically**, and **Save settings**. Turn on "Name
+  meetings from the transcript", then turn it off again. Change the port to
+  11436 and Save: answer the plain-http question, then **Don't send
+  automatically**. Put the port back, turn on only "Name meetings from the
+  transcript" and Save: answer the plain-http question, which comes again
+  for the address put back, then **Keep on device**. Save once more.
+  **Expect:** "Send every meeting to <IP>?" at the switch, with a list of
+  what is sent along with the transcript (3.25.0-beta2), and again at the
+  Save with the new port. Turning on the titles after **Send
   automatically** asks nothing: there is one answer for an address, and it
-  covers both. After Don't send automatically, "Summarise
-  after the meeting" is off when Settings reopens. For titles alone "Improve
-  titles with <IP>?", which says that the answer also holds for automatic
-  summaries; after Keep on device, the next Save for the same
-  address asks nothing.
+  covers both. After Don't send automatically, "Summarise after the
+  meeting" is off when Settings reopens. For titles alone "Improve titles
+  with <IP>?", which says that the answer also holds for automatic
+  summaries; after Keep on device, the last Save asks nothing.
   Covers: AISEND 7 (full).
 - [ ] **5.F9 (+)** (3 min) Clear the address field and turn on "Summarise
-  after the meeting"; type the address back and **Save settings**. Then,
-  with automatic summaries on, tap **On-device**, then **Private
-  endpoint**, and **Save settings**.
+  after the meeting"; type the address back, **Save settings** and answer
+  **Send automatically**. Open Settings again, tap **On-device**, then
+  **Private endpoint**, turn the phone once, and **Save settings**; answer
+  **Send automatically** again.
   **Expect:** with the field empty there is no question and the switch
   stays on; the Save then asks "Send every meeting to <IP>?". The taps on
   the engines ask nothing and leave the switch on (3.25.0-beta2; it used to
   turn off); but **On-device** counts at the tap and ends the agreement to
   send automatically, so the Save asks "Send every meeting to <IP>?" once
-  more.
+  more. The line under the two buttons (5.F1) comes back with **Private
+  endpoint**, stays when the phone is turned, and is gone when Settings is
+  opened after the Save.
 - [ ] **5.F10 (+)** (3 min) Save `http://somename.invalid:11434/v1`; then
   save it again and rotate the phone while Save waits.
   **Expect:** for at most 5 s Save is greyed out and the address, API key
@@ -2567,7 +2587,10 @@ to **On-device**.
   deeply, (d) an error 500 with a long body holding a made-up key, (e)
   one byte a minute, and (f) a compressed reply although Recap asked for
   none; summarise a meeting for (c) a normal summary followed by a very
-  deeply nested action-item list, and once more for (d).
+  deeply nested action-item list, one that has no summary yet for (d), and
+  any one for (h) a normal summary, a line `ACTION_ITEMS_JSON:` and then
+  `[{"task":"Send the deck","owner":"Maria Gonzalez, Priya Raman, Johannes
+  Schneider, Emily Carter"},{"task":null,"owner":null}]`.
   **Expect:** the recording keeps running and saves, and Recap never
   closes. (a) "The reply from the AI endpoint at <IP> was too large, so
   Recap stopped reading it." or "The request to the AI endpoint at <IP>
@@ -2581,7 +2604,9 @@ to **On-device**.
   minutes, so Recap stopped waiting.", and queued work then starts (the
   same 20 minutes for every endpoint, cloud ones included, from
   3.23.0-beta1); (f) the request-failed sentence, never garbled text in
-  a meeting. (g) Last, record the known limit for the owner: a reply
+  a meeting; (h) one action item, "Send the deck", with all four names
+  under it and in the shared checklist, and none called "null"
+  (3.25.0-beta2). (g) Last, record the known limit for the owner: a reply
   whose header line never ends, during Catch me up in a recording. Note
   whether Recap keeps running and the recording survives; that is not a
   failure of this build (PD: the AI reply limit).
@@ -2697,16 +2722,18 @@ to **On-device**.
   address; the server writes the first and the last summary, and on the
   hotspot nothing is sent (3.25.0-beta2).
   Covers: AISEND 5 (full).
-- [ ] **5.F20 (+)** (6 min) The engine changed while a summary is being
+- [ ] **5.F20 (+)** (10 min) The engine changed while a summary is being
   written. Import `team_sync_long.m4a` again, so that it has no summary,
   and summarise the new meeting with the server; while it works, open
-  Settings and tap **On-device**. Then set up **Private endpoint** again,
-  with Save.
+  Settings and tap **On-device**. Then the other way round: summarise it
+  in another style on the phone, and while that works set up **Private
+  endpoint** again, with Save.
   **Expect:** the request already sent may still finish, and nothing more
   goes to the server. Where a request was still to come, the summary is
   made on the phone, headed "The AI settings were changed, so Recap
   stopped and sent nothing more."; a meeting that goes in one request gets
-  the server's summary (3.25.0-beta2).
+  the server's summary. The other summary is finished on the phone: Ollama's
+  terminal shows no new line for it (3.25.0-beta2).
   Covers: AISEND 6 (full).
 
 ### 5.G Exports, copying and AI text (3 min core)
@@ -2872,9 +2899,9 @@ one.
 
 - [ ] **5.I1** With nothing running, note Storage's "Meeting audio". Home →
   **Import a recording** → `team_sync_long.m4a`, and run `adb shell am
-  force-stop com.recap.mobile` as soon as the import screen shows; open
-  Recap. (+) Repeat, but force-stop once the first lines appear in the
-  meeting.
+  force-stop com.recap.mobile` as soon as the import screen reads
+  "Transcribing… 0%"; open Recap. (+) Repeat, but force-stop once the
+  first lines appear in the meeting.
   **Expect:** no new "team sync long" meeting and no prompt for it, and
   "Meeting audio" back to the noted size: the cut-off copy is deleted at
   the next start (3.23.0-beta1). In the (+) repeat the meeting is kept
@@ -3822,11 +3849,13 @@ the private endpoint in 5.F. This part has the rest. Gates: 7.F1 and 7.F2.
   Export "team sync long" as PDF into Download/RecapTest under the name
   `again.pdf`, and run `adb shell ls -l /sdcard/Download/RecapTest`. Export
   "short call" as PDF: in Android's picker tap `again.pdf`, save, and agree
-  that the file is replaced. Run the `ls` again and open the file. Then
-  Settings → Data → **Export backup** → **Encrypt**: tap P0-9's
-  `recap-backup.recapbak` in the picker, save over it, and tap **Cancel**
-  at the passphrase. Do the same once more, with a passphrase, and restore
-  that file with **Keep this phone's**.
+  that the file is replaced. Run the `ls` again and open the file. Then run
+  `adb shell ls -l /sdcard/Download`, and in Settings → Data → **Export
+  backup** → **Encrypt** tap P0-9's `recap-backup.recapbak` in the picker
+  (not S1.1's, if that is there too: P0-9's name then has "(1)" in it), save
+  over it, and tap **Cancel** at the passphrase; run that `ls` again. Do
+  the same once more, with a passphrase, and restore that file with **Keep
+  this phone's**.
   **Expect:** "Exported" both times; `again.pdf` is now the smaller file,
   opens, and holds "short call" alone. After Cancel "Backup cancelled. The
   file you chose was not changed.", and the file in Download has its size
@@ -3837,27 +3866,35 @@ the private endpoint in 5.F. This part has the rest. Gates: 7.F1 and 7.F2.
 - [ ] **7.F2 Gate: the weekly digest and the AI server** (3 min; right after
   5.F4, with the server in use) On home tap the clock (**Weekly digest**)
   and look at Ollama's terminal. Then tap **Write with AI**. (+) Stop
-  Ollama before the first tap, and start it again for a second one.
-  **Expect:** a listing of the week, and above it the button **Write with
-  AI** and under it "Sends excerpts of this week's meetings to <IP>.";
-  nothing new in Ollama's terminal before the tap (3.25.0-beta2; it used to
-  send as soon as the digest opened); after it, the written digest in the
-  listing's place. (+) With Ollama stopped, "AI digest unavailable —
-  showing the offline version.", the listing stays, and the reason stands
-  under the button, above the line that names the server.
+  Ollama before that first tap; after it turn the screen off, unlock the
+  phone and read the digest again; then start Ollama and tap once more.
+  **Expect:** at the top the button **Write with AI**, below it "Sends
+  excerpts of this week's meetings to <IP>.", and below that a listing of
+  the week made on the phone; nothing new in Ollama's terminal before the
+  tap (3.25.0-beta2; it used to send as soon as the digest opened); after
+  it, the written digest in the listing's place. (+) With Ollama stopped,
+  "AI digest unavailable — showing the offline version."; the button and
+  the listing stay, and the reason stands between the button and the line
+  that names the server: "Couldn't reach the AI endpoint at <IP>. Check
+  that its server is running …". It is still there after the unlock.
   Covers: AISEND 3 (full).
-- [ ] **7.F3 (+)** (10 min) A very long meeting and many tags.
+- [ ] **7.F3 (+)** (12 min) A very long meeting and many tags.
   `python3 make_long.py long.zip` (S0.5), push and restore it. Open the
   long meeting, scroll through its notes and action items, and export it as
-  Markdown. On home look at the tag chips and search for "tag 60". Delete
-  the 61 meetings afterwards with multi-select.
+  Markdown. On home look at the tag chips and search for "tag 60"; open the
+  **Weekly digest** and **Follow-ups**. Delete the 61 meetings afterwards:
+  search for "tagged", long-press one, **Select all**, **Delete**, and the
+  long one by itself.
   **Expect:** on home the long title ends in "…", and in the meeting it
   stands in full. The meeting opens as fast as others; the first 500 lines
   of the notes have boxes and bold words, and the rest stands as it was
   typed; under the action items' 300 rows "50 more action items are not
   shown here. They are kept, and exports include them.", and the export has
   all 350. Home has at most 50 tag chips and none for "tag 60", which the
-  search finds (3.25.0-beta2).
+  search finds. The digest's listing (with On-device the written digest
+  takes its place after a while) has 300 open items, then "…and 50 more",
+  or more than 50 if the week's other meetings have some; Follow-ups has
+  them all (3.25.0-beta2).
   Covers: AITEXT 2 (full), RESTORE 5 (full).
 
 ## W. Wrap-up: clean-install restore (8 min; gates of 3.25.0-beta2)
@@ -3915,13 +3952,15 @@ the private endpoint in 5.F. This part has the rest. Gates: 7.F1 and 7.F2.
   RESTORE 3 (full, with W1 and W4).
 - [ ] **W4 (gate, where you have a library of your own)** Put the phone
   back: `adb uninstall com.recap.mobile && adb install
-  meetily-android.apk`, restore `real-library.recapbak` from
-  S1.1 if you made one, and compare the result and the home list with the
-  number you noted there. Re-enter the settings you noted and download your
-  models again. Then run `adb shell rm -r /sdcard/Download/RecapTest`, and
-  delete the test backups (`old-short.recapbak`, `plain-check.zip` and
-  the others) and any plain backup from the phone's Download folder and
-  from `~/recap-test`. Stop the server and front of S0.4.
+  meetily-android.apk`. If you made a backup in S1.1, run `adb push
+  ~/recap-test/real-library.recapbak /sdcard/Download/`, restore that file
+  (a `recap-backup.recapbak` there may be P0-9's), and compare the result
+  and the home list with the number you noted there. Re-enter the settings
+  you noted and download your models again. Then run `adb shell rm -r
+  /sdcard/Download/RecapTest`, and delete the test backups
+  (`old-short.recapbak`, `plain-check.zip` and the others) and any plain
+  backup from the phone's Download folder and from `~/recap-test`. Stop
+  the server and front of S0.4.
   **Expect:** "Restored N meeting(s)", N being the number from S1.1, with
   no "were skipped", and as many meetings on home. If any is missing, keep
   the backup file and report it (section 9).
@@ -4483,9 +4522,9 @@ On purpose, and why; the §11 items stay open for another pass.
 12. From 3.25.0-beta2, kept to (+) steps or left out: most of the new
    limits, on files, on imports and on AI replies, which the unit tests on
    a computer cover; an import left alone for the ten minutes after which
-   it ends by itself (5.A7 cancels one); an AI server with an IPv6 address,
-   which few home networks offer (5.F19), and the engine changed during a
-   run (5.F20); a deleted voice (5.E5), more than 50 late reminders
+   it ends by itself (5.A7 cancels one); an AI server at a private IPv6
+   address, which not every router gives out (5.F19), and the engine changed
+   during a run (5.F20); a deleted voice (5.E5), more than 50 late reminders
    (5.C11), a very long meeting (7.F3) and an attachment that finds no
    space (5.I6); a storage app that refuses to let a file be replaced; and
    a photo whose file is damaged.
