@@ -1811,7 +1811,7 @@ Work through it before the first targetSdk 36 upload to any track.
 - [ ] Run CI on the 3.25.0-beta2 release commit. Its run, commit, date,
   and the size, SHA-256 and manifest of its APK: to be filled in after the
   CI build. Read in it: `testReleaseUnitTest` (every JVM test passes; the
-  log prints no count, locally there are 2,714, up from 2,318 at
+  log prints no count, locally there are 2,715, up from 2,318 at
   3.25.0-beta1); "Check engine source archives" says "matches the recorded
   SHA-256" for both engines, and the pair step prints the same three lines
   as before; the steps "Download the build's outputs" (sign job) and
@@ -3962,6 +3962,9 @@ says what it costs.
   that records a new voice does not scroll, so on a small display or with
   very large text its lower part can be cut off; meetings from earlier
   versions keep guests' e-mail addresses and speakers' names as they are;
+  a change made on a meeting's page while the phone is full is lost when
+  the page is closed or turned before the next change stores it, and
+  nothing says so (as in earlier versions);
   and a change to a meeting of about a day of speech can take more memory
   than a phone with a 128 MB app heap has left: an edit on its page is then
   not stored, and nothing says so, an accuracy check or continuing its

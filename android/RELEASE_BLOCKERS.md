@@ -31,7 +31,7 @@ words, not by line number: line numbers move with every edit.
 **How each item was checked.** Against:
 - the merged app code of 3.25.0-beta2 and its JVM tests, run on a computer
   with the app's own Gradle build (`testReleaseUnitTest`, which compiles
-  the resources too): 2,714 tests passed, up from 2,318. That run compiles
+  the resources too): 2,715 tests passed, up from 2,318. That run compiles
   no native code and builds no APK: the new lines of `chat_render.cpp` were
   run on an x86 desktop only, and no CI build of this code has been read
   yet (B3);
@@ -752,7 +752,7 @@ Not triaged here:
 | *Decision*: files picked in Recap while the app lock engaged are imported after the unlock without a second question (3.25.0-beta2) | Product decisions | The user picked them in Recap; a share from another app still asks. |
 | *Decision*: at most 100 action items a run, 300 rows on a page, and 50 tag and 50 series chips on home (3.25.0-beta2) | Product decisions | Matters only for very long meetings and lists. What is only not shown is kept and exported; what a run leaves out is not kept. |
 | *Decision*: a restore leaves out a meeting that Recap could not list, open and delete, and meetings beyond what the home list can hold (3.25.0-beta2) | Product decisions | Backups that Recap wrote have none of the first kind, and the second matters only from about 15,000 meetings on where an app may use 128 MB; the message counts what was left out. |
-| Known limits of 3.25.0-beta2: one more question about the network for some AI servers, a photo added while the phone is turned, a voice dialog that does not scroll, names in older meetings, and changes to a meeting of about a day of speech on a phone with little memory | Product decisions | Each is small or rare, and none loses a recording whose audio is kept; §11 has them in full. |
+| Known limits of 3.25.0-beta2: one more question about the network for some AI servers, a photo added while the phone is turned, a voice dialog that does not scroll, names in older meetings, a change made on a meeting's page while the phone is full, and changes to a meeting of about a day of speech on a phone with little memory | Product decisions | Each is small or rare, and none loses a recording whose audio is kept; §11 has them in full. |
 | *Decision*: engines: weights stay in the file mapping on phones without dot product; the deprecated calls stay (3.24.0-beta1) | Product decisions | Keeps 3.23.0-beta1's memory layout on the phones with the least memory; revisit only if such a phone shows the new kernels' speed is worth the memory. Moving off the deprecated calls is separate work with its own device check. |
 
 **Known leftovers from the pre-release review** (not in the checklist,
@@ -832,7 +832,7 @@ unit tests, and the gates in A18 decide whether each works on a phone.
 | An interrupted model download goes on only while the server still offers the same file, and starts again otherwise | `9932aed`; tried with the app's own downloader against both model hosts (2026-12-25, not on a phone). Gate: P2-3. |
 | A meeting file is read as the same meeting by every part of the app, and a restore takes only meetings that Recap can list, open and delete again | `62e30b0`, `41f3214`, `292b0ce`. Gates: P0-9, P0-10, W3 and W4. |
 | The home list, its search, a restore and the reminders keep within fixed limits of memory, also with a very large library. The weekly digest made on the phone lists at most 300 meetings and 300 open items, and it and Follow-ups say so when there is too little memory. A star, a tick or a summary of a meeting too large for the memory fails, where it used to close Recap; the clean-up goes on past such a meeting, and a recording past a save that does not fit | `97ffd88`, `9c0d89b`, `d0fb3dd`, `e0f801f`, `1a9735a`, `e0fa15e`, `c84bd1b`, `bb9ea63`, `aa004b8`, `ceea2c0`, `3a457d4`, `4e094d6`, `a0a5421`, `8fa232c`. Gates: S1.4 and W3. Checks: 7.F3, 5.C11 and 6.L7. The clean-up past a meeting that is too large and the recording past a save that does not fit have unit tests only: on a phone they need about a day of speech or more. |
-| More of what cannot be stored is now told. Audio that was to be removed stays, also in the meeting's open page; enhanced notes, topics and re-timed words are not reported as done; and the calendar export of Follow-ups says when it could not read the items | `bf703c1`, `876d56c`, `814b8a5`, `a7715a3`, `b3e8c9c`, `ceea2c0`, `8fffb78`. Check: 7.R6 (Remove audio). |
+| More of what cannot be stored is now told. Audio that was to be removed stays, also in the meeting's open page, and a second try that Android cuts off is finished at the next start; enhanced notes, topics and re-timed words are not reported as done; and the calendar export of Follow-ups says when it could not read the items | `bf703c1`, `876d56c`, `814b8a5`, `a7715a3`, `c25b8f4`, `b3e8c9c`, `ceea2c0`, `8fffb78`. Check: 7.R6 (Remove audio). |
 | A transcript longer than any meeting's is planned for the on-device AI by an estimate. Counting its words with the model could take minutes | `a6aa9ef`. No phone check: it needs more than 20,000 lines. |
 | The Play bundle can be built, and holds only the two processor types Recap has engines for. Before, Gradle stopped; and with ML Kit's 32-bit libraries Play would have offered Recap to phones on which it transcribes nothing | `0b10202`. Found by building the bundle on a computer for the 16 KB item, and checked there on 2026-12-27. B1 is its first run in CI. |
 | A weekly digest or a list of action items too long for Android to hand over is refused with a message; Android could drop it without a word. A meeting's title is handed over in the length a list shows, at most 300 characters; the brief, which finds a series by it, gets up to 1,000 | `8e7e6d7`, `9ae8d2d`, `bda6f49`, `4258bbb`. Check: 7.F3 (the list of action items). |
@@ -957,6 +957,7 @@ last change to the policy (`d19d7b0`).
 | e37b12c | Tests |
 | 4258bbb | Pre-meeting brief: it gets all of a title that tells its series |
 | 5af7200, 85dc664 | Tests |
+| c25b8f4 | Remove audio: the note for the next start is written at every try |
 
 ### Resolved for 3.25.0-beta2 (ticked in section 11)
 
