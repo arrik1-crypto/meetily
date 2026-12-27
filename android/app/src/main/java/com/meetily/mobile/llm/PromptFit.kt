@@ -28,8 +28,40 @@ internal class PromptFit(
     /** The loaded model's window, in tokens. */
     private val contextTokens: Int,
     /** Tokens a prompt costs, chat template included; 0 or less when it cannot be counted. */
-    private val count: (List<Pair<String, String>>) -> Int
+    private val countTokens: (List<Pair<String, String>>) -> Int
 ) {
+
+    /** [countTokens], or 0 for a prompt that is not to be counted ([tooLongToCount]). */
+    private fun count(messages: List<Pair<String, String>>): Int =
+        if (tooLongToCount(messages)) 0 else countTokens(messages)
+
+    /**
+     * Whether [messages] hold more than a day and a half of speech does: a
+     * day of it has some 12,500 lines and 1.2 million characters, and a
+     * caption file may have 200,000 lines. The Gemma 3 models take a text
+     * apart at every line break, tab, run of spaces, HTML tag and
+     * "[multimodal]" before they read it, in a time that grows with the
+     * square of their number: 4 seconds for 20,000 on a computer, 19 for
+     * 40,000. Nobody could stop it meanwhile, and a prompt is counted three
+     * times before its first section is read. A single word of millions of
+     * characters takes hundreds of megabytes for a moment, in any model.
+     */
+    private fun tooLongToCount(messages: List<Pair<String, String>>): Boolean {
+        if (messages.sumOf { it.second.length.toLong() } > MAX_COUNTED_CHARS) return true
+        var breaks = 0
+        for ((_, text) in messages) {
+            for (i in text.indices) {
+                val takenApart = when (text[i]) {
+                    '\n', '\t', '<' -> true
+                    ' ' -> i > 0 && text[i - 1] == ' '
+                    '[' -> text.startsWith("[multimodal]", i)
+                    else -> false
+                }
+                if (takenApart) breaks++
+            }
+        }
+        return breaks > MAX_COUNTED_BREAKS
+    }
 
     /**
      * The most tokens a prompt may cost: the native clamp (n_ctx - reply -
@@ -316,5 +348,11 @@ internal class PromptFit(
 
         /** What the line above a section's notes costs, and its part of the one above them all. */
         const val SECTION_HEADER_TOKENS = 12
+
+        /** The most characters a prompt that is counted may have; see [tooLongToCount]. */
+        const val MAX_COUNTED_CHARS = 2_000_000L
+
+        /** The most places at which a prompt that is counted may be taken apart; see [tooLongToCount]. */
+        const val MAX_COUNTED_BREAKS = 20_000
     }
 }

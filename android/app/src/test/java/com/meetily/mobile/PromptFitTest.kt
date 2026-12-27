@@ -577,6 +577,73 @@ class PromptFitTest {
         )
     }
 
+    /**
+     * Texts no meeting makes, which would keep the engine counting for
+     * minutes or take the memory (PromptFit.tooLongToCount): never handed to
+     * it, and still condensed, in no more sections than the estimate makes.
+     */
+    @Test
+    fun aTextLongerThanAnyMeetingIsNotCounted() {
+        val texts = mapOf(
+            "lines" to "a\n".repeat(20_001),
+            "tabs" to "a\t".repeat(20_001),
+            "spaces" to "a  ".repeat(20_001),
+            "tags" to "<b>".repeat(20_001),
+            "markers" to "[multimodal]".repeat(20_001),
+            "a word" to "a".repeat(2_000_001)
+        )
+        for ((name, text) in texts) {
+            for (window in listOf(4096, 8192)) {
+                var longest = 0
+                val fit = PromptFit(window) { messages ->
+                    longest = maxOf(longest, messages.sumOf { it.second.length })
+                    tokens(messages)
+                }
+                val messages = ask(text, "Who?")
+                var sections = 0
+                val prompt = fit.prepare(messages, text, reply) {
+                    fit.condense(it) { section, _ ->
+                        sections++
+                        assertTrue(name, section.sumOf { part -> part.second.length } <= PromptShaping.charBudget(window))
+                        "- a note"
+                    }
+                }
+                val shaped = fit.shape(prompt.messages, prompt.bulk, reply)
+                assertTrue("$name: condensed", sections in 2..PromptShaping.MAP_MAX_CHUNKS)
+                assertTrue("$name: only what is short is counted", longest in 1..PromptShaping.charBudget(window))
+                assertTrue(name, tokens(shaped) <= limit(window))
+                // One pass whatever is lost, as a caller may ask for: cut by the estimate.
+                assertEquals(
+                    name, PromptShaping.budgetMessages(messages, PromptShaping.charBudget(window)),
+                    fit.shape(messages, text, reply)
+                )
+                assertTrue("$name: only what is short is counted", longest <= PromptShaping.charBudget(window))
+            }
+        }
+    }
+
+    @Test
+    fun aDayOfSpeechIsCounted() {
+        // 24 hours of 520 lines an hour, with nearly 100 characters each.
+        val day = "Priya: that is one line of an ordinary meeting, which is about as long as this one here is, or so\n"
+            .repeat(24 * 520)
+        var longest = 0
+        val fit = PromptFit(8192) { messages ->
+            longest = maxOf(longest, messages.sumOf { it.second.length })
+            tokens(messages)
+        }
+        val sections = fit.sections(day)!!
+        assertTrue("$longest", longest > day.length)
+        assertEquals("read whole", day, sections.joinToString(""))
+        for (section in sections) assertTrue(textTokens(section) <= limit(8192, PromptShaping.MAP_REPLY_TOKENS))
+        // At the limits themselves it still is.
+        for (text in listOf("ab\n".repeat(19_000), "word ".repeat(390_000))) {
+            longest = 0
+            fit.sections(text)
+            assertTrue("$longest", longest > text.length)
+        }
+    }
+
     @Test
     fun aTextTooShortToGainIsNotCondensed() {
         // Two sections come back as up to 440 tokens of notes.
@@ -635,6 +702,7 @@ class PromptFitTest {
     fun theEngineIsHandedWhatIsFittedHere() {
         val chat = body("fun chat(")
         assertTrue(chat.contains("val fit = PromptFit(loadedCtx, ::countTokens)"))
+        assertEquals("counted only through PromptFit", 2, localLlm.split("::countTokens").size)
         assertTrue(body("private fun countTokens(").contains("LlamaBridge.countTokens(ptr, pack(messages))"))
         // The transcript is what gives way, in the answer and in the retry.
         assertTrue(chat.contains("val prompt = fit.prepare(pairs, payload, MAX_REPLY_TOKENS, condense)"))
