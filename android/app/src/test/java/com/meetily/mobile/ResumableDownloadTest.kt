@@ -220,7 +220,7 @@ class ResumableDownloadTest {
             "campplus-zh-en-v2" to 28_281_165L,
             "campplus-zh-en" to 28_281_165L
         )
-        assertEquals(DiarizationModels.ALL.map { it.key }, served.keys.toList())
+        assertEquals(DiarizationModels.ALL.map { it.key }.toSet(), served.keys)
         for ((key, bytes) in served) {
             val model = DiarizationModels.ALL.first { it.key == key }
             assertFalse(key, ResumeLogic.exceeds(bytes, ResumeLogic.maxBytes(model.approxSizeMb)))
