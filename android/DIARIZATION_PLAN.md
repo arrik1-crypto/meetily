@@ -112,7 +112,7 @@ one-tap deletion. Not before the core diarization has proven itself.
 
 Built since (see the status above), and not all as planned here: the
 voiceprints are kept on the phone with up to a minute of each person's
-speech, and both are in backups. A voice is deleted in Settings → Voice
-profiles, from 3.25.0-beta2 with all the speech kept of it.
+speech, and both are in backups. A voice is deleted, with the speech kept
+with it, in Settings → Transcription → Voice profiles.
 
 [sherpa-onnx]: https://github.com/k2-fsa/sherpa-onnx
