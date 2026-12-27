@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.LinearLayout
@@ -274,7 +275,14 @@ class PassageUi(
     }
 
     private fun adapter(items: List<String>): ArrayAdapter<String> =
-        ArrayAdapter(activity, android.R.layout.simple_spinner_item, items).apply {
+        object : ArrayAdapter<String>(activity, android.R.layout.simple_spinner_item, items) {
+            // The open list is a window of its own, over the secured dialog.
+            // Its first rows are asked for before that window is there.
+            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
+                AppLock.secureWindowOf(parent)
+                return super.getDropDownView(position, convertView, parent)
+            }
+        }.apply {
             setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         }
 

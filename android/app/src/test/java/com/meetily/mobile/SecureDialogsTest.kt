@@ -111,6 +111,51 @@ class SecureDialogsTest {
         }
     }
 
+    /** The list a Spinner opens is a window of its own too, and nobody is handed it. */
+    @Test
+    fun theOpenListsOfThePassageDialogAreCovered() {
+        val passage = source("PassageUi.kt")
+        val row = body(
+            passage, "override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {",
+            "            "
+        )
+        // The list, not one of its rows: a row arrives after the window was set up.
+        assertEquals(
+            listOf("AppLock.secureWindowOf(parent)", "return super.getDropDownView(position, convertView, parent)"),
+            row.trim().lines().map { it.trim() }
+        )
+        // All four lists are filled that way.
+        val filled = Regex("""(\w+)\.adapter = (\w+)\(""").findAll(passage).toList()
+        assertEquals(listOf("fromLine", "toLine", "spinner"), filled.map { it.groupValues[1] })
+        assertEquals(setOf("adapter"), filled.map { it.groupValues[2] }.toSet())
+
+        val secure = body(source("security/AppLock.kt"), "fun secureWindowOf(view: View) {")
+        val steps = listOf(
+            "if (!AppSettings(view.context).secureScreen) return\n",
+            "view.doOnAttach {\n",
+            "val root = it.rootView\n",
+            "params.flags = params.flags or WindowManager.LayoutParams.FLAG_SECURE\n",
+            ".updateViewLayout(root, params)\n"
+        ).map { secure.indexOf(it) }
+        assertTrue("$steps in $secure", steps.first() >= 0)
+        assertEquals(secure, steps.sorted(), steps)
+    }
+
+    /** Whatever else opens a list over a screen needs the same. There is nothing else so far. */
+    @Test
+    fun noOtherListOpensAWindowOfItsOwn() {
+        val main = listOf("src/main", "app/src/main", "android/app/src/main").map(::File).first { it.isDirectory }
+        fun naming(folder: String, what: Regex): Set<String> {
+            val files = File(main, folder).walkTopDown().filter { it.isFile }.toList()
+            assertTrue("$folder ${files.size}", files.size > 30)
+            val comment = Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL)
+            return files.filter { what.containsMatchIn(it.readText().replace(comment, "")) }.map { it.name }.toSet()
+        }
+        val opening = Regex("""Spinner\b|AutoCompleteTextView|DropdownMenu|PopupMenu|PopupWindow""")
+        assertEquals(setOf("passage_range_dialog.xml"), naming("res/layout", opening))
+        assertEquals(setOf("PassageUi.kt"), naming("java", opening))
+    }
+
     @Test
     fun aCoveredDialogIsSecuredBeforeItIsShown() {
         val show = body(source("SecureDialogs.kt"), "fun AlertDialog.Builder.showSecure()", "")
