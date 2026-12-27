@@ -169,9 +169,9 @@ object AudioRemoval {
 
     /**
      * Removes the audio of [meetingId] through the store's write lock, then
-     * its files. Returns the bytes freed, or -1 when nothing was removed:
-     * the meeting is gone, has no audio, or became busy since it was
-     * offered. Worker threads only.
+     * its files. Returns the bytes freed, or less than 0 when nothing was
+     * removed: [NOT_SAVED], or -1 when the meeting is gone, has no audio, or
+     * became busy since it was offered. Worker threads only.
      *
      * The reference goes first: files deleted under a reference that failed
      * to save would leave a meeting pointing at audio that is not there. A
@@ -182,8 +182,19 @@ object AudioRemoval {
     fun remove(context: Context, store: MeetingStore, meetingId: String): Long {
         if (isBlocked(context, meetingId)) return -1L
         val (cleared, bytes) = clearAndDelete(context, store, meetingId, clearResume = true) { true }
-        return if (cleared == Cleared.REMOVED) bytes else -1L
+        return when {
+            cleared == Cleared.REMOVED -> bytes
+            cleared == Cleared.FAILED && store.exists(meetingId) -> NOT_SAVED
+            else -> -1L
+        }
     }
+
+    /**
+     * What [remove] returns when the meeting is there and could not be
+     * stored without its audio (a full phone, or too little memory for it):
+     * the recording stays.
+     */
+    const val NOT_SAVED = -2L
 
     /** How [clearAndDelete] ended. */
     enum class Cleared {

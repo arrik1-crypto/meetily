@@ -3285,16 +3285,21 @@ class MeetingDetailActivity : AppCompatActivity() {
                 // A meeting deleted meanwhile names nothing either. When the
                 // save failed, nothing is deleted and the note stays for the
                 // next start, which forgets it while a meeting names the file.
-                if (released || !store.exists(id)) {
+                val gone = released || !store.exists(id)
+                if (gone) {
                     AudioRemoval.deleteFiles(app, name, copy)
                     AudioRemoval.didRemove(app, name)
                 }
+                // Only now is it known whether the audio goes.
+                val said = when {
+                    !gone -> R.string.storage_audio_not_saved
+                    untranscribed -> R.string.storage_audio_removed_only
+                    else -> R.string.storage_audio_removed
+                }
+                mainHandler.post {
+                    Toast.makeText(app, said, if (gone) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
+                }
             }
-            Toast.makeText(
-                this,
-                if (untranscribed) R.string.storage_audio_removed_only else R.string.storage_audio_removed,
-                Toast.LENGTH_SHORT
-            ).show()
         }
     }
 

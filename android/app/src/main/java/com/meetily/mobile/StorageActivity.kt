@@ -330,12 +330,13 @@ class StorageActivity : AppCompatActivity() {
             val app = applicationContext
             worker.execute {
                 val freed = AudioRemoval.remove(app, MeetingStore(app), meeting.id)
-                // -1 is also a meeting deleted, or its audio removed, since
-                // the scan: only a busy one is worth trying again later.
+                // Where nothing went, the meeting is busy, could not be
+                // saved, or was deleted, or lost its audio, since the scan.
                 val message = when {
                     freed >= 0L ->
                         if (untranscribed) R.string.storage_audio_removed_only else R.string.storage_audio_removed
                     AudioRemoval.isBlocked(app, meeting.id) -> R.string.storage_audio_busy
+                    freed == AudioRemoval.NOT_SAVED -> R.string.storage_audio_not_saved
                     else -> R.string.storage_audio_already_gone
                 }
                 runOnUiThread {

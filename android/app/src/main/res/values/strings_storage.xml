@@ -86,6 +86,9 @@
     <!-- The Storage screen's list was out of date: the meeting was deleted,
          or its audio removed, since it was measured. -->
     <string name="storage_audio_already_gone">This meeting\'s audio is already gone.</string>
+    <!-- The meeting is saved without its audio before the audio goes, and
+         that save failed: a full phone, or too little memory for it. -->
+    <string name="storage_audio_not_saved">Couldn\'t save this meeting, so its audio stays. Free up a little space, then try again.</string>
 
     <!-- Multi-select on the home list. -->
     <plurals name="storage_selected_count">
