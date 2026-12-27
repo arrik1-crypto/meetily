@@ -821,9 +821,9 @@ it is"; one line each on why):
 ### Fixed in code for 3.25.0-beta2 (phone gates open)
 
 None of these was an item of section 11 before; they come from the security
-and privacy review of 3.25.0-beta1. The first column says what the app does
-now. The code is done and covered by unit tests, and the gates in A18
-decide whether each works on a phone.
+and privacy review of 3.25.0-beta1 and from the review of its fixes. The
+first column says what the app does now. The code is done and covered by
+unit tests, and the gates in A18 decide whether each works on a phone.
 
 | Item | Evidence |
 |---|---|
