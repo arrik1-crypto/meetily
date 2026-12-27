@@ -397,11 +397,12 @@ bug reports).
   downloads models over mobile data and, when your AI endpoint is a plain
   http address on your network, to recognise the network the phone is on by
   its address ranges, gateways and connection type, for IPv4 and IPv6. It
-  keeps a fingerprint of each network you confirm for that address (see What
-  is stored on your phone), not the network's name or addresses, needs no
-  location permission, and sends nothing about the network anywhere.
-  Google's ML Kit also uses it, and its diagnostics include the type of
-  connection (see Reading text in photos).
+  keeps a fingerprint of each network you confirm for that address, and of
+  the last one a request to it was refused on (see What is stored on your
+  phone), not the network's name or addresses, needs no location permission,
+  and sends nothing about the network anywhere. Google's ML Kit also uses it,
+  and its diagnostics include the type of connection (see Reading text in
+  photos).
 - **Running in the background, starting after a restart, exact alarms and
   keeping the phone awake:** so recordings, transcriptions, clear-voice
   copies, passage removals, word re-timing and downloads finish with the
