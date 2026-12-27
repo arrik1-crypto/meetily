@@ -415,10 +415,32 @@ class ExportFileTest {
             assertTrue("$file $header", caught >= 0)
             assertTrue("$file $header", export.indexOf("R.string.platform_error_memory", caught) > caught)
         }
-        // In an export of the whole library, one meeting too large counts as not written.
-        val run = body(source("LibraryExportRunner.kt"), "private fun run(")
-        val made = run.indexOf("LibraryExport.document(")
-        assertTrue(run, run.indexOf(handler, made) in made..run.indexOf("if (text != null && writeFile("))
+        // Said as what it is, also when it came in the middle of a page.
+        val pdf = body(source("export/MeetingExporter.kt"), "fun writePdf(")
+        val closed = pdf.substringAfterLast("} finally {").trimEnd().lines().takeLast(3).map { it.trim() }
+        assertEquals(listOf("writer.finishPage()", "doc.close()", "}"), closed)
+    }
+
+    /**
+     * In an export of the whole library, a meeting too large for the phone
+     * counts as not written. Reading it takes more than writing it out does,
+     * so all of it is inside; the others are still written, however many of
+     * the large ones come one after another.
+     */
+    @Test
+    fun aMeetingTooLargeToExportCostsTheLibrarysExportThatMeeting() {
+        val each = body(source("LibraryExportRunner.kt"), "private fun run(")
+            .substringAfter("for ((index, id) in ids.withIndex()) {").substringBefore("\n            }\n")
+        val steps = listOf(
+            "} else {\n                    try {\n", "store.load(id)", "LibraryExport.document(",
+            ".toByteArray(Charsets.UTF_8)", "if (writeFile(app, folder, name, bytes)) {",
+            "} catch (_: OutOfMemoryError) {\n", "val done = index + 1\n"
+        ).map { each.indexOf(it) }
+        assertTrue("$steps in $each", steps.first() >= 0)
+        assertEquals(each, steps.sorted(), steps)
+        val caught = each.substring(steps[5], steps[6])
+        assertTrue(caught, "failed++\n" in caught)
+        assertFalse(caught, "failuresInARow" in caught || "break" in caught)
     }
 
     @Test

@@ -200,6 +200,9 @@ object MeetingExporter {
             writer.finishPage()
             doc.writeTo(out)
         } finally {
+            // An error can leave a page open. Closing refuses that with an
+            // error of its own, which would take the place of the first.
+            writer.finishPage()
             doc.close()
         }
     }
