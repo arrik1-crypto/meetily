@@ -8,6 +8,8 @@ import com.meetily.mobile.data.Retention
 import com.meetily.mobile.data.TranscriptSegment
 import com.meetily.mobile.diag.AiReportFormat
 import com.meetily.mobile.diag.CrashLog
+import com.meetily.mobile.diag.ExitInfoLogic
+import com.meetily.mobile.diag.NativeJob
 import com.meetily.mobile.llm.EngineRun
 import com.meetily.mobile.summarize.LlmClient
 import com.meetily.mobile.summarize.SummaryTemplates
@@ -263,6 +265,32 @@ class DisclosureTextsTest {
         assertSays(string("bug_report_attach_message"), holds)
         assertSays(string("crash_prompt_body"), holds)
         assertSays(string("exitinfo_prompt_body", "strings_exitinfo.xml"), holds)
+    }
+
+    /** What Android recorded about a close stands in the report too, and Recap adds what was running. */
+    @Test
+    fun theReportOfARecordedCloseIsDescribedWithWhatItAdds() {
+        val exit = ExitInfoLogic.Exit(
+            id = 0, timestampMs = 0L, reason = 3, status = 0, importance = 125,
+            pssKb = 300L * 1024, rssKb = 400L * 1024, description = "DESCRIBED",
+            stateSummary = ExitInfoLogic.encodeSummary(listOf(NativeJob.values().first() to "MODEL"), ramGb = 8)
+        )
+        val lines = ExitInfoLogic.renderExit(exit, updatedSince = true, trace = null).lines()
+            .filter { ": " in it }.associate { it.substringBefore(": ") to it.substringAfter(": ") }
+        // A line added to the report may need a word in the two questions.
+        assertEquals(
+            setOf(
+                "Reason", "When", "Note", "Status", "Importance", "Memory at last sample", "Description",
+                "Native work"
+            ),
+            lines.keys
+        )
+        assertEquals("PSS 300 MB, RSS 400 MB", lines["Memory at last sample"])
+        assertEquals("ram=8;${NativeJob.values().first().label}:MODEL", lines["Native work"])
+        val adds = "notes which on-device work and model were running, how much memory Recap was using " +
+            "and how much the phone has."
+        assertSays(string("exitinfo_prompt_body", "strings_exitinfo.xml"), "It also $adds")
+        assertSays(string("bug_report_attach_message"), "If Android recorded the close, it also $adds")
     }
 
     @Test

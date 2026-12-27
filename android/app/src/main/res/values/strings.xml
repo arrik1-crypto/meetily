@@ -680,7 +680,7 @@
     <!-- Asked by Settings → Report a bug when a crash report is stored.
          %1$s is the date the report was saved. -->
     <string name="bug_report_attach_title">Attach the last crash report?</string>
-    <string name="bug_report_attach_message">Recap saved a report on this phone on %1$s. It holds the time, the app and Android versions, the phone model and processor type, and the technical error, and can include fragments of what the app was working on. If you attach it, it is added to the end of your bug report, where you can read or remove it before you send.</string>
+    <string name="bug_report_attach_message">Recap saved a report on this phone on %1$s. It holds the time, the app and Android versions, the phone model and processor type, and the technical error, and can include fragments of what the app was working on. If Android recorded the close, it also notes which on-device work and model were running, how much memory Recap was using and how much the phone has. If you attach it, it is added to the end of your bug report, where you can read or remove it before you send.</string>
     <string name="bug_report_attach_yes">Attach</string>
     <string name="bug_report_attach_no">Don\'t attach</string>
     <string name="crash_prompt_title">Recap crashed last time</string>
