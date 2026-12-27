@@ -104,21 +104,21 @@ run on a phone.
 | Class | Open checklist items | Prose steps (sections 1–10) | Not in the checklist |
 |---|---|---|---|
 | A. Blocks, owner only | 15 | 7 | 1, plus the device pass and its gates and release checks (A18) |
-| B. Blocks, Claude can do | 4 | 0 | 0 |
-| C. Can wait | 106 (C1: 43, C2: 63) | 0 | 5 known leftovers, plus the Accessibility checks in C1 |
+| B. Blocks, Claude can do | 3 | 0 | 0 |
+| C. Can wait | 107 (C1: 44, C2: 63) | 0 | 5 known leftovers, plus the Accessibility checks in C1 |
 | D. Stale or done | 12 | 4 | 0 |
 | **Total** | **137** | **11** | |
 
-3.25.0-beta2 adds 20 items (2 in A, 2 in B, 8 in C1, 6 in C2, and 2 now
+3.25.0-beta2 adds 21 items (2 in A, 1 in B, 9 in C1, 6 in C2, and 3 now
 ticked, so 18 of them are open): in A, its release gates on phones (A18)
-and the ruleset for the branches (A7); in B, its CI build (B3) and the look
-at the published security advisories (B4); in C1, the key of the Play
-version with the move of the beta users, the older releases marked as
-superseded, four decisions about what is sent and what is kept, the open
-question on recordings that stay, and the review of its strings; in C2, the
-build attestation, four decisions on imports, lists and restores, and its
-known limits. The ticked ones are the version bump (`585e8ac`) and the
-owner's decision on the weekly digest. The dry-run item (B1) now names the
+and the ruleset for the branches (A7); in B, its CI build (B3); in C1, the
+key of the Play version with the move of the beta users, the older releases
+marked as superseded, the replaced speaker files, four decisions about what
+is sent and what is kept, the open question on recordings that stay, and
+the review of its strings; in C2, the build attestation, four decisions on
+imports, lists and restores, and its known limits. The ticked ones are the
+version bump (`585e8ac`), the look at the published security advisories and
+the owner's decision on the weekly digest. The dry-run item (B1) now names the
 3.25.0-beta2 commit.
 
 3.25.0-beta1 added 7 items (1 in A, 3 in C1, 1 in C2, and 2 now ticked,
@@ -161,10 +161,10 @@ Not triaged here:
   A18). Run [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md) instead (A18): it
   condenses them into one pass, and says which ones a step covers in
   full.
-- The 26 items already ticked in section 11 (the version bumps from
-  3.22.0-beta1 to 3.25.0-beta2 among them, the owner's decision on the
-  weekly digest, the one that D lists as resolved for 3.25.0-beta1 and the
-  five for 3.24.0-beta1).
+- The 27 items already ticked in section 11 (the version bumps from
+  3.22.0-beta1 to 3.25.0-beta2 among them, the look at the published
+  security advisories, the owner's decision on the weekly digest, the one
+  that D lists as resolved for 3.25.0-beta1 and the five for 3.24.0-beta1).
 
 ## A. Owner only, in the order to do them
 
@@ -609,9 +609,11 @@ Not triaged here:
      exactly one signer with the upload certificate, and `apksigner verify
      --print-certs` (§1) shows the same certificate on both APKs.
    - Why: `bundleRelease -PuncompressedNativeLibs`, the `.aab` checks and
-     the sign job's bundle signing have never run, and the 16 KB evidence
-     so far covers only the arm64 sideload APK, whose libraries are
-     compressed (so zip alignment did not apply to it).
+     the sign job's bundle signing have never run in CI. On a computer
+     they ran on 2026-12-27, the signing with a throwaway key: that first
+     try found that no bundle could be built (cured by `0b10202`), and
+     since then every check passes, the 16 KB alignment of the APKs that
+     bundletool makes for Android 8.0, 14 and 16 among them.
 2. **Fill the placeholders once the owner sends them** (A8, A9)
    - Do: put the support address and the effective date into
      `strings_support.xml`, `strings_privacy.xml` and
@@ -630,22 +632,16 @@ Not triaged here:
    - Why: only CI compiles the native code for phones, runs lint and R8,
      and builds the APK that the gates (A18) are run on; and the dry run
      (B1) needs a commit whose build is green.
-4. **Check the published security advisories of the libraries in the app**
-   (§11 Version and build; §8 step 2)
-   - Do: for each library that §8 step 2 names, look for an advisory about
-     the version in the app, and write the date and the result into §11.
-   - Why: GitHub's own alerts for this repository do not read what the
-     Android build fetches, so nobody is told when a library of the app
-     needs an update.
 
 ## C. Can wait
 
-### C1. Before the production (paid) rollout (43, plus the Accessibility checks)
+### C1. Before the production (paid) rollout (44, plus the Accessibility checks)
 
 | Item | Section | Why it can wait until production |
 |---|---|---|
 | Signing key and beta users: which key signs the Play version, and how the beta users move to it | Play Console declarations | Internal and closed tests work with either choice; Google allows the change only before the first open testing or production release. With Google's key, the default, every beta user has to export a backup, uninstall, install from Play and restore (§8, Moving the beta users to the Play version). |
 | Mark the GitHub releases of 3.25.0-beta1 and before as superseded | Version and build | Not a Play step, and a matter of minutes: do it as soon as 3.25.0-beta2 is published, so that nobody installs an older build without its fixes. |
+| Give the replaced speaker files keys of their own | Version and build | Not a Play step. Upstream replaced the three WeSpeaker files, the default among them, on 2026-12-07 under the same names. New installs work with them, but a voice saved before is not recognised once the model is downloaded again, so also not after the move of the beta users to the Play version (§8). Claude can do it, as for CAM++. |
 | Triage process for Report AI output emails | Placeholders | Reports arrive only once people use the app; have it working before paying users do. |
 | Lawyer review of the Terms of Use and licence-acceptance wording | Legal | The item itself says "before the paid launch"; the terms name no legal entity. Include the licence of Recap's own code (A16). |
 | Qualified review of the clinical and legal disclaimers | Legal | Needed per market before sale; the disclaimers already ship and are quoted in the Health form (A12). |
@@ -698,7 +694,7 @@ Not triaged here:
 | Guard against republishing an old build by re-running its run | Version and build | Accepted for now: only someone with access to the Actions page can re-run, and the release notes then name the old build's commit, digest and certificate. |
 | Optional: let CI attest the APK it publishes | Version and build | An extra proof of which workflow and commit a download came from; the check of the upload certificate (§1) already tells a genuine file from another. |
 | Watch sherpa-onnx v2.0.3 for regressions | Version and build | Ongoing; the fallback steps are written down. |
-| Measure what KleidiAI costs in size | Version and build | Only feeds `ACCELERATION_FINDINGS.md`. `gh` cannot authenticate in the review environment, but the public REST API (`api.github.com/repos/<owner>/<repo>/actions/jobs/<job_id>/logs`) returns job logs without it. Compare APK sizes only: no AAB has been built. |
+| Measure what KleidiAI costs in size | Version and build | Only feeds `ACCELERATION_FINDINGS.md`. `gh` cannot authenticate in the review environment, but the public REST API (`api.github.com/repos/<owner>/<repo>/actions/jobs/<job_id>/logs`) returns job logs without it. Compare APK sizes only: CI has built no AAB. |
 | Keep each release's native debug symbols | Version and build | A habit for every upload, starting with the first AAB (the artifact is kept 30 days); A19 step 8 covers the first. |
 | Target API 36: pre-launch report on tablets | Play Console declarations | targetSdk is already 36 (`app/build.gradle.kts`); what remains is reading the report after the first upload (A19). |
 | Target API 37 | Play Console declarations | Only when moving to targetSdk 37, which needs AGP 9.1.1+. From 3.23.0-beta1 it also covers Certificate Transparency and the order of the certificate check and the local network permission. |
@@ -709,7 +705,7 @@ Not triaged here:
 | Fix the ONNX Runtime licence URL (404) in `build_notices.py` | Legal | The committed `notices.txt` already has the text; needed before the next regeneration; Claude can do it. |
 | *Decision*: ask again for licence acceptance on downloads made before the gate | Legal | Only sideloaded installs can have such downloads; every Play install downloads through the gate. |
 | *Decision*: larger first-run summary model on phones with a lot of RAM | Product decisions | The current default works; this is tuning. |
-| *Decision*: Parakeet Ultra's pre-#4179 int8 files | Product decisions | An opt-in model that is never suggested; wait for the upstream re-export. |
+| *Decision*: Parakeet Ultra's int8 files | Product decisions | An opt-in model that is never suggested. The re-export this item waited for is there since 2026-12-24; what is left is a look on a phone before anybody recommends the model. |
 | *Decision*: keep KleidiAI on, restrict it, or turn it off | Product decisions | Needs the KleidiAI device checks first. |
 | *Decision*: suggest the opt-in models on first run | Product decisions | None is suggested today; needs quality and speed checks first. |
 | *Decision*: long press starts multi-select | Product decisions | Changes habits only for existing sideload users; Play users start fresh. |
@@ -834,6 +830,7 @@ unit tests, and the gates in A18 decide whether each works on a phone.
 | An interrupted model download goes on only while the server still offers the same file, and starts again otherwise | `9932aed`; tried with the app's own downloader against both model hosts (2026-12-25, not on a phone). Gate: P2-3. |
 | A meeting file is read as the same meeting by every part of the app, and a restore takes only meetings that Recap can list, open and delete again | `62e30b0`, `41f3214`, `292b0ce`. Gates: P0-9, P0-10, W3 and W4. |
 | The home list, its search, a restore and the reminders keep within fixed limits of memory, also with a very large library. The weekly digest made on the phone lists at most 300 meetings and 300 open items, and it and Follow-ups say so when there is too little memory. A star, a tick or a summary of a meeting too large for the memory fails, where it used to close Recap | `97ffd88`, `9c0d89b`, `d0fb3dd`, `e0f801f`, `1a9735a`, `e0fa15e`, `c84bd1b`, `bb9ea63`, `aa004b8`, `ceea2c0`. Gates: S1.4 and W3. Checks: 7.F3, 5.C11 and 6.L7. |
+| The Play bundle can be built, and holds only the two processor types Recap has engines for. Before, Gradle stopped; and with ML Kit's 32-bit libraries Play would have offered Recap to phones on which it transcribes nothing | `0b10202`. Found by building the bundle on a computer for the 16 KB item, and checked there on 2026-12-27. B1 is its first run in CI. |
 | A weekly digest or a list of action items too long for Android to hand over is refused with a message; Android could drop it without a word | `8e7e6d7`, `9ae8d2d`. Check: 7.F3 (the list of action items). |
 | Deleting a saved voice deletes all speech kept with it. Erasing a meeting also deletes what an unfinished save of its accuracy check or proposed names left, and its title in the home list's cache | `c5e7774`, `30d410f`, `9ce2a65`, `aefc073`. Check: 5.E5. |
 | An export or a backup replaces the file it is saved over, and Cancel at a backup's passphrase leaves that file as it was. An export or a share that takes more memory than there is says so, and an export of the whole library goes on with the other meetings | `b41c80a`, `5662a43`, `dfa4d6e`, `e2c1ff0`, `d857129`, `82ab397`. Gate: 7.F1. |
@@ -929,12 +926,17 @@ documentation and of the privacy policy are not in the table.
 | 013642d | Texts: the memory and the on-device work that a report of a recorded close names |
 | 82ab397 | Sharing: a message when there is no memory for it |
 | 631dcbe, ffabeee | Tests |
+| d19d7b0 | Privacy policy: the sentence on the network state names the network that was refused |
+| 8fffb78 | Follow-ups: a message when its calendar export could not read the items |
+| 0b10202 | The Play bundle: can be built, and only for the processor types Recap has engines for |
+| a66d73c | Tests |
 
 ### Resolved for 3.25.0-beta2 (ticked in section 11)
 
 | Item | Evidence |
 |---|---|
 | Bump `versionCode` to 121 and `versionName` to `3.25.0-beta2` (§11 Version and build) | `585e8ac`, a commit of its own on the merged code. |
+| Check the published security advisories of every library in the app (§11 Version and build) | Done 2026-12-27, with a second reader. No engine and no library has to be updated for this release; the one defect that reached the build, in the step that fetches the build's files, is replaced (`4e68a34`). What stays open needs a changed model file or concerns ML Kit's closed part: §11 has it. |
 | *Decision*: the weekly digest and the private endpoint (§11 Product decisions) | Made by the owner before the code was written: the digest goes to the endpoint only at a tap (`cca7dee`, `af7d724`). Its gate is 7.F2. |
 
 ### Fixed in code for 3.25.0-beta1 (phone gates open)

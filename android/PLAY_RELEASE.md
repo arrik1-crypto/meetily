@@ -303,7 +303,14 @@ as an update. Run workflow (workflow_dispatch) appears in
 the Actions UI only once `release-android.yml` is on the repository's
 default branch, and `main`, the upstream desktop app, does not have it.
 
-The workflow has never run in CI, so no AAB has been built there yet.
+The workflow has never run in CI, so no AAB has been built there yet. On
+2026-12-27 its two Gradle runs and its checks of the AAB and the APKs ran
+on a computer with the code of 3.25.0-beta2, and the steps of its sign job
+ran there on the files they made, with a throwaway key. That first try
+found that no bundle could be built: Gradle stopped with "Sequence
+contains more than one matching element", because the APKs are split by
+processor type. `0b10202` cures it, so a dry run on any commit before it
+would fail.
 Push a tag for a dry run (on the 3.25.0-beta2 commit, once its branch
 build is green) well before the first upload and read the
 whole log: `bundleRelease -PuncompressedNativeLibs`, the JNI export
@@ -1589,7 +1596,12 @@ the release page and wherever they found Recap. For each phone:
 5. Install Recap from Play, tap Restore under Settings → Data, choose the
    file, and compare the number of meetings in the message with the old
    phone's list.
-6. Enter the settings again and download the models again.
+6. Enter the settings again and download the models again. If the beta
+   phone had downloaded one of the ResNet speaker models (the default is
+   one) before 7 December 2026, the voices saved on it are not recognised
+   with the file that is served now (section 11, Version and build):
+   delete each voice and save it again, or choose another speaker model,
+   import a recording, choose the first model again and import once more.
 
 The backup carries the meetings with their transcripts, notes, summaries,
 recordings, photos and attachments, and the saved voices with the speech
@@ -1830,9 +1842,35 @@ Work through it before the first targetSdk 36 upload to any track.
   one: sending to it after Save, and the weekly digest (5.F1, 5.F4, 7.F2);
   without a server these three need a written decision. Nothing in
   3.25.0-beta2 has run on a phone.
-- [ ] Check the published security advisories of every library in the app
-  (section 8, step 2) for this release, and write the date and the result
-  here. The engines and libraries are those of 3.25.0-beta1.
+- [x] Check the published security advisories of every library in the app
+  (section 8, step 2) for this release (done 2026-12-27 in osv.dev,
+  nvd.nist.gov, the projects' own advisory pages and the notes of their
+  newer releases; a second reader then tried to refute every result). The
+  engines and libraries are those of 3.25.0-beta1, and none of them has to
+  be updated for this release:
+  - Android libraries: no published advisory concerns one of the 83 in the
+    app at its version.
+  - Build tools and workflow actions: one defect reached this build, in the
+    step that fetches the build's files for the sign and publish jobs. It
+    is replaced (`4e68a34`; section 2). The other advisories concern uses
+    this build does not have.
+  - llama.cpp, whisper.cpp, sherpa-onnx with ONNX Runtime, KleidiAI and
+    nlohmann/json: what is published is fixed in the versions used, is
+    about parts that the app does not build or never calls, or needs a
+    model file that somebody has changed. Models come over https from
+    their publishers and are not compared with a stored checksum (the item
+    on the model pins, below), so the last kind stays open until they are.
+  - ML Kit's text recognition: 16.0.1 is the newest bundled version. Its
+    native part is closed source and was built in August 2024, so later
+    fixes of the open-source parts inside it are missing. Nothing
+    published suggests that a photo reaches one of those defects, but only
+    Google can rule it out.
+
+  To take up later: a sherpa-onnx release with ONNX Runtime 1.28.3 or
+  newer, and at the next engine update llama.cpp v1.2.0 or newer with the
+  whisper.cpp that goes with it. At every release, look for a newer bundled
+  text recognition, and ask nvd.nist.gov as well as osv.dev: for the build
+  tools it had many records that osv.dev lacked.
 - [ ] Once 3.25.0-beta2 is published, mark the GitHub releases of
   3.25.0-beta1 and before as superseded (section 8, Moving the beta users
   to the Play version).
@@ -2173,7 +2211,9 @@ Work through it before the first targetSdk 36 upload to any track.
   and never upload its bundle) well before the first upload: neither
   `bundleRelease -PuncompressedNativeLibs` nor `check_jni_exports.py` on
   an `.aab` has ever run in CI, and from 3.23.0-beta1 neither has the
-  sign job's bundle signing. The 3.25.0-beta2 commit has both engine
+  sign job's bundle signing. On a computer all three ran on 2026-12-27
+  (section 2), which is how the bundle build was found broken and
+  repaired (`0b10202`). The 3.25.0-beta2 commit has both engine
   digests (recorded in `6f31aef`; on an earlier commit the run stops at
   its first check) and is the build the phone checks run on. From the first
   AAB, check that both ABIs
@@ -2368,15 +2408,18 @@ Work through it before the first targetSdk 36 upload to any track.
   `libonnxruntime.so` is aligned below 16 KB. From 3.22.0-beta1 the
   release workflow also fails if any arm64-v8a or x86_64 `.so` in the AAB
   or APKs, ML Kit's included, has a LOAD `p_align` below 0x4000, or if
-  either ABI is missing (`scripts/check_16kb_alignment.py`). 32-bit `.so`
-  files that an AAR brings into the bundle are listed in that log but
-  not checked: read the list, since a 32-bit ABI in the AAB would make
-  Play offer the app to 32-bit devices that have no `libmeetily_native`.
-  What remains here: the AAB stores the libraries uncompressed
-  (`-PuncompressedNativeLibs`), so also check the 16 KB zip alignment of
-  the `.so` entries in the APKs generated from it (bundletool
-  `build-apks`, then `zipalign -c -P 16 -v 4` on each split, or Play
-  Console's App bundle explorer). The 3.21.0-beta1 sideload APK
+  either ABI is missing (`scripts/check_16kb_alignment.py`). ML Kit also
+  brings 32-bit libraries. From 3.25.0-beta2 the bundle is built for
+  arm64-v8a and x86_64 only (`0b10202`), so they stay out, and
+  `check_jni_exports.py` fails when an AAB holds another ABI without
+  `libmeetily_native`: Play would offer the app to devices on which it
+  transcribes nothing. The AAB stores the libraries uncompressed
+  (`-PuncompressedNativeLibs`), so the APKs that Play makes from it need
+  the 16 KB zip alignment too. On 2026-12-27 a bundle built on a computer
+  passed that: bundletool 1.18.0 made the APKs for Android 8.0, 14 and 16,
+  and `zipalign -c -P 16 -v 4` passed on every one. What remains here: the
+  same look at the bundle that CI builds (or at Play Console's App bundle
+  explorer). The 3.21.0-beta1 sideload APK
   (arm64 only, libraries compressed) already had every LOAD segment at
   0x4000.
 - [ ] Fill the model pins (roadmap item B55, not part of this batch):
@@ -2386,8 +2429,8 @@ Work through it before the first targetSdk 36 upload to any track.
   machine with network access, and check that every catalogue URL still
   resolves. Include the five Batch 3 keys (`parakeet-ultra`,
   `gemma4-e2b-qat`, `gemma4-e4b-qat`, `qwen35-2b`, `qwen35-4b`); the
-  script's parser already finds them. Pin `parakeet-ultra` only after the
-  decision on its pre-#4179 files (Product decisions below).
+  script's parser already finds them. For `parakeet-ultra` see also the
+  decision on its files (Product decisions below).
   For the same pass, the digests Batch 5 collected (confirm each
   independently before pinning):
   - `campplus-zh-en-v2`: sha256
@@ -2419,13 +2462,32 @@ Work through it before the first targetSdk 36 upload to any track.
     (11,845,274), `joiner.int8.onnx`
     `8a71aaccfdba3d451775507a889afd2257d2e754463fd81095a8c8f290f924c2`
     (6,355,277); `tokens.txt` is 93,939 bytes. These are the pre-#4179
-    files: pinning them now pins the pre-fix int8.
+    files, no longer served since 2026-12-24 (below).
   - `english-mfa-v3.0.0` (the word re-timing model, Batch 7;
     `AlignerModels.ALL[0].sha256`, left unset): sha256
     `c59a15b750cdf1cc77073d05264fc9b502e0ebfc6b39c24016c74b4ae93a1e54`
     (48,540,205 bytes, `english-mfa-v3.0.0.tar.bz2` in the sherpa-onnx
     fa-models release, read 2026-11-23). The model hashes script does
     not know this catalogue yet; add it there, or pin it by hand.
+
+  Read again on 2026-12-27: upstream has replaced five of these files under
+  the same names, so their digests above are out of date: the three
+  WeSpeaker files (2026-12-07), `english-mfa-v3.0.0` (2026-12-04, now
+  48,529,641 bytes) and the encoder of `parakeet-ultra` (2026-12-24,
+  commit 4b0343ca, now 653,312,951 bytes). Collect every digest anew just
+  before pinning: a download that does not match its pin is refused.
+- [ ] Give the replaced speaker files keys of their own. On 2026-12-07
+  upstream put new files under the old names for the three WeSpeaker
+  models (`resnet34-en`, the default, `resnet152-en` and `resnet293-en`).
+  A new install works with them, and in a trial on a computer with 17
+  recordings they told people apart better than the earlier ones. But a
+  voice saved with an earlier file is not recognised once the model is
+  downloaded again: on a new phone, after a restore, and so also when the
+  beta users move to the Play version (section 8, which has the way out).
+  Nothing in the app tells the user. The cure is the one
+  used for CAM++ (`campplus-zh-en-v2`): new keys in `DiarizationModels`,
+  after which Recap works the saved voices out anew from the speech kept
+  with them. Not part of 3.25.0-beta2.
 
 ### Play Console declarations
 
@@ -2920,8 +2982,14 @@ Work through it before the first targetSdk 36 upload to any track.
   still at commit 402e1190 (lastModified 2026-11-07), and a Hugging Face
   search found no newer csukuangfj export. Before recommending Ultra,
   wait for a re-export (or check the asr-models GitHub release tarball),
-  then pin that revision (the current files' digests are under Version
-  and build).
+  then pin that revision (the digests are under Version and build).
+  Read again on 2026-12-27: the re-export is there. Commit 4b0343ca of
+  2026-12-24 replaced the encoder, and in the new file the 24 depthwise
+  and the 5 subsampling convolutions are in float32, as #4179 has them (in
+  the file of 2026-11-07 they were int8). New downloads get it; an install
+  with the old file keeps that one until the model is deleted and
+  downloaded again. What is left to decide: whether to recommend Ultra,
+  after a look on a phone.
 - [ ] *Decision*, after the KleidiAI device checks below: keep KleidiAI
   on, restrict it to `:native-v82`, or turn it off on arm64
   (`GGML_CPU_KLEIDIAI` in `CMakeLists.txt`). It requantises Q6_K weights
@@ -6294,7 +6362,11 @@ Accessibility:
   has never run), and an earlier "~26 MB at 3.16.0-beta1" figure here
   had no traceable source: record the size from the first
   release-android.yml run, whose `check_jni_exports.py` step prints
-  per-ABI totals for the `.aab`. Play splits per-device. 3.17.0-beta1 adds about 0.9 MB for the bundled Silero
+  per-ABI totals for the `.aab`. Until then: a bundle built on a computer
+  from the code of 3.25.0-beta2 (2026-12-27) has about 76 MB. Play splits
+  per device: bundletool puts the download for an arm64 phone at about
+  26 MB, and what it installs is about 62 MB, since the libraries stay
+  uncompressed. 3.17.0-beta1 adds about 0.9 MB for the bundled Silero
   speech detector, 48 KB for its self-test clip, a few KB of native code,
   and an as yet unmeasured amount for KleidiAI in the arm64 libraries
   (section 11 has the CI comparison). 3.19.0-beta1 adds about 1.2 MB of
