@@ -6,7 +6,7 @@ _Effective date: [effective date — set before publishing, and match
 <!-- This page and the in-app policy (privacy_policy_body in
      android/app/src/main/res/values/strings.xml) must say the same thing.
      Change both together. The app's copy may have at most 32,767 bytes
-     (31,179 at 3.25.0-beta2): Android's build tool puts the words
+     (31,350 at 3.25.0-beta2): Android's build tool puts the words
      STRING_TOO_LARGE in place of a longer one, and the build still
      succeeds. -->
 
@@ -21,9 +21,10 @@ how to delete it.
 - Your meetings stay on your phone unless you send them somewhere: by sharing
   or exporting, by switching to Android's speech service, or by connecting an
   AI endpoint.
-- Two things use the network without your meeting content: model downloads
-  you ask for, and diagnostics that Google's ML Kit (which reads text in
-  photos) sends to Google.
+- Unless you connect an AI endpoint, Recap itself uses the network for two
+  things only, without your meeting content: model downloads you ask for,
+  and diagnostics that Google's ML Kit (which reads text in photos) sends to
+  Google.
 
 ## What is stored on your phone
 
@@ -45,11 +46,11 @@ All of this is kept in Recap's private storage, which other apps cannot read:
   setting on again before then; if Recap is closed before it can remove the
   recording, it does so the next time it starts or runs its daily job. Some
   recordings stay even so, and are in backups, until you delete them or
-  automatic clean-up, if you turn it on, removes them: one in which no words
-  were recognised, unless a later transcription finds some; one whose
-  transcript is incomplete, unless you continue it to its end; every
-  recording you import; and every recording made while Keep meeting audio
-  was on.
+  automatic clean-up, if you turn it on, removes them (Deleting your data
+  says which it leaves): one in which no words were recognised, unless a
+  later transcription finds some; one whose transcript is incomplete, unless
+  you continue it to its end; every recording you import; and every
+  recording made while Keep meeting audio was on.
 - Files you import: a recording, the sound of a video (only the sound is
   kept when it can be taken out on the phone; otherwise the whole file),
   or a WebVTT or SRT transcript of up to 4 MB, which becomes a meeting
@@ -99,11 +100,10 @@ All of this is kept in Recap's private storage, which other apps cannot read:
   and deleted when the restore ends, or at the next start if Recap was
   closed during it. The alarms Recap sets with Android for reminders also
   carry a fingerprint of the task, not its text.
-- Reports of the last three crashes or unexpected closes, with Android's record
-  of a native crash where there was one. Each is deleted the first time Recap
-  starts once the date it was saved, by the phone's clock, is 30 days or
-  more before or after the phone's clock, so one saved while the clock was
-  set ahead can stay up to about 60 days.
+- Reports of the last three crashes or unexpected closes, with Android's
+  record of a native crash where there was one. Each is deleted the first
+  time Recap starts after 30 days by the phone's clock (up to about 60 days
+  if the clock was set ahead when it was saved).
 - A list of your meetings, so that the home screen, the Storage screen, the
   weekly digest and the pre-meeting brief open quickly: for each meeting its
   title (at most 300 characters of it), date, star, tags (at most 100), the
@@ -137,12 +137,12 @@ files.
 
 Restoring a backup that is not encrypted always asks first, because Recap
 cannot tell who made such a file or whether it was changed. A restore writes
-recordings, photos and attached files only for the meetings it restores,
-and, for a meeting on the phone that you keep as it is, the ones its own
-copy names that are missing from the phone. A file that belongs to a meeting
-on the phone is replaced only if you choose to replace that meeting with the
-backup's copy. Files in the backup that none of these meetings names are
-left out.
+recordings, photos and attached files only for the meetings it restores. For
+a meeting on the phone that you keep as it is, it only brings back files of
+that meeting that are missing from the phone. A file that belongs to a
+meeting on the phone is replaced only if you choose to replace that meeting
+with the backup's copy. Files in the backup that belong to none of these
+meetings are left out.
 
 ## Transcription
 
@@ -247,12 +247,12 @@ not running; at an address on your network, a different device can answer
 when the phone is on another network. Recap sends to an address on your
 network only while the phone is on a network you confirmed for it, and sends
 nothing on any other network. If Recap could not tell which network the
-phone was on when you confirmed, it also sends whenever it cannot tell. It
-tells networks apart by their address ranges, gateways and connection type,
-for IPv4 and IPv6 (see Permissions). That guards against sending on the
-wrong network by mistake, but many home routers use the same addresses out
-of the box, and a network set up to copy yours looks the same. Only https
-can show who answers.
+phone was on when you confirmed, it also sends at other times when it cannot
+tell. It tells networks apart by their address ranges, gateways and
+connection type, for IPv4 and IPv6 (see Permissions). That guards against
+sending on the wrong network by mistake, but many home routers use the same
+addresses out of the box, and a network set up to copy yours looks the same.
+Only https can show who answers.
 
 For a server you run yourself, entered by its IP address on your network or
 as localhost, with a certificate of its own, save the address as https. If
@@ -302,13 +302,15 @@ how much memory Recap was using and how much memory the phone has; for a
 native crash (Android 12 and later), Android's full crash record is kept
 with it on the phone, and only a summary of the error and where it happened
 goes into the report. Recap never sends it, and deletes it the first time it
-starts once the date it was saved is 30 days or more before or after the
-phone's clock (up to about 60 days for a report saved while the clock was
-set ahead). On the next launch you can share it through your own share
-sheet, to whoever you choose, or decline. Settings → Report a bug opens a
-bug report in your own share sheet with the app and Android versions, the
-phone model and processor type, and the time; when a crash report is stored,
-it first asks whether to attach it, and shows the date it was saved.
+starts after 30 days (up to about 60 days if the phone's clock was set ahead
+when the report was saved). On the next launch you can share it through your
+own share sheet, to whoever you choose, or decline.
+
+Settings → Report a bug opens a bug report in your own share sheet with the
+app and Android versions, the phone model and processor type, and the time;
+when a crash report is stored, it first asks whether to attach it, and shows
+the date it was saved.
+
 Separately, if your phone shares usage and diagnostics with Google, Android
 may report crashes and freezes of any app, Recap included, to Google Play.
 Google Play then shows statistics and error reports to the developer, with
@@ -336,12 +338,13 @@ your next share, until you erase the meeting or remove a passage from it, or
 until Recap starts again more than an hour later.
 
 Exports of every kind (Markdown, PDF, Word, subtitles, action items as a
-calendar file, and your whole library as Markdown files in a folder) are
-written only to a file or folder you pick in Android's picker, and Recap
-sends them nowhere. If you pick a location backed by a cloud service, that
-provider's own terms apply. For a library export, Recap keeps access to the
-folder you picked only while the export runs; if Android stops Recap during
-an export, Recap gives the access back the next time it starts.
+calendar file, several meetings as a zip file, and your whole library as
+Markdown files in a folder) are written only to a file or folder you pick in
+Android's picker, and Recap sends them nowhere. If you pick a location
+backed by a cloud service, that provider's own terms apply. For a library
+export, Recap keeps access to the folder you picked only while the export
+runs; if Android stops Recap during an export, Recap gives the access back
+the next time it starts.
 
 ## No analytics, ads or accounts
 
@@ -363,6 +366,9 @@ bug reports).
   as a webinar. Android asks each time, and only the audio is captured, never
   the screen.
 - **Calendar (optional):** read-only, as described below.
+- **Fingerprint or face:** for the app lock, if you turn it on (see
+  Security). Android does the check, and Recap learns only whether it
+  passed.
 - **Notifications:** recording, transcription, summary, clear-voice, passage
   removal, word re-timing and download progress, notices of waiting work,
   playback controls, reminders, meeting nudges, and storage clean-up notices
@@ -437,9 +443,11 @@ meeting deleted after it was put right is kept until 30 days after that
 date. Deleting a meeting also cancels its reminders and removes any of its
 reminder notifications that are showing, which are not shown again if you
 restore it; Android's own notification history, if you turned it on, is kept
-by Android. Discard, on the recording screen, erases the recording at once,
-with its transcript and notes and any photos and files you attached to it
-while it ran; it does not go to Recently deleted. You can also remove only a
+by Android.
+
+Discard, on the recording screen, erases the recording at once, with its
+transcript and notes and any photos and files you attached to it while it
+ran; it does not go to Recently deleted. You can also remove only a
 meeting's audio and keep its transcript, from the meeting's menu or from
 Settings → Data → Storage and clean-up. That Storage screen also deletes
 downloaded models you no longer use, and can turn on automatic clean-up:
@@ -450,13 +458,16 @@ leaves starred and recently changed meetings alone. When it removes only
 audio, it also leaves recordings in which no words were recognised or whose
 transcript is incomplete. Erasing a meeting or removing its audio also
 deletes its clear-voice copy, and the copy can be deleted on its own from
-the player. Remove passage, in a transcript line's menu, deletes the words
-of the stretch you choose and, on the phone, replaces the recording with a
-copy in which that stretch is silent; the earlier recording, clips cut from
-it and its clear-voice copy are deleted. Summaries, the title, notes, action
-items, answers and chapter titles made before are not rewritten, so they may
-still mention that stretch until you generate them again, edit or delete
-them. Recordings, photos and attached files left behind by work that was cut
+the player.
+
+Remove passage, in a transcript line's menu, deletes the words of the
+stretch you choose and, on the phone, replaces the recording with a copy in
+which that stretch is silent; the earlier recording, clips cut from it and
+its clear-voice copy are deleted. Summaries, the title, notes, action items,
+answers and chapter titles made before are not rewritten, so they may still
+mention that stretch until you generate them again, edit or delete them.
+
+Recordings, photos and attached files left behind by work that was cut
 short, for example when Android closed Recap during an import, are deleted
 automatically. A copy that was not finished goes the next time Recap starts.
 A recording copied in whole for an import that was cut off before it became
@@ -468,14 +479,15 @@ work or the note of a passage being removed cannot be read, they stay,
 because Recap cannot tell what they still belong to. Until they go, a backup
 can include them. Files copied in for imports that wait in the queue are not
 leftovers: they stay until the import has run or is cancelled or, if Recap
-lost track of one, until you uninstall the app. Saved voices are deleted,
-with the speech kept of them, under Settings → Voice profiles; if Recap
-cannot delete all of it, it says so and offers to try again. Downloaded
-models can also be deleted from their lists in Settings. To remove
-everything, uninstall the app: Android's Manage space button for Recap opens
-Recap's Storage screen rather than clearing all of its data. Copies you
-exported or shared, and anything sent to a speech service or AI endpoint,
-are outside Recap and have to be deleted there.
+lost track of one, until you uninstall the app.
+
+Saved voices are deleted, with the speech kept of them, under Settings →
+Voice profiles; if Recap cannot delete all of it, it says so and offers to
+try again. Downloaded models can also be deleted from their lists in
+Settings. To remove everything, uninstall the app: Android's Manage space
+button for Recap opens Recap's Storage screen rather than clearing all of
+its data. Copies you exported or shared, and anything sent to a speech
+service or AI endpoint, are outside Recap and have to be deleted there.
 
 ## Security
 
@@ -492,18 +504,21 @@ soon as you leave it, but its picture in the recent-apps view may still show
 the last page, since hiding content covers Recap's own screens only. Turning
 the app lock or screenshot hiding off asks for your fingerprint, face or
 screen lock first. Notification buttons that pause or end work need the
-phone unlocked when tapped on its lock screen (see Permissions). From
-Android 10, other apps cannot capture the audio Recap plays, for example
-with a screen recorder that records sound; Android's own features such as
-Live Caption still work. On Android 13 and later, text you copy with the
-selection toolbar's Copy from a meeting's summary, an Ask your library
+phone unlocked when tapped on its lock screen (see Permissions).
+
+From Android 10, other apps cannot capture the audio Recap plays, for
+example with a screen recorder that records sound; Android's own features
+such as Live Caption still work. On Android 13 and later, text you copy with
+the selection toolbar's Copy from a meeting's summary, an Ask your library
 answer, the weekly digest or the pre-meeting brief, and a Report AI output
 report that Recap copies because no email app could open it, is marked as
 sensitive, so the clipboard preview hides it; other text you copy, and text
-copied with a keyboard shortcut, is not marked. Every AI endpoint is checked
-against your Local-only AI setting before anything is sent, a plain http
-address is used only once you have confirmed it (see AI summaries and
-questions), and model files are only accepted over https.
+copied with a keyboard shortcut, is not marked.
+
+Every AI endpoint is checked against your Local-only AI setting before
+anything is sent, a plain http address is used only once you have confirmed
+it (see AI summaries and questions), and model files are only accepted over
+https.
 
 ## Children
 
