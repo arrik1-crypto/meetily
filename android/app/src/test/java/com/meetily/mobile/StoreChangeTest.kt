@@ -290,7 +290,10 @@ class StoreChangeTest {
         assertTrue(
             page.contains(
                 "                mainHandler.post {\n" +
+                    "                    removingAudio = false\n" +
                     "                    if (!gone) audioStays(id, name, copy, resumeMs)\n" +
+                    "                    // For an edit no save could store meanwhile: kept quiet until now.\n" +
+                    "                    saveAgain()\n" +
                     "                    Toast.makeText(app, said,"
             )
         )
@@ -336,15 +339,17 @@ class StoreChangeTest {
     }
 
     /**
-     * What Remove audio on the meeting's page rests on: one save thread,
-     * and on it first the note, then the page's own save, then the removal,
-     * which deletes the file only once the stored meeting has let go of it.
+     * What Remove audio on the meeting's page rests on: one save thread for
+     * all of them, and on it first the note, then the page's own save, then
+     * the removal, which deletes the file only once the stored meeting has
+     * let go of it.
      */
     @Test
     fun theStepsOfARemovalOnThePageKeepTheirOrder() {
         val screen = source("MeetingDetailActivity.kt")
         assertTrue(
-            screen.substringAfter("private val SYNC_EXECUTOR").substringBefore("}")
+            // Eight spaces: the companion's, not one for each screen.
+            screen.substringAfter("\n        private val SYNC_EXECUTOR", "").substringBefore("}")
                 .contains("java.util.concurrent.Executors.newSingleThreadExecutor {")
         )
         val removing = screen.substringAfter("    private fun confirmRemoveAudio(").substringBefore("\n    }\n")
@@ -354,7 +359,9 @@ class StoreChangeTest {
             "            current.audioFile = null\n",
             "            persist(current)\n",
             "            SYNC_EXECUTOR.execute {\n",
-            "                val released = store.mutateIf(id) { stored ->\n",
+            "                val released = store.mutateIf(id) { stored ->\n" +
+                "                    if (stored.audioFile == name) {\n" +
+                "                        stored.audioFile = null\n",
             "                if (gone) {\n                    AudioRemoval.deleteFiles(app, name, copy)\n"
         ).map(removing::indexOf)
         assertTrue("$steps", steps.first() >= 0 && steps == steps.sorted())
@@ -362,9 +369,10 @@ class StoreChangeTest {
     }
 
     /**
-     * A save of the page works on a copy, what could not be stored is not
-     * the base of the next one, and neither a rotation nor a close leaves a
-     * waiting one behind.
+     * A save of the page works on a copy, on the one save thread, what
+     * could not be stored is not the base of the next one, one asked for
+     * meanwhile follows, and neither a rotation nor a close leaves typed
+     * text or a waiting save behind.
      */
     @Test
     fun aPagesSaveLosesNothingThatIsEditedMeanwhile() {
@@ -373,10 +381,19 @@ class StoreChangeTest {
         for ((start, line) in listOf(
             "    private fun startSync() {" to
                 "        val ours = com.meetily.mobile.data.MeetingMerge.snapshot(m)\n",
+            "    private fun startSync() {" to
+                "        SYNC_EXECUTOR.execute {\n            pending.task.run()\n",
             "    private fun completeSync(" to
                 "        val summaryChanged = merged != null && adoptSynced(pending.ours, merged)\n",
+            "    private fun completeSync(" to
+                "        if (syncWanted || summaryDoneWanted || offerReviewsWanted) startSync()",
+            "    private fun flushSync() {" to
+                "        while (true) {\n            val pending = pendingSync ?: return\n" +
+                "            completeSync(pending)\n        }",
             "    private fun adoptSynced(" to
                 "        if (m.audioFile == ours.audioFile && m.audioFile != merged.audioFile) {\n",
+            "    override fun onPause() {" to
+                "        if (isFinishing) loadModel?.close()\n        saveEdits()\n",
             "    override fun onPause() {" to
                 "        if (isFinishing) {\n            flushSync()\n" +
                 "        } else if (isChangingConfigurations && syncWanted) {\n" +

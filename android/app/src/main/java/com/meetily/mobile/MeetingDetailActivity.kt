@@ -130,6 +130,9 @@ class MeetingDetailActivity : AppCompatActivity() {
     /** The title a model wrote on this screen (maybeAutoTitle), while it stands. */
     private var modelTitle: String? = null
 
+    /** The last title Recap gave this meeting by itself on this screen (maybeAutoTitle). */
+    private var givenTitle: String? = null
+
     // --- Summary generation (owned by SummaryService) -----------------------
 
     private var summaryService: SummaryService? = null
@@ -394,6 +397,12 @@ class MeetingDetailActivity : AppCompatActivity() {
     private var summaryDoneWanted = false
     private var offerReviewsWanted = false
 
+    /** Whether the last save could not store an edit, and what was told of it (saveMissed). */
+    private val unsaved = UnsavedEdits()
+
+    /** Between a confirmed Remove audio and its answer, which says so itself when nothing could be stored. */
+    private var removingAudio = false
+
     /** The screen has just read the file, so the next onStart has nothing to fetch. */
     private var skipStartSync = false
 
@@ -538,6 +547,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         } catch (_: Exception) {
             null
         }
+        if (merged == null) saveMissed(pending.ours) else unsaved.settled()
         val summaryChanged = merged != null && adoptSynced(pending.ours, merged)
         if (pending.summaryDone) finishSummaryUi(reveal = summaryChanged)
         // A screen being rotated away leaves the offer to the new one (attachOnStart).
@@ -545,6 +555,38 @@ class MeetingDetailActivity : AppCompatActivity() {
             offerPendingReviews()
         }
         if (syncWanted || summaryDoneWanted || offerReviewsWanted) startSync()
+    }
+
+    /**
+     * The save of [ours] brought nothing back. Without an edit in it, or
+     * with the meeting deleted meanwhile, there was nothing to store.
+     * Otherwise the edit is on this screen alone, and the user is told
+     * (UnsavedEdits), unless another save is to come: its end decides.
+     */
+    private fun saveMissed(ours: Meeting) {
+        val base = syncBase
+        if (base == null || ours == base || !store.exists(ours.id)) {
+            unsaved.settled()
+            return
+        }
+        val tell = unsaved.failed(
+            byUser = UnsavedEdits.byUser(ours, base, givenTitle),
+            // A removal asks for one more when it ends (confirmRemoveAudio).
+            again = syncWanted || summaryDoneWanted || offerReviewsWanted || removingAudio,
+            going = isFinishing || isDestroyed || isChangingConfigurations
+        )
+        val said = when (tell) {
+            UnsavedEdits.Tell.NOTHING -> return
+            UnsavedEdits.Tell.STILL_HERE -> R.string.storage_change_not_saved
+            UnsavedEdits.Tell.LOST -> R.string.storage_changes_lost
+        }
+        // The application's: this screen may be gone by now.
+        Toast.makeText(applicationContext, said, Toast.LENGTH_LONG).show()
+    }
+
+    /** One more save for an edit the last one could not store. A save still running carries it. */
+    private fun saveAgain() {
+        if (unsaved.saveFailed && pendingSync == null) requestSync()
     }
 
     /**
@@ -1876,6 +1918,9 @@ class MeetingDetailActivity : AppCompatActivity() {
         // to the end on the worker the next screen opened reads on.
         if (isFinishing) loadModel?.close()
         saveEdits()
+        // An edit the last save could not store is lost with this screen,
+        // now or while it is away. There may be room for it again.
+        saveAgain()
         // The next screen for this meeting (a rotation, or the meeting opened
         // again) reads the file on SYNC_EXECUTOR (MeetingLoadModel.open). A
         // save asked for while another was running is only marked
@@ -1943,6 +1988,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         )
         if (offline.isNotBlank()) {
             m.title = offline
+            givenTitle = offline
             titleView.text = offline
             persist(m)
         }
@@ -1973,6 +2019,7 @@ class MeetingDetailActivity : AppCompatActivity() {
                             if (isFinishing || isDestroyed) return@runOnUiThread
                             if (m.title != startedFrom) return@runOnUiThread
                             m.title = generated
+                            givenTitle = generated
                             modelTitle = generated
                             titleView.text = generated
                             persist(m)
@@ -3273,6 +3320,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             // process does not live to finish is finished at the next start
             // (AudioRemoval.settlePending).
             SYNC_EXECUTOR.execute { AudioRemoval.willRemove(app, name) }
+            removingAudio = true
             current.audioFile = null
             // Nothing can continue the transcript now; it keeps what it has.
             current.transcriptResumeMs = null
@@ -3323,7 +3371,10 @@ class MeetingDetailActivity : AppCompatActivity() {
                     else -> R.string.storage_audio_removed
                 }
                 mainHandler.post {
+                    removingAudio = false
                     if (!gone) audioStays(id, name, copy, resumeMs)
+                    // For an edit no save could store meanwhile: kept quiet until now.
+                    saveAgain()
                     Toast.makeText(app, said, if (gone) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
                 }
             }
