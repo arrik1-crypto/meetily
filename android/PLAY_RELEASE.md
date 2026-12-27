@@ -1662,32 +1662,31 @@ strongest conversion line this app has.
   crash logs and more identifiers to what the Data safety form declares,
   which today is only ML Kit's diagnostics (section 4). Instead the app
   captures crashes to a local file and, on next launch, offers the user a
-  share-sheet report ("Recap crashed last time — share the report?"); on
-  Android 11 and later it also reads Android's own exit records
-  (ApplicationExitInfo) at launch, so native crashes in the
-  whisper/llama/sherpa libraries, ANRs and memory kills become the same
-  kind of local report (offered as "Recap stopped unexpectedly last
-  time"), with a decoded native backtrace (Android 12+) and the job and
-  model that were running (set with `setProcessStateSummary` around model
-  loads: job kind, model key and RAM size only). A "Report a bug" entry
-  in Settings does the same on demand. Reports move only when the user
-  sends them, so the data-safety form is unaffected. From 3.23.0-beta1
-  a report, with any native crash record saved beside it, is deleted at
-  the first start once the date in its name (the phone's clock when it
-  was written) is 30 days or more before the phone's clock, or 30 days
-  or more after it (at most three are kept, as before), and one past
-  that is no longer offered at launch. A report written while the clock
-  was ahead by less than 30 days can stay up to about 60 days, and stays
-  the newest until then; when a report dated ahead is removed, an older
-  crash the user was already asked about can be offered once more. Report a bug asks first
-  when a report is stored ("Attach the last crash report?", with the
-  date it was saved: Attach, Don't attach or Cancel); without the
-  report the draft holds only the app version (from 3.25.0-beta2 followed
-  by the first seven digits of the commit a CI build was made from),
-  Android version, phone maker and model, the ABI and the time. So a user's
-  bug report carries a crash trace only when they chose to attach it, and a
-  crash older than 30 days cannot be asked for any more: ask for the report
-  soon after the crash.
+  share-sheet report ("Recap crashed last time"); on Android 11 and later
+  it also reads Android's own exit records (ApplicationExitInfo) at
+  launch, so native crashes in the whisper/llama/sherpa libraries, ANRs
+  and memory kills become the same kind of local report (offered as "Recap
+  stopped unexpectedly last time"), with a decoded native backtrace
+  (Android 12+) and the job and model that were running (set with
+  `setProcessStateSummary` around model loads: job kind, model key and RAM
+  size only). A "Report a bug" entry in Settings does the same on demand.
+  Reports move only when the user sends them, so the data-safety form is
+  unaffected. From 3.23.0-beta1 a report, with any native crash record
+  saved beside it, is deleted at the first start once the date in its name
+  (the phone's clock when it was written) is 30 days or more before the
+  phone's clock, or 30 days or more after it (at most three are kept, as
+  before), and one past that is no longer offered at launch. A report
+  written while the clock was ahead by less than 30 days can stay up to
+  about 60 days, and stays the newest until then; when a report dated
+  ahead is removed, an older crash the user was already asked about can be
+  offered once more. Report a bug asks first when a report is stored
+  ("Attach the last crash report?", with the date it was saved: Attach,
+  Don't attach or Cancel); without the report the draft holds only the app
+  version (from 3.25.0-beta2 followed by the first seven digits of the
+  commit a CI build was made from), Android version, phone maker and
+  model, the ABI and the time. So a user's bug report carries a crash
+  trace only when they chose to attach it, and a crash older than 30 days
+  cannot be asked for any more: ask for the report soon after the crash.
 - **Bundled SDKs that send data to Google**: only ML Kit text recognition
   (diagnostics, as declared in section 4). AndroidX emoji2, which
   appcompat pulls in, asks Google Play services on the phone for an emoji
