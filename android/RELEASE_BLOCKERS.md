@@ -1,15 +1,16 @@
 # Release blockers: Recap 3.25.0-beta2
 
-Dated 2026-12-26. This file sorts the owner checklist in
+Dated 2026-12-27. This file sorts the owner checklist in
 [PLAY_RELEASE.md](PLAY_RELEASE.md) section 11 by what blocks the first
 Google Play submission. It reflects **3.25.0-beta2** (versionCode 121): the
 fixes of a security and privacy review of 3.25.0-beta1, made in six lanes
 (meeting files, backups and voices; exports, picked files and the lock
 screen; AI engines, network and downloads; texts, signing and reports; AI
 replies and names; imports), each checked by somebody other than its
-author. The lanes are merged on this branch (`587e219`), the version bump
-is its own commit (`585e8ac`), and the commits are in D. It changes no
-engine, library, model, permission or workflow. Its
+author. The lanes are merged on this branch (`587e219`), and the version
+bump is its own commit (`585e8ac`). The merged code was then reviewed as a
+whole, and what that found is repaired as well. The commits are in D. The
+release changes no engine, library, model, permission or workflow. Its
 phone gates are open (A18), and its CI build is B3. 3.25.0-beta1
 (versionCode 120: a recording that says when it cannot save, a recording
 screen that may turn off, faster on-device AI, and lighter lists and
@@ -28,7 +29,7 @@ words, not by line number: line numbers move with every edit.
 **How each item was checked.** Against:
 - the merged app code of 3.25.0-beta2 and its JVM tests, run on a computer
   with the app's own Gradle build (`testReleaseUnitTest`, which compiles
-  the resources too): 2,630 tests passed, up from 2,318. That run compiles
+  the resources too): 2,668 tests passed, up from 2,318. That run compiles
   no native code and builds no APK: the new lines of `chat_render.cpp` were
   run on an x86 desktop only, and no CI build of this code has been read
   yet (B3);
@@ -92,10 +93,10 @@ run on a phone.
     can make one C1 item blocking.
   - **C2:** after the first upload, or later.
 - **D. Stale or already done**, with the evidence. What 3.25.0-beta2
-  fixes in code is at the top of D, then what 3.25.0-beta1 fixed, then the
-  items resolved for 3.25.0-beta1 and 3.24.0-beta1, with their commit, then
-  those resolved for 3.23.0-beta1, then those the 3.22.0-beta1 review fixes
-  resolved.
+  fixes in code is at the top of D, with its commits, then the items
+  resolved for it, then the same two parts for 3.25.0-beta1, then the items
+  resolved for 3.24.0-beta1, for 3.23.0-beta1 and by the review fixes of
+  3.22.0-beta1, and last what was done or stale before those.
 
 ## Counts
 
@@ -672,7 +673,7 @@ Not triaged here:
 | *Decision*: the limits of large-library loading (3.24.0-beta1) | Product decisions | Each is documented in the README (Large libraries); the owner should know them before paying users with large libraries or small phones rely on the build: caption imports left out of the home list on 80 MB heaps, Ask quoting three instead of four on small heaps, seconds-long searches on libraries over the budget, a background re-read on most returns on Android 14 and later, the full re-read after every update, and a discard reading the card cache on the main thread. |
 | *Decision*: a recording whose audio cannot be saved stops and says why, or goes on with live words only; without live words no start below about 15 MB free, and warnings below about 60 and 30 MB (3.25.0-beta1) | Product decisions | The safer behaviour ships behind its gates (A18). Confirm the three figures and the known limits before paying users rely on it: a hung encoder is noticed only after some tens of seconds, and a Finish before that does not say that the audio from the hang on is missing; an encoder slow to start can leave the transcript to be started by hand, and one that never starts, with a Finish before Recap has noticed, leaves the meeting without audio and without a word; sound can still be dropped without a word when the encoder or the storage is slower than it; a meeting that cannot be saved on a phone still full at Finish is not reported; and a transcript run by hand on the shorter audio could replace complete live words. |
 | *Decision*: the recording screen may turn off by itself, except for live words and device audio (3.25.0-beta1) | Product decisions | Saves battery (calculated, not measured) at the cost of more unlocks: the star, notes, photos and Finish need the phone unlocked once the screen is off. Confirm, or ask for a switch that keeps it on. |
-| *Decision*: Private endpoint is used only after Save, and what it is writing stops when the engine or the address changes (3.25.0-beta2) | Product decisions | The safer behaviour ships behind its gate (A18, the AI server). The cost: whoever leaves Settings without Save keeps the on-device engine, and stopped work has to be started again. |
+| *Decision*: Private endpoint is used only after Save, and what it is writing sends nothing more once the engine or the address changes (3.25.0-beta2) | Product decisions | The safer behaviour ships behind its gate (A18, the AI server). The cost: whoever leaves Settings without Save keeps the on-device engine, and stopped work has to be started again. |
 | *Decision*: one answer per address for sending automatically, for summaries and names together (3.25.0-beta2) | Product decisions | It decides what leaves the phone without a tap; confirm before paying users rely on it, or ask for each of the two. |
 | *Decision*: deleting a saved voice deletes all speech kept with it, and saving one says that speech is kept (3.25.0-beta2) | Product decisions | Voice recordings of other people: confirm the texts and that the deletion cannot be undone. |
 | *Decision*: a guest known only by e-mail address gets a name made from it (3.25.0-beta2) | Product decisions | Keeps addresses out of meetings and AI requests; the cost is a guessed name, which the user can correct. |
@@ -750,7 +751,7 @@ Not triaged here:
 | *Decision*: an import from another app ends after ten minutes in which nothing of the file arrives (3.25.0-beta2) | Product decisions | Cancel works at once either way; the cost falls on cloud files that take longer to start, which have to be downloaded to the phone first. |
 | *Decision*: files picked in Recap while the app lock engaged are imported after the unlock without a second question (3.25.0-beta2) | Product decisions | The user picked them in Recap; a share from another app still asks. |
 | *Decision*: at most 100 action items a run, 300 rows on a page, and 50 tag and 50 series chips on home (3.25.0-beta2) | Product decisions | Matters only for very long meetings and lists. What is only not shown is kept and exported; what a run leaves out is not kept. |
-| *Decision*: a restore leaves out a meeting that Recap could not list, open and delete (3.25.0-beta2) | Product decisions | Backups that Recap wrote hold none; the message counts what was left out. |
+| *Decision*: a restore leaves out a meeting that Recap could not list, open and delete, and meetings beyond what the home list can hold (3.25.0-beta2) | Product decisions | Backups that Recap wrote have none of the first kind, and the second matters only from about 15,000 meetings on where an app may use 128 MB; the message counts what was left out. |
 | Known limits of 3.25.0-beta2: one more question about the network for some AI servers, a photo added while the phone is turned, a voice dialog that does not scroll, and names in older meetings | Product decisions | Each is small or rare, and none loses a recording; §11 has them in full. |
 | *Decision*: engines: weights stay in the file mapping on phones without dot product; the deprecated calls stay (3.24.0-beta1) | Product decisions | Keeps 3.23.0-beta1's memory layout on the phones with the least memory; revisit only if such a phone shows the new kernels' speed is worth the memory. Moving off the deprecated calls is separate work with its own device check. |
 
@@ -826,24 +827,26 @@ decide whether each works on a phone.
 
 | Item | Evidence |
 |---|---|
-| An AI run keeps the engine it began with, and one on the private endpoint stops when the engine or the address is changed. The endpoint is used only after Save settings. The weekly digest goes to it only at a tap on Write with AI | `03d7783`, `1bba50e`, `e75682e`, `8f70847`, `cca7dee`, `af7d724`. Gates: 5.F1 and 7.F2. Check: 5.F20. |
+| An AI run keeps the engine it began with, and one on the private endpoint sends nothing more once the engine or the address is changed. The endpoint is used only after Save settings. The weekly digest goes to it only at a tap on Write with AI, and when it writes none, the reason stays beside that button until the next tap | `03d7783`, `1bba50e`, `e75682e`, `8f70847`, `ddf3392`, `cca7dee`, `af7d724`, `9a58a7d`. Gates: 5.F1 and 7.F2. Check: 5.F20. |
 | A plain-http endpoint gets something only on the networks confirmed for it, also where addresses are IPv6 or lie behind a router | `bab9785`. Whoever uses such an address is asked once more at Save. Gate: 5.F4. Check: 5.F19. |
 | An interrupted model download goes on only while the server still offers the same file, and starts again otherwise | `9932aed`; tried with the app's own downloader against both model hosts (2026-12-25, not on a phone). Gate: P2-3. |
 | A meeting file is read as the same meeting by every part of the app, and a restore takes only meetings that Recap can list, open and delete again | `62e30b0`, `41f3214`, `292b0ce`. Gates: P0-9, P0-10, W3 and W4. |
-| The home list, its search, a restore and the reminders keep within fixed limits of memory, also with a very large library | `97ffd88`, `9c0d89b`, `d0fb3dd`, `e0f801f`, `1a9735a`, `c84bd1b`, `bb9ea63`. Gates: S1.4 and W3. Checks: 7.F3 and 5.C11. |
+| The home list, its search, a restore and the reminders keep within fixed limits of memory, also with a very large library. The weekly digest made on the phone lists at most 300 meetings and 300 open items, and it and Follow-ups say so when there is too little memory | `97ffd88`, `9c0d89b`, `d0fb3dd`, `e0f801f`, `1a9735a`, `e0fa15e`, `c84bd1b`, `bb9ea63`, `aa004b8`. Gates: S1.4 and W3. Checks: 7.F3, 5.C11 and 6.L7. |
 | Deleting a saved voice deletes all speech kept with it. Erasing a meeting also deletes what an unfinished save of its accuracy check or proposed names left, and its title in the home list's cache | `c5e7774`, `30d410f`, `9ce2a65`, `aefc073`. Check: 5.E5. |
-| An export or a backup replaces the file it is saved over, and Cancel at a backup's passphrase leaves that file as it was | `b41c80a`, `5662a43`. Gate: 7.F1. |
+| An export or a backup replaces the file it is saved over, and Cancel at a backup's passphrase leaves that file as it was. An export that takes more memory than there is says so, and one of the whole library goes on with the other meetings | `b41c80a`, `5662a43`, `dfa4d6e`. Gate: 7.F1. |
 | A picked photo, attachment or backup is opened only as a file that another app offers, as imports always were. Photos and attachments are copied without holding up the screen, and only as long as some space stays free. Photos of unusual shape or with damaged details are shown too | `6567955`, `3a3d704`, `f1a2fed`, `5a95ca7`, `8e87f58`, `fc1a746`, `114bc48`, `f259ea5`, `7adb636`. Check: 5.I6. |
-| "Hide content from screenshots" also covers the dialogs for passphrases, voices and summary styles and those that name the AI server. A lock screen that hides contents says "Recording paused" during a pause | `8b41b94`, `e6a57f3`, `40bf718`. Checks: P1-7a and P2-5. |
-| An import does not wait for an app that does not answer: Cancel works at once, and after ten minutes without anything of the file the import ends. Files picked in Recap wait for the unlock, as shared ones did. A stated length of more than a day no longer dates the meeting | `fe36923`, `3b459fc`, `d49b8de`, `b309600`, `5296b09`, `49b5d1a`. Gates: P0-11c, P0-12b and P1-1b. Check: 5.A7. |
-| Names, chapter titles and action items that an AI writes are plain text on one line each. Long notes, summaries and lists open quickly and are exported whole. A question that failed is told from an answer by its mark in the meeting's file | `d11b002`, `bb926e6`, `4da64dc`, `941524b`, `6fa9f9a`, `09986ed`, `515d00a`, `80ddc6c`, `604d8f3`, `3290183`, `3470df5`, `97d8e5e`. Checks: P0-4a, 7.F3 and 5.F2. The changed native lines (`80ddc6c`) ran on an x86 desktop, with the vocabularies and templates of every model family offered. |
+| "Hide content from screenshots" also covers the dialogs for passphrases, voices and summary styles, those that name the AI server, and the open lists of the dialog "Remove a passage". A lock screen that hides contents says "Recording paused" during a pause | `8b41b94`, `e6a57f3`, `7c62c6c`, `40bf718`. Checks: P1-7a and P2-5. |
+| An import does not wait for an app that does not answer: Cancel works at once, and after ten minutes without anything of the file the import ends and says why. Files picked in Recap wait for the unlock, as shared ones did. A stated length of more than a day no longer dates the meeting | `fe36923`, `3b459fc`, `d49b8de`, `b309600`, `f57b8eb`, `5296b09`, `49b5d1a`. Gates: P0-11c, P0-12b and P1-1b. Check: 5.A7. |
+| Names, chapter titles and action items that an AI writes are plain text on one line each, and a task of several people keeps their names. Long notes, summaries and lists open quickly and are exported whole. A question that failed is told from an answer by its mark in the meeting's file | `d11b002`, `bb926e6`, `4da64dc`, `941524b`, `6d7642e`, `091e143`, `6fa9f9a`, `09986ed`, `515d00a`, `80ddc6c`, `604d8f3`, `3290183`, `3470df5`, `97d8e5e`, `a407d65`. Checks: P0-4a, 7.F3, 5.F2 and 5.F14. The changed native lines (`80ddc6c`) ran on an x86 desktop, with the vocabularies and templates of every model family offered. |
 | No e-mail address of a calendar guest is kept as a name | `f35530f`. Check: 5.G5. |
-| Settings names everything that an AI endpoint gets, the recordings that stay with "Keep meeting audio" off, and the speech kept with a saved voice. The questions after a crash say what a report can hold, and the reports of a CI build name its commit | `fdf714a`, `4dfb471`, `4438db1`, `37b0720`, `8cea734`, `c039479`, `dee3bd2`, `729f9c0`. Check: P1-9b, and the review of the strings (C1). |
+| Settings names everything that an AI endpoint gets, the recordings that stay with "Keep meeting audio" off, and the speech kept with a saved voice. The questions after a crash say what a report can hold, and the reports of a CI build name its commit | `fdf714a`, `4dfb471`, `4438db1`, `37b0720`, `8cea734`, `c039479`, `a7b4591`, `dee3bd2`, `729f9c0`. Check: P1-9b, and the review of the strings (C1). |
 | The two scripts around signing: `apk_cert.py` refuses a file whose certificate can be read in more than one way, and `make_upload_key.sh` names the signing environment and the places where a new key's certificate has to be written | `8a500e5`, `0ee6f74`, `1a80df5`, `fbac21e`, `ff5e325`. Nothing of it runs on a phone. |
 
 The 3.25.0-beta2 commits, for reference. On the Android branch they come in
 this order: the change to the tests, the merges of the six lanes, six
-commits made on the merged code, and the bump; then this documentation.
+commits made on the merged code, and the bump; then what the review of the
+whole led to, in single commits and in merges. The commits of this
+documentation and of the privacy policy are not in the table.
 
 | Commit | Area |
 |---|---|
@@ -893,6 +896,22 @@ commits made on the merged code, and the bump; then this documentation.
 | af7d724 | Weekly digest: why the server wrote none |
 | 35ba267 | A comment on what a backup leaves out |
 | 585e8ac | Version 3.25.0-beta2 (versionCode 121) |
+| 6d7642e, 091e143 | Action items: a task of several people; no task from an empty entry |
+| 4b6401f, 68014b4, 85eee8d | Tests |
+| ed62411 | Leftover files and Recently deleted: the names of all meetings gathered in one go |
+| ddf3392 | AI engine: the line under the two choices goes once the endpoint is in use |
+| a407d65 | Subtitles: a very long speaker name shortened on each cue |
+| dfa4d6e | Exports: a message when there is not enough memory |
+| a7b4591 | Texts in Settings: the user's own name among what is sent |
+| 7267d68 | Tests |
+| e0fa15e, 375dccd | Home list: caption files of the size limit listed where an app gets 96 to 128 MB; comments on two limits |
+| 3ceb044 | Tests |
+| 9a58a7d | Weekly digest: why there is none stays beside the button until the next tap |
+| aa004b8 | Weekly digest and Follow-ups: short enough to show; messages when there is not enough memory |
+| f57b8eb | Imports: a message when the other app did not answer in time |
+| 7c62c6c | Lists of the passage dialog that follow "Hide content from screenshots" |
+| cbf7411 | Merge of the repairs of the review |
+| d0f1da2 | Tests |
 
 ### Resolved for 3.25.0-beta2 (ticked in section 11)
 
