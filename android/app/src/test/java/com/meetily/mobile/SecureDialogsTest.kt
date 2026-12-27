@@ -124,6 +124,8 @@ class SecureDialogsTest {
             listOf("AppLock.secureWindowOf(parent)", "return super.getDropDownView(position, convertView, parent)"),
             row.trim().lines().map { it.trim() }
         )
+        // The dialog that has the lists, and the one with the progress.
+        assertEquals(2, passage.split("AppLock.secure(dialog)\n").size - 1)
         // All four lists are filled that way.
         val filled = Regex("""(\w+)\.adapter = (\w+)\(""").findAll(passage).toList()
         assertEquals(listOf("fromLine", "toLine", "spinner"), filled.map { it.groupValues[1] })
@@ -134,6 +136,7 @@ class SecureDialogsTest {
             "if (!AppSettings(view.context).secureScreen) return\n",
             "view.doOnAttach {\n",
             "val root = it.rootView\n",
+            "if (params.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) return@doOnAttach\n",
             "params.flags = params.flags or WindowManager.LayoutParams.FLAG_SECURE\n",
             ".updateViewLayout(root, params)\n"
         ).map { secure.indexOf(it) }
