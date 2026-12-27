@@ -3,6 +3,7 @@ package com.meetily.mobile
 import com.meetily.mobile.data.ActionItem
 import com.meetily.mobile.data.LibraryCards
 import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.diag.AiReportFormat
 import com.meetily.mobile.export.MeetingShareFile
 import com.meetily.mobile.export.TaskExport
 import com.meetily.mobile.summarize.WeeklyDigest
@@ -104,6 +105,17 @@ class DigestLimitsTest {
     }
 
     /** A meeting's own page makes the same text and calendar file of its items. */
+    /** The text of all open items is not made for a report that holds the first of it. */
+    @Test
+    fun aReportOnFollowUpsGetsWhatItCanHold() {
+        val shortest = List(5_000) { TaskExport.Item("x", null, null, null) }
+        assertEquals(
+            AiReportFormat.capped(TaskExport.text(shortest)),
+            AiReportFormat.capped(TaskExport.text(shortest.take(FollowUpsActivity.REPORTED_ITEMS)))
+        )
+        assertTrue(source("FollowUpsActivity.kt").contains("text = TaskExport.text(openItems().take(REPORTED_ITEMS)),"))
+    }
+
     @Test
     fun aMeetingsOwnItemsAreSharedWithTheShortTitleToo() {
         val made = source("MeetingDetailActivity.kt").substringAfter("private fun openActionItems(", "")
