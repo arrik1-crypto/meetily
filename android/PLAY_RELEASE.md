@@ -1395,7 +1395,7 @@ closed track and production checks).
    anything beyond internal testing).
 
 Draft release notes for 3.25.0-beta2 (Play allows 500 characters per
-language; this is 432):
+language; this is 424):
 
 ```
 • This update fixes security problems found in a review: please install it
@@ -1403,7 +1403,7 @@ language; this is 432):
 • The weekly digest goes to your own AI server only when you tap Write with AI
 • Your own AI server is used only after you tap Save settings
 • An import can be cancelled while another app is still fetching the file
-• Settings says in full what an AI server gets and which recordings are kept
+• Settings says what an AI server gets and which recordings are kept
 ```
 
 Keep the first line whatever else is cut. Each of the other lines has its
@@ -1811,7 +1811,7 @@ Work through it before the first targetSdk 36 upload to any track.
 - [ ] Run CI on the 3.25.0-beta2 release commit. Its run, commit, date,
   and the size, SHA-256 and manifest of its APK: to be filled in after the
   CI build. Read in it: `testReleaseUnitTest` (every JVM test passes; the
-  log prints no count, locally there are 2,708, up from 2,318 at
+  log prints no count, locally there are 2,712, up from 2,318 at
   3.25.0-beta1); "Check engine source archives" says "matches the recorded
   SHA-256" for both engines, and the pair step prints the same three lines
   as before; the steps "Download the build's outputs" (sign job) and
