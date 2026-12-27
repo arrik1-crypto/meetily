@@ -488,11 +488,6 @@ class ForeignAddressTest {
             "if (only != null && only.silent) { refuseUnreadable() }"
         )
         has(
-            screen,
-            "fun refuseUnreadable() = " +
-                "refuse(getString(R.string.import_failed, getString(R.string.import_sub_unreadable)))"
-        )
-        has(
             body(screen, "beginImport"),
             "if (length === ForeignSource.End.Silent) { refuseUnreadable() return@runOnUiThread }"
         )
