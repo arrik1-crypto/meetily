@@ -110,6 +110,9 @@ class DiarizationModelsTest {
             // The old key keeps the file name older installs downloaded.
             assertEquals(pair.asset, old.localName)
             assertEquals(pair.newLocal, new.localName)
+            // About as large: the size on the card, and whether the model
+            // suits the phone, read alike.
+            assertEquals(pair.new, old.approxSizeMb.toDouble(), new.approxSizeMb.toDouble(), 1.0)
             assertTrue(new.url, new.url.startsWith("https://github.com/k2-fsa/sherpa-onnx/releases/download/"))
             assertTrue(new.url, new.url.endsWith("/${pair.asset}"))
         }
@@ -346,6 +349,8 @@ class DiarizationModelsTest {
     fun deletingAnEarlierDownloadPromisesNoOther() {
         val list = body(source("SettingsActivity.kt"), "    private fun showDiarizeModelDialog() {\n")
         assertTrue(list, "replaced = model.legacy\n" in list)
+        // Lists that do not say it keep the question they had.
+        assertFalse(ModelPickerSheet.Entry("key", "name", "meta", downloaded = true, selected = false).replaced)
         val sheet = squash(source("ModelPickerSheet.kt"))
         assertTrue(
             sheet,
