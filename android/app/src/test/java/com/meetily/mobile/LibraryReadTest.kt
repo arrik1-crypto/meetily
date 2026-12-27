@@ -1102,8 +1102,19 @@ class LibraryReadTest {
         assertEquals(setOf("budgetBytes", "lock"), (fields - soft).map { it.name }.toSet())
         // Cleared while a search reads: it finds what it found, and what it read since is kept.
         loads = 0
+        var gone = false
         val clearing = { card: Meeting ->
-            if (++loads == 3) (soft.get(texts) as java.lang.ref.SoftReference<*>).clear()
+            if (++loads == 3) {
+                val kept = soft.get(texts) as java.lang.ref.SoftReference<*>
+                val weak = java.lang.ref.WeakReference(kept.get())
+                kept.clear()
+                for (attempt in 1..20) {
+                    System.gc()
+                    gone = weak.get() == null
+                    if (gone) break
+                    Thread.sleep(20)
+                }
+            }
             byId[card.id]
         }
         (soft.get(texts) as java.lang.ref.SoftReference<*>).clear()
@@ -1111,6 +1122,10 @@ class LibraryReadTest {
         assertEquals(6, loads)
         assertEquals(found.matched, again.matched)
         assertEquals(found.moments, again.moments)
+        // The search held on to nothing of it while the file was read, so
+        // the runtime can take it back there. Not asked of the prefill: the
+        // JVM keeps its local variable alive for longer than a phone does.
+        assertTrue(gone)
         loads = 0
         assertEquals(2, texts.prefill(cards, load) { false })
         // The room of what went is free again: all six fit once more.
