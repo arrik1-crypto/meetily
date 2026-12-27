@@ -1811,7 +1811,7 @@ Work through it before the first targetSdk 36 upload to any track.
 - [ ] Run CI on the 3.25.0-beta2 release commit. Its run, commit, date,
   and the size, SHA-256 and manifest of its APK: to be filled in after the
   CI build. Read in it: `testReleaseUnitTest` (every JVM test passes; the
-  log prints no count, locally there are 2,668, up from 2,318 at
+  log prints no count, locally there are 2,708, up from 2,318 at
   3.25.0-beta1); "Check engine source archives" says "matches the recorded
   SHA-256" for both engines, and the pair step prints the same three lines
   as before; the steps "Download the build's outputs" (sign job) and
@@ -3776,8 +3776,13 @@ says what it costs.
   (about 250 bytes per meeting, 2.5 MB at 10,000 meetings) once on the
   main thread, and writes it again if the card was in it. (7) A delete
   or erase made while a home list is loading can leave that card in the
-  cache file until the next home list. Release gates: the large-library
-  phone checks (Device checks).
+  cache file until the next home list. (8) From 3.25.0-beta2 a meeting file
+  that takes much memory (longer than 1/128 of the heap, so 1 MB at 128 MB,
+  or holding more than that once read) is read by one reader at a time, so
+  the first home list can wait for the reminder pass, a calendar nudge,
+  the clean-up or a search; and the kept search text is also dropped, all
+  of it at once, before Recap itself would run out of memory, and read
+  again. Release gates: the large-library phone checks (Device checks).
 - [ ] *Decision* (3.24.0-beta1, engines): on a phone without
   dot-product instructions running the baseline library, model weights
   stay in the file mapping (logged as "no dotprod: weight repacking off,
@@ -3938,7 +3943,10 @@ says what it costs.
   and counts it among the skipped items. Every meeting that Recap itself
   made passes. A library whose home list would take more than an eighth of
   the app's memory is not restored whole (about 15,000 meetings where an
-  app may use 128 MB; README, Backup & restore, Limits). Confirm.
+  app may use 128 MB; README, Backup & restore, Limits). One that is larger
+  already stays as large as it is: a restore adds no meeting to it, and
+  replaces one only when the list grows no larger than it was before.
+  Confirm.
 - [ ] Open question for the owner (3.25.0-beta2, "Keep meeting audio" off):
   a recording that stayed because its transcript was incomplete also stays
   when the user accepts an accuracy check that completes the transcript. It

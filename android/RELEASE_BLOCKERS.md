@@ -31,7 +31,7 @@ words, not by line number: line numbers move with every edit.
 **How each item was checked.** Against:
 - the merged app code of 3.25.0-beta2 and its JVM tests, run on a computer
   with the app's own Gradle build (`testReleaseUnitTest`, which compiles
-  the resources too): 2,668 tests passed, up from 2,318. That run compiles
+  the resources too): 2,708 tests passed, up from 2,318. That run compiles
   no native code and builds no APK: the new lines of `chat_render.cpp` were
   run on an x86 desktop only, and no CI build of this code has been read
   yet (B3);
@@ -831,7 +831,7 @@ unit tests, and the gates in A18 decide whether each works on a phone.
 | A plain-http endpoint gets something only on the networks confirmed for it, also where addresses are IPv6 or lie behind a router | `bab9785`. Whoever uses such an address is asked once more at Save. Gate: 5.F4. Check: 5.F19. |
 | An interrupted model download goes on only while the server still offers the same file, and starts again otherwise | `9932aed`; tried with the app's own downloader against both model hosts (2026-12-25, not on a phone). Gate: P2-3. |
 | A meeting file is read as the same meeting by every part of the app, and a restore takes only meetings that Recap can list, open and delete again | `62e30b0`, `41f3214`, `292b0ce`. Gates: P0-9, P0-10, W3 and W4. |
-| The home list, its search, a restore and the reminders keep within fixed limits of memory, also with a very large library. The weekly digest made on the phone lists at most 300 meetings and 300 open items, and it and Follow-ups say so when there is too little memory. A star, a tick or a summary of a meeting too large for the memory fails, where it used to close Recap; the clean-up goes on past such a meeting, and a recording past a save that does not fit | `97ffd88`, `9c0d89b`, `d0fb3dd`, `e0f801f`, `1a9735a`, `e0fa15e`, `c84bd1b`, `bb9ea63`, `aa004b8`, `ceea2c0`, `3a457d4`, `4e094d6`. Gates: S1.4 and W3. Checks: 7.F3, 5.C11 and 6.L7. The clean-up past a meeting that is too large and the recording past a save that does not fit have unit tests only: on a phone they need about a day of speech or more. |
+| The home list, its search, a restore and the reminders keep within fixed limits of memory, also with a very large library. The weekly digest made on the phone lists at most 300 meetings and 300 open items, and it and Follow-ups say so when there is too little memory. A star, a tick or a summary of a meeting too large for the memory fails, where it used to close Recap; the clean-up goes on past such a meeting, and a recording past a save that does not fit | `97ffd88`, `9c0d89b`, `d0fb3dd`, `e0f801f`, `1a9735a`, `e0fa15e`, `c84bd1b`, `bb9ea63`, `aa004b8`, `ceea2c0`, `3a457d4`, `4e094d6`, `a0a5421`, `8fa232c`. Gates: S1.4 and W3. Checks: 7.F3, 5.C11 and 6.L7. The clean-up past a meeting that is too large and the recording past a save that does not fit have unit tests only: on a phone they need about a day of speech or more. |
 | More of what cannot be stored is now told. Audio that was to be removed stays, also in the meeting's open page; enhanced notes, topics and re-timed words are not reported as done; and the calendar export of Follow-ups says when it could not read the items | `bf703c1`, `876d56c`, `814b8a5`, `b3e8c9c`, `ceea2c0`, `8fffb78`. Check: 7.R6 (Remove audio). |
 | A transcript longer than any meeting's is planned for the on-device AI by an estimate. Counting its words with the model could take minutes | `a6aa9ef`. No phone check: it needs more than 20,000 lines. |
 | The Play bundle can be built, and holds only the two processor types Recap has engines for. Before, Gradle stopped; and with ML Kit's 32-bit libraries Play would have offered Recap to phones on which it transcribes nothing | `0b10202`. Found by building the bundle on a computer for the 16 KB item, and checked there on 2026-12-27. B1 is its first run in CI. |
@@ -946,6 +946,10 @@ last change to the policy (`d19d7b0`).
 | 1545c1e | A test: both copies of the privacy policy say the same |
 | 814b8a5 | Remove audio: waits for a running save before it notes what to give back |
 | a89068b | Tests |
+| a0a5421 | Library: what takes much memory is read one file at a time |
+| 8fa232c, 03f7e32 | Home search: the text it keeps gives way before the memory runs out |
+| 588db80 | Tests |
+| a5c4cdb | Merge of the change to how the library is read |
 
 ### Resolved for 3.25.0-beta2 (ticked in section 11)
 

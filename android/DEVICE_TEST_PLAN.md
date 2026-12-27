@@ -3243,13 +3243,19 @@ profile alone.
   before the list appears.
   **Expect:** no crash; the results appear once the list does.
   Covers: BIGLIB 6 (full).
-- [ ] **6.L7 Gate where such a phone is at hand** (10 min, plus the
+- [ ] **6.L7 Gate where such a phone is at hand** (12 min, plus the
   restore) On a phone with an app heap of 128 MB or less, restore
-  `make_test_backup.py --hours 0 --captions 20` and open the app three
-  times as in 6.L1. On a phone with an 80 MB heap, do the same. (From
-  3.25.0-beta2 the list also leaves out a meeting whose content would take
-  too much of the app's memory, so this step matters for that release too.)
-  **Expect:** at 96 to 128 MB, every meeting is listed, with the same N
+  `make_test_backup.py --hours 0 --captions 20`, then a meeting with a
+  reminder 15 minutes ahead (`python3 make_reminders.py due.zip "Due" 1 15
+  1`, from S0.5), and open the app three times as in 6.L1. At the last
+  start type a word into the search at once, while the list is still
+  loading. On a phone with an 80 MB heap, do the same. (From 3.25.0-beta2
+  the list also leaves out a meeting whose content would take too much of
+  the app's memory, and reads long meeting files one after the other, so
+  this step matters for that release too.)
+  **Expect:** no crash; the search may show "Searching…" for seconds and
+  then answers; and the reminder "Due 1" arrives 15 minutes after you made
+  its file. At 96 to 128 MB, every meeting is listed, with the same N
   and `0 too large` at every load. At 80 MB, the caption-sized meetings
   are counted as too large and missing from the list (PD: large
   libraries): check that the count matches, and that Ask your library
