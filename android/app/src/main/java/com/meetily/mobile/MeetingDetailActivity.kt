@@ -381,6 +381,13 @@ class MeetingDetailActivity : AppCompatActivity() {
 
     private var pendingSync: PendingSync? = null
 
+    /**
+     * Gives the recording back to a copy that was taken for a save before
+     * its removal turned out not to be stored (confirmRemoveAudio); null
+     * otherwise. Used on the save thread only.
+     */
+    private var audioStaying: ((Meeting) -> Unit)? = null
+
     /** Asked for while [pendingSync] was running; served once it lands. */
     private var syncWanted = false
     private var summaryDoneWanted = false
@@ -438,6 +445,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             ours = ours,
             task = java.util.concurrent.FutureTask(
                 java.util.concurrent.Callable<Meeting?> {
+                    audioStaying?.invoke(ours)
                     store.syncScreenCopy(base, ours, mark)
                 }
             ),
@@ -3294,6 +3302,11 @@ class MeetingDetailActivity : AppCompatActivity() {
                 if (gone) {
                     AudioRemoval.deleteFiles(app, name, copy)
                     AudioRemoval.didRemove(app, name)
+                } else {
+                    // An edit made since may wait to be saved from a copy
+                    // without the recording. Stored like that, no meeting
+                    // would name it, and the next start would delete it.
+                    audioStaying = { AudioRemoval.giveBack(it, name, copy, resumeMs) }
                 }
                 // Only now is it known whether the audio goes.
                 val said = when {
@@ -3318,7 +3331,10 @@ class MeetingDetailActivity : AppCompatActivity() {
      */
     private fun audioStays(id: String, name: String, copy: String?, resumeMs: Long?) {
         val m = meeting?.takeIf { it.id == id } ?: return
-        if (!AudioRemoval.giveBack(m, name, copy, resumeMs)) return
+        val back = AudioRemoval.giveBack(m, name, copy, resumeMs)
+        // Every copy taken from now on names it again by itself.
+        SYNC_EXECUTOR.execute { audioStaying = null }
+        if (!back) return
         persist(m)
         if (isFinishing || isDestroyed) return
         if (::playerBar.isInitialized) showPlayerBar(audioFileOrNull() != null)

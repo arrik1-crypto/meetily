@@ -274,7 +274,7 @@ class StoreChangeTest {
                 "                val gone = released || !store.exists(id)\n" +
                     "                if (gone) {\n" +
                     "                    AudioRemoval.deleteFiles(app, name, copy)\n" +
-                    "                    AudioRemoval.didRemove(app, name)\n                }\n"
+                    "                    AudioRemoval.didRemove(app, name)\n                } else {\n"
             )
         )
         assertTrue(
@@ -308,7 +308,10 @@ class StoreChangeTest {
         assertTrue(
             back.contains(
                 "        val m = meeting?.takeIf { it.id == id } ?: return\n" +
-                    "        if (!AudioRemoval.giveBack(m, name, copy, resumeMs)) return\n" +
+                    "        val back = AudioRemoval.giveBack(m, name, copy, resumeMs)\n" +
+                    "        // Every copy taken from now on names it again by itself.\n" +
+                    "        SYNC_EXECUTOR.execute { audioStaying = null }\n" +
+                    "        if (!back) return\n" +
                     "        persist(m)\n"
             )
         )
@@ -382,6 +385,59 @@ class StoreChangeTest {
             assertEquals("a.aac", page.audioFile)
             assertEquals("a-clear.m4a", page.clearVoiceFile)
         }
+    }
+
+    /**
+     * An edit made while the removal is being stored waits in a copy that
+     * no longer names the recording. When the removal fails and that save
+     * then goes through, it gets the recording back before it is written:
+     * stored without it, and with no later save to put it right, the next
+     * start would delete a recording the user was told stays.
+     */
+    @Test
+    fun anEditMadeWhileTheRemovalFailsDoesNotLoseTheRecording() {
+        assertTrue(
+            store.save(
+                Meeting(
+                    id = "a", title = "Sync", createdAtMs = 1L, audioFile = "a.aac",
+                    clearVoiceFile = "a-clear.m4a", transcriptResumeMs = 7L
+                )
+            )
+        )
+        val base = store.load("a")!!
+        val page = MeetingMerge.snapshot(base)
+        page.audioFile = null
+        page.clearVoiceFile = null
+        page.transcriptResumeMs = null
+        page.starred = true
+        val waiting = MeetingMerge.snapshot(page)
+        assertTrue(AudioRemoval.giveBack(waiting, "a.aac", "a-clear.m4a", 7L))
+        assertNotNull(store.syncScreenCopy(base, waiting, 0L))
+        val stored = store.load("a")!!
+        assertTrue(stored.starred)
+        assertEquals("a.aac", stored.audioFile)
+        assertEquals("a-clear.m4a", stored.clearVoiceFile)
+        assertEquals(7L, stored.transcriptResumeMs)
+
+        // The page does so on its save thread, where the outcome is known
+        // before the waiting save runs, and stops once its own copy names
+        // the recording again.
+        val screen = source("MeetingDetailActivity.kt")
+        val save = screen.substringAfter("    private fun startSync() {\n").substringBefore("\n    }\n")
+        assertTrue(
+            save.contains(
+                "                    audioStaying?.invoke(ours)\n" +
+                    "                    store.syncScreenCopy(base, ours, mark)\n"
+            )
+        )
+        val removing = screen.substringAfter("    private fun confirmRemoveAudio(").substringBefore("\n    }\n")
+        val failed = removing.substringAfter("AudioRemoval.didRemove(app, name)\n                } else {\n")
+            .substringBefore("\n                }\n")
+        assertTrue(
+            failed.endsWith("audioStaying = { AudioRemoval.giveBack(it, name, copy, resumeMs) }")
+        )
+        val set = Regex("""\baudioStaying = """).findAll(screen).count()
+        assertEquals(2, set)
     }
 
     /** Improved notes that could not be stored are said to be just that, in the notification of the run. */
