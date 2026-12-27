@@ -2520,6 +2520,10 @@ class MeetingDetailActivity : AppCompatActivity() {
             com.meetily.mobile.export.TaskExport.text(items),
             AiDisclaimers.texts(this, AiDisclaimers.actionItemCategories(m))
         )
+        if (text.length > com.meetily.mobile.export.MeetingShareFile.MAX_TEXT_CHARS) {
+            Toast.makeText(this, R.string.followups_too_many_to_share, Toast.LENGTH_LONG).show()
+            return
+        }
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, getString(R.string.actions_share_subject, m.title))
@@ -3049,7 +3053,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, m.title)
         }
-        if (text.length <= SHARE_TEXT_CAP) {
+        if (text.length <= com.meetily.mobile.export.MeetingShareFile.MAX_TEXT_CHARS) {
             // No file this time, but an earlier share's goes now: the
             // privacy policy keeps it only until the next share.
             com.meetily.mobile.export.MeetingShareFile.clearAll(this)
@@ -5433,12 +5437,6 @@ class MeetingDetailActivity : AppCompatActivity() {
                 Thread(task, "meeting-screen-save")
             }
 
-        /**
-         * Above this many characters Share sends a file instead of text: the
-         * text crosses binder up to three times as UTF-16, and past about
-         * 1 MB the transaction fails and takes the app down with it.
-         */
-        private const val SHARE_TEXT_CAP = 100_000
         private const val SHARE_PREVIEW_CHARS = 2_000
 
         /**

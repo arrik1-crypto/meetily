@@ -146,8 +146,9 @@ class FollowUpsActivity : AppCompatActivity() {
                     try {
                         shareText()
                     } catch (_: Throwable) {
-                        // More than Android hands to another app, or than
-                        // there is memory for.
+                        // More than Android hands to another app
+                        // (MeetingShareFile.MAX_TEXT_CHARS), or than there
+                        // is memory for.
                         Toast.makeText(this, R.string.followups_too_many_to_share, Toast.LENGTH_LONG).show()
                     }
                 } else {
@@ -169,14 +170,14 @@ class FollowUpsActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Throws when the text is longer than a share can be. */
     private fun shareText() {
+        val text = AiDisclaimers.appendTo(TaskExport.text(openItems()), openItemNotices())
+        require(text.length <= com.meetily.mobile.export.MeetingShareFile.MAX_TEXT_CHARS)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, getString(R.string.followups_title))
-            putExtra(
-                Intent.EXTRA_TEXT,
-                AiDisclaimers.appendTo(TaskExport.text(openItems()), openItemNotices())
-            )
+            putExtra(Intent.EXTRA_TEXT, text)
         }
         com.meetily.mobile.export.MeetingShareFile.clearAll(this)
         startActivity(

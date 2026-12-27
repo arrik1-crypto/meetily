@@ -29,6 +29,16 @@ object MeetingShareFile {
     /** Under the cache directory; file_paths.xml's cache-path "shares". */
     const val DIR = "shares"
 
+    /**
+     * The longest text a share hands over as text. A longer meeting goes as
+     * a file; for a digest or a list of action items the screen says that it
+     * is too long. Android passes the text on twice, and above about 130,000
+     * characters the list of apps may not open, without an error; only above
+     * about 260,000 does startActivity fail. Recent Android versions cut a
+     * selected text they share to this length too.
+     */
+    const val MAX_TEXT_CHARS = 100_000
+
     /** How long a share is left for its target to read at most. */
     const val MAX_AGE_MS = 60L * 60L * 1000L
 
