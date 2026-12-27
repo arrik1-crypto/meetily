@@ -229,8 +229,10 @@ object RetentionRunner {
                 }
                 Retention.Mode.MEETINGS -> {
                     if (AudioRemoval.isWriting(context, candidate.id)) continue
-                    // The stored copy: starred since the plan was made?
-                    val meeting = store.load(candidate.id) ?: continue
+                    // The stored copy: starred since the plan was made? One
+                    // too large to read whole is read here too, and must not
+                    // keep every meeting after it from its clean-up.
+                    val meeting = store.loadLight(candidate.id) ?: continue
                     if (meeting.starred) continue
                     // Into Recently deleted with its files, as a delete by
                     // hand; nothing is freed until it is erased there.

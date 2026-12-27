@@ -111,7 +111,7 @@ object RetentionUi {
         Thread {
             val plan = try {
                 RetentionRunner.plan(app, rule)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 null
             }
             activity.runOnUiThread {
@@ -237,7 +237,7 @@ object RetentionUi {
         Thread {
             val outcome = try {
                 RetentionRunner.apply(app, plan)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 RetentionRunner.Outcome(0, 0L)
             } finally {
                 RetentionJobService.ensureScheduled(app)
