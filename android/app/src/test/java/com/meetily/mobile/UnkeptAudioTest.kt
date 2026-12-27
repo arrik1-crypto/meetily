@@ -299,6 +299,29 @@ class UnkeptAudioTest {
         assertEquals(UnkeptAudio.Removal.GONE, UnkeptAudio.delete(phone, "m"))
     }
 
+    /** The next start, or the daily run, finishes what the user asked for, and nothing else. */
+    @Test
+    fun aRecordingThatStayedDueGoesAtALaterStart() {
+        // The question was closed with Back, or never answered.
+        leftOver()
+        UnkeptAudio.retryDue(phone)
+        assertRecordingIsThere()
+        assertEquals(marked, noted())
+        // "Delete recording", while another check of it waits: not under that.
+        JobQueue.save(phone, listOf(JobQueue.Job(JobQueue.KIND_CHECK, "m", "model")))
+        UnkeptAudio.delete(phone, "m")
+        UnkeptAudio.retryDue(phone)
+        assertRecordingIsThere()
+        assertEquals(due, noted())
+        JobQueue.save(phone, emptyList())
+        try {
+            UnkeptAudio.retryDue(phone)
+        } catch (_: LinkageError) {
+            // Cut off once the meeting is stored, as below.
+        }
+        assertNull(store.load("m")!!.audioFile)
+    }
+
     @Test
     fun theUsersWordTakesTheRecordingOutOfTheStoredMeeting() {
         leftOver()
@@ -314,5 +337,12 @@ class UnkeptAudioTest {
         assertEquals(1, stored.segments.size)
         // Cut off, it stays due for the next start.
         assertEquals(if (removal == null) due else ordinary, noted())
+        // What follows on a phone, once its files went: no longer marked.
+        val path = "src/main/java/com/meetily/mobile/UnkeptAudio.kt"
+        val code = listOf(path, "app/$path", "android/app/$path").map(::File).first { it.isFile }.readText()
+        assertTrue(
+            Regex("""Cleared\.REMOVED -> \{\s+unmark\(context, meetingId\)\s+Removal\.REMOVED\s+\}""")
+                .containsMatchIn(code)
+        )
     }
 }

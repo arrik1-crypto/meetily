@@ -80,7 +80,8 @@ class AfterApplyTest {
         val asked = function("private fun askAboutRecording(m: Meeting) {", "private fun deleteRecording(")
         assertInOrder(
             asked,
-            "askingRecording = true",
+            // Nothing of the check is left behind it to tap.
+            "askingRecording = true verdictPanel.visibility = View.GONE reviewPanel.visibility = View.GONE",
             "getString(R.string.check_delete_audio_body)",
             "R.string.storage_remove_audio_message, Formatter.formatShortFileSize(this, bytes)",
             "if (bytes > AudioStore.fileFor(this, name).length()) {",
@@ -155,8 +156,8 @@ class AfterApplyTest {
             "if (loaded != null && askAgain) {", "offerRegenerate(loaded) return }",
             "val job = meetingId?.let { applyJobs[it] }",
             "val applied = pastApply && pending == null && job == null pastApply = false",
-            "if (loaded != null && applied) {",
-            "goOn(loaded, UnkeptAudio.asksAbout(this, loaded)) return }",
+            "if (loaded != null && applied) { meeting = loaded loading.visibility = View.GONE " +
+                "goOn(loaded, UnkeptAudio.asksAbout(this, loaded)) return }",
             "R.string.check_nothing_to_review",
             "if (job != null) attachJob(job)",
             "!offeringRegenerate && !askingRecording) { compare(loaded, pending)"
