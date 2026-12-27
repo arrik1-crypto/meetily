@@ -6,7 +6,7 @@ _Effective date: [effective date — set before publishing, and match
 <!-- This page and the in-app policy (privacy_policy_body in
      android/app/src/main/res/values/strings.xml) must say the same thing.
      Change both together. The app's copy may have at most 32,767 bytes
-     (31,627 at 3.25.0-beta2): Android's build tool puts the words
+     (31,622 at 3.25.0-beta2): Android's build tool puts the words
      STRING_TOO_LARGE in place of a longer one, and the build still
      succeeds. -->
 
@@ -45,12 +45,12 @@ All of this is kept in Recap's private storage, which other apps cannot read:
   the meeting is kept only until its transcript is made, unless you turn the
   setting on again before then; if Recap is closed before it can remove the
   recording, it does so the next time it starts or runs its daily job. Some
-  recordings stay even so, and are in backups, until you delete them or
-  automatic clean-up, if you turn it on, removes them (Deleting your data
-  says which it leaves): one in which no words were recognised, unless a
-  later transcription finds some; one whose transcript is incomplete, unless
-  you continue it to its end; every recording you import; and every
-  recording made while Keep meeting audio was on.
+  recordings stay even so, and are in backups, until you delete them: one in
+  which no words were recognised, unless a later transcription finds some;
+  one whose transcript is incomplete, unless you continue it to its end;
+  every recording you import; and every recording made while Keep meeting
+  audio was on. Automatic clean-up, if you turn it on, can remove them too
+  (see Deleting your data).
 - Files you import: a recording, the sound of a video (only the sound is
   kept when it can be taken out on the phone; otherwise the whole file),
   or a WebVTT or SRT transcript of up to 4 MB, which becomes a meeting
@@ -84,10 +84,10 @@ All of this is kept in Recap's private storage, which other apps cannot read:
   key; also the address that the key and your agreement to send meetings
   automatically belong to. For a plain http AI address on your network, also
   a fingerprint of each network you confirmed for it (up to eight) and of
-  the last network a request to it was refused on: a code worked out from
-  the network's address ranges and gateways, IPv4 or IPv6, and its
-  connection type (for a VPN, from the phone's own address on it), which
-  does not store the addresses themselves. For your own https AI server, the
+  the last network a request to it was refused on. This is a code worked out
+  from the network's address ranges and gateways, IPv4 or IPv6, and its
+  connection type (for a VPN, from the phone's own address on it). It does
+  not contain the addresses themselves. For your own https AI server, the
   certificate you approved for it (public information the server shows to
   anyone who connects). The summary style remembered for a recurring meeting
   is stored against a fingerprint of its title, not the title itself.
