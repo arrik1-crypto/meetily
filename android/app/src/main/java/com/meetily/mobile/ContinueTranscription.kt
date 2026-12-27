@@ -11,6 +11,7 @@ import androidx.appcompat.app.AlertDialog
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.AudioStore
 import com.meetily.mobile.data.JobQueue
+import com.meetily.mobile.data.LibraryCards
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.TranscriptDraft
@@ -334,7 +335,7 @@ object ContinueTranscription {
         val start = Intent(activity, ImportService::class.java)
             .setAction(ImportService.ACTION_START)
             .setData(AudioStore.uriFor(activity, file))
-            .putExtra(ImportService.EXTRA_NAME, m.title)
+            .putExtra(ImportService.EXTRA_NAME, LibraryCards.shortTitle(m.title))
             .putExtra(ImportService.EXTRA_MODEL, modelKey)
             .putExtra(ImportService.EXTRA_RECHECK_MEETING_ID, m.id)
             // Its words go into the meeting, as the first pass's did.

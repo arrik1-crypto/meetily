@@ -11,6 +11,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.meetily.mobile.data.AppSettings
+import com.meetily.mobile.data.LibraryCards
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.llm.EngineRun
 import com.meetily.mobile.llm.IdleHold
@@ -243,7 +244,9 @@ class AskLibraryActivity : AppCompatActivity() {
             row.setOnClickListener {
                 val open = Intent(this, MeetingDetailActivity::class.java)
                     .putExtra(MeetingDetailActivity.EXTRA_MEETING_ID, hit.meeting.id)
-                    .putExtra(MeetingDetailActivity.EXTRA_TITLE, hit.meeting.title)
+                    .putExtra(
+                        MeetingDetailActivity.EXTRA_TITLE, LibraryCards.shortTitle(hit.meeting.title)
+                    )
                     .putExtra(MeetingDetailActivity.EXTRA_CREATED_AT_MS, hit.meeting.createdAtMs)
                 // At the moment quoted first, with its term marked by Find in meeting.
                 if (hit.segmentIndex >= 0) {

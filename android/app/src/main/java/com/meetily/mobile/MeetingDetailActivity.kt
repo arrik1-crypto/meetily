@@ -38,6 +38,7 @@ import com.meetily.mobile.data.Attachment
 import com.meetily.mobile.data.AttachmentStore
 import com.meetily.mobile.data.AudioStore
 import com.meetily.mobile.data.CopyAside
+import com.meetily.mobile.data.LibraryCards
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.PhotoOcr
@@ -2288,7 +2289,10 @@ class MeetingDetailActivity : AppCompatActivity() {
         outState.putBoolean(STATE_CLEAR_VOICE, playingClearVoice)
         // The next screen shows these at once, before its own read.
         if (headerCreatedAtMs >= 0) {
-            outState.putString(STATE_TITLE, meeting?.title ?: titleView.text.toString())
+            // Android ends an app that keeps too much here.
+            outState.putString(
+                STATE_TITLE, LibraryCards.shortTitle(meeting?.title ?: titleView.text.toString())
+            )
             outState.putLong(STATE_CREATED_AT, headerCreatedAtMs)
         }
         viewState()?.let { outState.putBundle(STATE_VIEW, it) }
@@ -2539,7 +2543,10 @@ class MeetingDetailActivity : AppCompatActivity() {
         }
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, getString(R.string.actions_share_subject, m.title))
+            putExtra(
+                Intent.EXTRA_SUBJECT,
+                getString(R.string.actions_share_subject, LibraryCards.shortTitle(m.title))
+            )
             putExtra(Intent.EXTRA_TEXT, text)
         }
         com.meetily.mobile.export.MeetingShareFile.clearAll(this)
@@ -3070,7 +3077,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         }
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, m.title)
+            putExtra(Intent.EXTRA_SUBJECT, LibraryCards.shortTitle(m.title))
         }
         if (text.length <= com.meetily.mobile.export.MeetingShareFile.MAX_TEXT_CHARS) {
             // No file this time, but an earlier share's goes now: the
@@ -3094,7 +3101,8 @@ class MeetingDetailActivity : AppCompatActivity() {
             )
             send.putExtra(Intent.EXTRA_STREAM, uri)
             send.putExtra(Intent.EXTRA_TEXT, text.take(SHARE_PREVIEW_CHARS))
-            send.clipData = android.content.ClipData.newRawUri(m.title, uri)
+            send.clipData =
+                android.content.ClipData.newRawUri(LibraryCards.shortTitle(m.title), uri)
             send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         try {
@@ -3407,7 +3415,9 @@ class MeetingDetailActivity : AppCompatActivity() {
                 meeting?.let {
                     startActivity(
                         Intent(this, PreMeetingBriefActivity::class.java)
-                            .putExtra(PreMeetingBriefActivity.EXTRA_QUERY, it.title)
+                            .putExtra(
+                                PreMeetingBriefActivity.EXTRA_QUERY, LibraryCards.shortTitle(it.title)
+                            )
                     )
                 }
                 true
@@ -4804,7 +4814,7 @@ class MeetingDetailActivity : AppCompatActivity() {
         val start = Intent(this, ImportService::class.java)
             .setAction(ImportService.ACTION_START)
             .setData(AudioStore.uriFor(this, file))
-            .putExtra(ImportService.EXTRA_NAME, m.title)
+            .putExtra(ImportService.EXTRA_NAME, LibraryCards.shortTitle(m.title))
             .putExtra(ImportService.EXTRA_MODEL, modelKey)
             .putExtra(ImportService.EXTRA_RECHECK_MEETING_ID, m.id)
             .putExtra(ImportService.EXTRA_USER_STARTED, true)

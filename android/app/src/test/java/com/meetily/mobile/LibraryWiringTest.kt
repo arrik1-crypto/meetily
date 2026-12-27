@@ -211,4 +211,65 @@ class LibraryWiringTest {
             readers.flatMap { Regex("[\\w.(]+\\.readText\\(\\)").findAll(it).map { found -> found.value }.toList() }
         )
     }
+
+    /** What stands in the parentheses of [text] that open at [open], on one line. */
+    private fun arguments(text: String, open: Int): String {
+        var depth = 0
+        for (i in open until text.length) {
+            if (text[i] == '(') depth++
+            if (text[i] == ')' && --depth == 0) {
+                return text.substring(open + 1, i).trim().replace(Regex("\\s+"), " ")
+            }
+        }
+        return ""
+    }
+
+    /**
+     * What a screen keeps for its next self, and what it hands to another
+     * screen, a service or another app, passes through Android, which ends
+     * an app that hands it much more than a megabyte. A restored meeting's
+     * title can be longer than that, so it goes in the length a list shows.
+     */
+    @Test
+    fun aMeetingsTitleIsHandedToAndroidInTheLengthAListShows() {
+        val root = moduleFile("src/main/java/com/meetily/mobile")
+        val handing = Regex("""\b(?:putExtra|putString|putCharSequence|newRawUri|newPlainText)\(""")
+        val titles = root.walkTopDown().filter { it.extension == "kt" }.sortedBy { it.path }.flatMap { file ->
+            val text = file.readText()
+            handing.findAll(text).map { "${file.name}: ${arguments(text, it.range.last)}" }
+                .filter { Regex("""\btitle(?:View)?\b""").containsMatchIn(it) }.toList()
+        }.toList()
+        val (short, asItIs) = titles.partition { "LibraryCards.shortTitle(" in it }
+        assertEquals(
+            listOf(
+                "AskLibraryActivity.kt: MeetingDetailActivity.EXTRA_TITLE, LibraryCards.shortTitle(hit.meeting.title)",
+                "ContinueTranscription.kt: ImportService.EXTRA_NAME, LibraryCards.shortTitle(m.title)",
+                "JobGate.kt: ImportService.EXTRA_NAME, LibraryCards.shortTitle(meeting.title)",
+                "MeetingDetailActivity.kt: STATE_TITLE, " +
+                    "LibraryCards.shortTitle(meeting?.title ?: titleView.text.toString())",
+                "MeetingDetailActivity.kt: Intent.EXTRA_SUBJECT, " +
+                    "getString(R.string.actions_share_subject, LibraryCards.shortTitle(m.title))",
+                "MeetingDetailActivity.kt: Intent.EXTRA_SUBJECT, LibraryCards.shortTitle(m.title)",
+                "MeetingDetailActivity.kt: LibraryCards.shortTitle(m.title), uri",
+                "MeetingDetailActivity.kt: PreMeetingBriefActivity.EXTRA_QUERY, LibraryCards.shortTitle(it.title)",
+                "MeetingDetailActivity.kt: ImportService.EXTRA_NAME, LibraryCards.shortTitle(m.title)"
+            ),
+            short
+        )
+        // The rest are short already: the home list's cards carry the title
+        // a list shows, the playback controls name no meeting, and a
+        // calendar event's title is cut when it is read
+        // (CalendarHelper.cleanTitle).
+        assertEquals(
+            listOf(
+                "MainActivity.kt: MeetingDetailActivity.EXTRA_TITLE, meeting.title",
+                "MainActivity.kt: MeetingDetailActivity.EXTRA_TITLE, meeting.title",
+                "PlaybackService.kt: MediaMetadata.METADATA_KEY_TITLE, text.title",
+                "PlaybackService.kt: MediaMetadata.METADATA_KEY_DISPLAY_TITLE, text.title",
+                "ReminderReceiver.kt: RecordingActivity.EXTRA_NUDGE_TITLE, event.title",
+                "ReminderReceiver.kt: com.meetily.mobile.PreMeetingBriefActivity.EXTRA_QUERY, event.title"
+            ),
+            asItIs
+        )
+    }
 }

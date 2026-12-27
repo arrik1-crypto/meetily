@@ -6,6 +6,7 @@ import android.os.Build
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.AudioStore
 import com.meetily.mobile.data.JobQueue
+import com.meetily.mobile.data.LibraryCards
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.TranscriptResume
 
@@ -340,7 +341,7 @@ object JobGate {
             val intent = Intent(context, ImportService::class.java)
                 .setAction(ImportService.ACTION_START)
                 .setData(AudioStore.uriFor(context, AudioStore.fileFor(context, audio)))
-                .putExtra(ImportService.EXTRA_NAME, meeting.title)
+                .putExtra(ImportService.EXTRA_NAME, LibraryCards.shortTitle(meeting.title))
                 .putExtra(ImportService.EXTRA_MODEL, job.payload)
                 .putExtra(ImportService.EXTRA_RECHECK_MEETING_ID, meetingId)
                 // As in startSummary: unplugging stops a pass that was only
