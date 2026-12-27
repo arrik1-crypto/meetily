@@ -204,6 +204,7 @@
     <string name="notes_stage_writing">Writing the notes…</string>
     <string name="notes_done_notif">Notes enhanced — tap to open</string>
     <string name="notes_failed_notif">Notes enhancement failed — your notes are unchanged</string>
+    <string name="notes_save_failed">the improved notes could not be saved</string>
     <string name="notes_enhance_started">Enhancing in the background — watch the notification or home banner.</string>
     <string name="notes_reverted">Restored your original notes</string>
     <string name="notes_enhance_wait">Notes are being enhanced — editing unlocks when it finishes.</string>

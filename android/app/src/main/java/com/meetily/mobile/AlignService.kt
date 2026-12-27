@@ -391,8 +391,9 @@ class AlignService : Service() {
      * lock (WordAlign.apply: only onto lines that still read as they did).
      * Returns how many lines took theirs. Kept even when the run was
      * stopped: what was measured stays measured. A meeting that is there
-     * but could not be written fails the run: its lines have the timings
-     * they had, and must not be counted as re-timed, or as edited meanwhile.
+     * but could not be written fails the run: this pass's lines have the
+     * timings they had, and must not be counted as re-timed, or as edited
+     * meanwhile.
      */
     @WorkerThread
     private fun save(store: MeetingStore, meetingId: String, results: List<WordAlign.Retimed>): Int {

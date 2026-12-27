@@ -225,6 +225,7 @@ class SummaryService : Service() {
             }
             LocalLlm.stageListener = listener
             var failed = false
+            var unsaved = false
             try {
                 val enhanced = LlmClient.enhanceNotes(
                     settings.llmBaseUrl, settings.llmApiKey, settings.llmModel,
@@ -240,7 +241,7 @@ class SummaryService : Service() {
                 // user may have edited elsewhere meanwhile (a star, a speaker
                 // name), and a load here and a save later put the older copy
                 // back over an edit saved in between.
-                val saved = store.mutate(meetingId) { target ->
+                unsaved = !store.mutate(meetingId) { target ->
                     // Keep the OLDEST original across repeat enhancements, so
                     // Revert always restores the user's own notes.
                     if (target.notesOriginal.isBlank()) {
@@ -248,12 +249,14 @@ class SummaryService : Service() {
                     }
                     target.notes = enhanced.trim()
                 }
-                if (!saved) throw RuntimeException("not saved")
+                if (unsaved) throw RuntimeException("not saved")
             } catch (e: Exception) {
                 failed = true // original notes stay untouched
                 // The notification says why when the endpoint failed, in its
-                // fixed words (see runGeneration).
+                // fixed words (see runGeneration), and when the notes could
+                // not be stored.
                 lastFailure = LocalNetworkUi.savedFailureText(this, e)
+                    ?: if (unsaved) getString(R.string.notes_save_failed) else null
             } finally {
                 // Only our own: a timed-out worker finishing late must not
                 // wipe the listener of a newer run waiting on the model.
@@ -914,8 +917,8 @@ class SummaryService : Service() {
         }
         val text = when {
             // Notes and speakers: why an endpoint request failed, in its
-            // fixed words, or that the memory ran out; nothing for any
-            // other failure.
+            // fixed words, that the memory ran out, or that the notes could
+            // not be stored; nothing for any other failure.
             currentMode != MODE_SUMMARY -> if (failed) lastFailure else null
             failed -> lastFailure
             // Written on the phone because a local server was out of reach:

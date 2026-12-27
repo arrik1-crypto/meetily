@@ -76,7 +76,7 @@
         <item quantity="other">Stopped. %1$d lines were re-timed before that; the rest keep their timings.</item>
     </plurals>
     <string name="align_nothing">Nothing was re-timed: no line needed it any more.</string>
-    <string name="align_failed">Re-timing failed. The lines keep the timings they had.</string>
+    <string name="align_failed">Re-timing failed. Lines not re-timed yet keep the timings they had.</string>
     <string name="align_timed_out">Re-timing stopped: Android\'s daily limit for background media work was reached. Lines already re-timed keep their new timings. Try the rest again later.</string>
     <string name="align_gone">The meeting or this line changed before re-timing began, so nothing was re-timed.</string>
     <string name="align_no_model">The word re-timing model is missing. Download it again from Settings.</string>
