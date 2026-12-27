@@ -525,6 +525,16 @@ class ForeignAddressTest {
         val one = flat(body(screen, "refuseUnreadable"))
         assertTrue(one, one.contains("getString(R.string.import_failed, getString(R.string.import_source_silent))"))
         assertTrue(one, one.endsWith("} else { showSummary(text, offerSettings = false) } }"))
+        // The service opens the one file of an ordinary import, so this is
+        // where it is mostly said. The next queued import leaves it standing.
+        has(
+            body(screen, "onImportDone"),
+            "!ImportService.isRecheck -> R.string.import_failed",
+            "val text = getString(failed, error ?: getString(R.string.platform_error_unknown)) " +
+                "if (failed == R.string.import_failed) { service?.removeObserver(this) " +
+                "showSummary(text, offerSettings = false) } else { " +
+                "Toast.makeText(this@ImportActivity, text, Toast.LENGTH_LONG).show() finish() }"
+        )
         has(body(screen, "startImport"), "ImportQueue.Result.SILENT -> { refuseUnreadable() return@onQueued }")
         has(body(screen, "finishBatch"), "is Outcome.Queued -> { refuseUnreadable() return }")
         has(

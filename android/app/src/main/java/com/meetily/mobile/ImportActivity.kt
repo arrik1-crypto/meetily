@@ -172,12 +172,17 @@ class ImportActivity : AppCompatActivity() {
                         ImportService.isFirstTranscript -> R.string.transcription_failed
                         else -> R.string.check_failed
                     }
-                    Toast.makeText(
-                        this@ImportActivity,
-                        getString(failed, error ?: getString(R.string.platform_error_unknown)),
-                        Toast.LENGTH_LONG
-                    ).show()
-                    finish()
+                    val text = getString(failed, error ?: getString(R.string.platform_error_unknown))
+                    if (failed == R.string.import_failed) {
+                        // In the dialog, as for a file this screen gave up
+                        // itself (refuseUnreadable). A queued import that
+                        // ends while it is up must not close it.
+                        service?.removeObserver(this)
+                        showSummary(text, offerSettings = false)
+                    } else {
+                        Toast.makeText(this@ImportActivity, text, Toast.LENGTH_LONG).show()
+                        finish()
+                    }
                 }
             }
         }
@@ -1185,7 +1190,7 @@ class ImportActivity : AppCompatActivity() {
         showSummary(lines.joinToString("\n\n"), needsModel)
     }
 
-    /** The batch summary; closing it closes this screen. */
+    /** The batch summary, or why one file failed; closing it closes this screen. */
     private fun showSummary(text: String, offerSettings: Boolean) {
         summary = text
         summaryOffersSettings = offerSettings
