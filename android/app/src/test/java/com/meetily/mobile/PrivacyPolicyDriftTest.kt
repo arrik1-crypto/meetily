@@ -68,7 +68,7 @@ class PrivacyPolicyDriftTest {
         val last = "Questions or requests about privacy:"
         val hosted = hostedPolicy()
             .replace(Regex("""(?s)<!--.*?-->"""), "")
-            .replace(Regex("""(?s)^# [^\n]*\s+_Effective date:.*?_\n\n"""), "")
+            .replace(Regex("""(?s)^# [^\n]*\s+[_*]*Effective date:.*?\n\s*\n"""), "")
             .replace(Regex("""\[([^\]]+)]\(https?://[^)]+\)"""), "$1")
             .replace(Regex("""(?m)^(#+|\s*-) """), "")
             .replace("**", "")
