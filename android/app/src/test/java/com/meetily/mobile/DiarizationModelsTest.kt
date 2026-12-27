@@ -341,6 +341,22 @@ class DiarizationModelsTest {
         assertTrue(pick, "setPositiveButton(R.string.voice_switch_go) { _, _ -> applyDiarizeModelPick(model) }" in pick)
     }
 
+    @Test
+    fun deletingAnEarlierDownloadPromisesNoOther() {
+        val list = body(source("SettingsActivity.kt"), "    private fun showDiarizeModelDialog() {\n")
+        assertTrue(list, "replaced = model.legacy\n" in list)
+        val sheet = squash(source("ModelPickerSheet.kt"))
+        assertTrue(
+            sheet,
+            "if (entry.replaced) R.string.delete_replaced_model_body else R.string.delete_model_body, entry.title" in sheet
+        )
+        assertTrue(
+            sheet,
+            "if (entriesProvider().any { it.replaced }) R.string.delete_all_replaced_body " +
+                "else R.string.delete_all_models_body" in sheet
+        )
+    }
+
     /** Unit tests run from the module directory; the others are fallbacks. */
     private fun source(name: String): String {
         val path = "src/main/java/com/meetily/mobile/$name"

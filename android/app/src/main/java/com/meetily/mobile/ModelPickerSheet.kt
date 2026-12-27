@@ -39,7 +39,12 @@ object ModelPickerSheet {
          * entry means in Settings and Import; a picker whose [selected]
          * marks something else, such as a recommendation, passes its own.
          */
-        val active: Boolean = selected && downloaded
+        val active: Boolean = selected && downloaded,
+        /**
+         * A newer model replaced it and it is no longer offered, so once
+         * deleted it cannot be downloaded again: the delete questions say so.
+         */
+        val replaced: Boolean = false
     )
 
     /**
@@ -127,7 +132,11 @@ object ModelPickerSheet {
                         AlertDialog.Builder(context)
                             .setTitle(R.string.delete_model_title)
                             .setMessage(
-                                context.getString(R.string.delete_model_body, entry.title)
+                                context.getString(
+                                    if (entry.replaced) R.string.delete_replaced_model_body
+                                    else R.string.delete_model_body,
+                                    entry.title
+                                )
                             )
                             .setPositiveButton(R.string.model_delete) { _, _ ->
                                 onDelete(entry)
@@ -148,7 +157,10 @@ object ModelPickerSheet {
             deleteAll.setOnClickListener {
                 AlertDialog.Builder(context)
                     .setTitle(R.string.delete_model_title)
-                    .setMessage(R.string.delete_all_models_body)
+                    .setMessage(
+                        if (entriesProvider().any { it.replaced }) R.string.delete_all_replaced_body
+                        else R.string.delete_all_models_body
+                    )
                     .setPositiveButton(R.string.model_delete) { _, _ ->
                         onDeleteAll()
                         render()

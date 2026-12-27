@@ -2842,7 +2842,8 @@ class SettingsActivity : AppCompatActivity() {
                         downloaded = DiarizationModels.isDownloaded(this, model),
                         selected = settings.diarizationModel == model.key,
                         licence = ModelTerms.pickerLine(this, model.key),
-                        fit = DeviceProbe.verdict(this, model.fitNeed)
+                        fit = DeviceProbe.verdict(this, model.fitNeed),
+                        replaced = model.legacy
                     )
                 }
             },
