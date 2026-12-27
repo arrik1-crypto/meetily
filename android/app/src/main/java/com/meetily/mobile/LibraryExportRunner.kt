@@ -62,7 +62,9 @@ object LibraryExportRunner {
         val failed: Int,
         val cancelled: Boolean,
         /** The folder stopped accepting files and the run gave up. */
-        val folderFailed: Boolean
+        val folderFailed: Boolean,
+        /** There was not even the memory to list the meetings, or to go on from one to the next. */
+        val memoryFailed: Boolean
     )
 
     /**
@@ -206,6 +208,9 @@ object LibraryExportRunner {
         val out = StringBuilder()
         out.append(
             when {
+                result.memoryFailed -> context.getString(
+                    R.string.export_failed, context.getString(R.string.platform_error_memory)
+                )
                 result.folderFailed -> res.getQuantityString(
                     R.plurals.export_library_folder_failed, result.written, result.written
                 )
@@ -242,6 +247,7 @@ object LibraryExportRunner {
         var busy = 0
         var failed = 0
         var folderFailed = false
+        var memoryFailed = false
         try {
             val resolver = app.contentResolver
             val treeId = DocumentsContract.getTreeDocumentId(tree)
@@ -298,9 +304,14 @@ object LibraryExportRunner {
             // The folder could not be read or written at all (access lost,
             // provider gone).
             folderFailed = true
+        } catch (_: OutOfMemoryError) {
+            // Uncaught it would end Recap, and a recording with it.
+            memoryFailed = true
         } finally {
             if (held) releaseFolder(app, tree)
-            val result = Result(total, written, busy, failed, cancel.get() && !folderFailed, folderFailed)
+            val result = Result(
+                total, written, busy, failed, cancel.get() && !folderFailed, folderFailed, memoryFailed
+            )
             main.post { finish(app, result) }
         }
     }

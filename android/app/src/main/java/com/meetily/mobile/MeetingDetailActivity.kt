@@ -2460,11 +2460,10 @@ class MeetingDetailActivity : AppCompatActivity() {
 
     private fun writeActionItemsIcs(uri: Uri) {
         val m = meeting ?: return
-        val ics = com.meetily.mobile.export.TaskExport.ics(
-            openActionItems(m), System.currentTimeMillis(),
-            com.meetily.mobile.export.ExportTextResources.load(this)
-        )
+        val items = openActionItems(m)
+        val texts = com.meetily.mobile.export.ExportTextResources.load(this)
         runExport {
+            val ics = com.meetily.mobile.export.TaskExport.ics(items, System.currentTimeMillis(), texts)
             ExportFile.open(this, uri)?.use { out ->
                 out.write(ics.toByteArray(Charsets.UTF_8))
             } ?: throw RuntimeException(getString(R.string.platform_error_no_destination))

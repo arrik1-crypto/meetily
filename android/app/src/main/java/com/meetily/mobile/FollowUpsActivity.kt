@@ -197,19 +197,16 @@ class FollowUpsActivity : AppCompatActivity() {
         val ticked = rows.ticks()
         // The destination is often a cloud provider; its stream can block.
         loader.execute {
-            val items = try {
-                openItemsOf(withOpenItems(store), ticked)
-            } catch (_: Throwable) {
-                emptyList()
-            }
-            if (items.isEmpty()) {
-                runOnUiThread {
-                    if (isFinishing || isDestroyed) return@runOnUiThread
-                    Toast.makeText(this, R.string.no_action_items, Toast.LENGTH_SHORT).show()
-                }
-                return@execute
-            }
             val error = try {
+                // A read that failed is said below, not taken for a list with nothing open.
+                val items = openItemsOf(withOpenItems(store), ticked)
+                if (items.isEmpty()) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        Toast.makeText(this, R.string.no_action_items, Toast.LENGTH_SHORT).show()
+                    }
+                    return@execute
+                }
                 val ics = TaskExport.ics(items, System.currentTimeMillis(), texts)
                 ExportFile.open(this, uri)?.use { out ->
                     out.write(ics.toByteArray(Charsets.UTF_8))
