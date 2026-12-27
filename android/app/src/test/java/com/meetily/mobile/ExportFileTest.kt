@@ -431,6 +431,15 @@ class ExportFileTest {
             assertTrue("$at in $export", at.first() >= 0)
             assertEquals(export, at.sorted(), at)
         }
+        // When only the meetings of the items on the screen could not be read,
+        // that is said too.
+        val nothing = followUps.substringAfter("if (items.isEmpty()) {\n", "").substringBefore("return@execute")
+        val either = listOf(
+            "if (isFinishing || isDestroyed) return@runOnUiThread\n", "if (openItems().isEmpty()) {\n",
+            "R.string.no_action_items,", "} else {\n", "R.string.followups_failed,"
+        ).map { nothing.indexOf(it) }
+        assertTrue("$either in $nothing", either.first() >= 0)
+        assertEquals(nothing, either.sorted(), either)
         // The library's own: the meetings are listed before the first is read.
         val library = body(source("LibraryExportRunner.kt"), "private fun run(")
         val outer = library.substringAfter("\n        try {\n").substringBefore("\n        } finally {\n")

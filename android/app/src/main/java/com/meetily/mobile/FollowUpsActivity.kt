@@ -205,7 +205,13 @@ class FollowUpsActivity : AppCompatActivity() {
                 if (items.isEmpty()) {
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
-                        Toast.makeText(this, R.string.no_action_items, Toast.LENGTH_SHORT).show()
+                        if (openItems().isEmpty()) {
+                            Toast.makeText(this, R.string.no_action_items, Toast.LENGTH_SHORT).show()
+                        } else {
+                            // The items on the screen are of meetings that
+                            // could not be read just now.
+                            Toast.makeText(this, R.string.followups_failed, Toast.LENGTH_LONG).show()
+                        }
                     }
                     return@execute
                 }
