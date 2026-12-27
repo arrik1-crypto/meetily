@@ -71,7 +71,7 @@ class ModelLicencesTest {
     @Test
     fun permissiveLicencesAskNothing() {
         val permissive = listOf(
-            "base.en", "parakeet-tdt-v3", "parakeet-ultra", "resnet34-en", "qwen2.5-1.5b",
+            "base.en", "parakeet-tdt-v3", "parakeet-ultra", "resnet34-en-v2", "qwen2.5-1.5b",
             "qwen35-2b", "qwen35-4b", "qwen3.5-9b"
         )
         for (key in permissive) {
@@ -228,8 +228,11 @@ class ModelLicencesTest {
             "nemotron-3.5" to "Nemotron 3.5 ASR Streaming 0.6B (40 language-locales)",
             "nemotron-en" to "Nemotron Speech Streaming 0.6B (English)",
             "resnet34-en" to "WeSpeaker ResNet34 / ResNet152 / ResNet293 (VoxCeleb)",
+            "resnet34-en-v2" to "WeSpeaker ResNet34 / ResNet152 / ResNet293 (VoxCeleb)",
             "resnet152-en" to "WeSpeaker ResNet34 / ResNet152 / ResNet293 (VoxCeleb)",
+            "resnet152-en-v2" to "WeSpeaker ResNet34 / ResNet152 / ResNet293 (VoxCeleb)",
             "resnet293-en" to "WeSpeaker ResNet34 / ResNet152 / ResNet293 (VoxCeleb)",
+            "resnet293-en-v2" to "WeSpeaker ResNet34 / ResNet152 / ResNet293 (VoxCeleb)",
             "titanet-large-en" to "NeMo TitaNet large / small",
             "titanet-en" to "NeMo TitaNet large / small",
             "campplus-zh-en" to "3D-Speaker CAM++ (English + Chinese)",

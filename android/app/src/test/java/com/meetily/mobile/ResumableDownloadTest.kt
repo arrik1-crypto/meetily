@@ -206,15 +206,21 @@ class ResumableDownloadTest {
         // What the release assets weighed when the ceilings were introduced
         // (their Content-Length, 2026-12-04).
         assertFalse(ResumeLogic.exceeds(48_529_641L, ResumeLogic.maxBytes(aligner.approxSizeMb)))
+        // The speaker models as served on 2026-12-27, after their publisher
+        // had replaced the three ResNets.
         val served = mapOf(
-            "resnet34-en" to 26_530_550L,
-            "resnet293-en" to 114_336_527L,
-            "resnet152-en" to 79_158_470L,
+            "resnet34-en-v2" to 26_530_589L,
+            "resnet34-en" to 26_530_589L,
+            "resnet293-en-v2" to 114_336_566L,
+            "resnet293-en" to 114_336_566L,
+            "resnet152-en-v2" to 79_158_509L,
+            "resnet152-en" to 79_158_509L,
             "titanet-large-en" to 101_405_493L,
             "titanet-en" to 40_257_283L,
             "campplus-zh-en-v2" to 28_281_165L,
             "campplus-zh-en" to 28_281_165L
         )
+        assertEquals(DiarizationModels.ALL.map { it.key }, served.keys.toList())
         for ((key, bytes) in served) {
             val model = DiarizationModels.ALL.first { it.key == key }
             assertFalse(key, ResumeLogic.exceeds(bytes, ResumeLogic.maxBytes(model.approxSizeMb)))

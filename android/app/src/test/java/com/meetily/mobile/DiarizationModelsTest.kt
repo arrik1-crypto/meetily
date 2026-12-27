@@ -1,23 +1,63 @@
 package com.meetily.mobile
 
+import android.content.Context
+import android.content.ContextWrapper
+import com.meetily.mobile.data.AppSettings
+import com.meetily.mobile.whisper.DiarizationModel
 import com.meetily.mobile.whisper.DiarizationModels
 import com.meetily.mobile.whisper.VoiceProfile
 import com.meetily.mobile.whisper.VoiceProfileStore
+import java.io.File
+import java.io.RandomAccessFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /**
- * The speaker-model catalogue, and the re-key of CAM++ after upstream
- * replaced its asset in place with a different graph.
+ * The speaker-model catalogue, and the re-key of the models whose assets
+ * upstream replaced in place with a different graph: CAM++ on 2026-11-19,
+ * the three WeSpeaker ResNets on 2026-12-07.
  */
 class DiarizationModelsTest {
 
+    @get:Rule
+    val folder = TemporaryFolder()
+
     private val byKey = DiarizationModels.ALL.associateBy { it.key }
+
+    /** The asset both keys are fetched from, and the new key's name on disk. */
+    private class ReKeyed(val old: String, val new: String, val asset: String, val newLocal: String)
+
+    private val reKeyed = listOf(
+        ReKeyed(
+            "resnet34-en", "resnet34-en-v2",
+            "wespeaker_en_voxceleb_resnet34_LM.onnx",
+            "wespeaker_en_voxceleb_resnet34_LM-2026-12-07.onnx"
+        ),
+        ReKeyed(
+            "resnet293-en", "resnet293-en-v2",
+            "wespeaker_en_voxceleb_resnet293_LM.onnx",
+            "wespeaker_en_voxceleb_resnet293_LM-2026-12-07.onnx"
+        ),
+        ReKeyed(
+            "resnet152-en", "resnet152-en-v2",
+            "wespeaker_en_voxceleb_resnet152_LM.onnx",
+            "wespeaker_en_voxceleb_resnet152_LM-2026-12-07.onnx"
+        ),
+        ReKeyed(
+            "campplus-zh-en", "campplus-zh-en-v2",
+            "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+            "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced-2026-11-19.onnx"
+        )
+    )
+
+    // --- The catalogue --------------------------------------------------------------
 
     @Test
     fun keysAndLocalFilesAreUnique() {
@@ -30,11 +70,11 @@ class DiarizationModelsTest {
     }
 
     @Test
-    fun theDefaultIsCurrent() {
+    fun theFallbackIsCurrent() {
         // byKey falls back to the first entry; it must never be a legacy one.
-        assertEquals("resnet34-en", DiarizationModels.ALL.first().key)
+        assertEquals("resnet34-en-v2", DiarizationModels.ALL.first().key)
         assertFalse(DiarizationModels.ALL.first().legacy)
-        assertEquals("resnet34-en", DiarizationModels.byKey("no-such-model").key)
+        assertEquals("resnet34-en-v2", DiarizationModels.byKey("no-such-model").key)
     }
 
     @Test
@@ -47,6 +87,11 @@ class DiarizationModelsTest {
             assertFalse(next!!.legacy)
             assertEquals(old.url, next.url)
             assertNotEquals(old.localName, next.localName)
+            // Listed first, so it is also the first to take over when the
+            // old file is deleted and the new one is on the phone.
+            assertTrue(old.key, DiarizationModels.ALL.indexOf(next) < DiarizationModels.ALL.indexOf(old))
+            assertTrue(old.displayName, old.displayName.endsWith(", earlier download)"))
+            assertFalse(next.displayName, "earlier" in next.displayName)
         }
         for (current in DiarizationModels.ALL.filter { !it.legacy }) {
             assertNull(current.successor)
@@ -54,42 +99,132 @@ class DiarizationModelsTest {
     }
 
     @Test
-    fun camPlusPlusIsReKeyed() {
-        val old = byKey.getValue("campplus-zh-en")
-        val new = byKey.getValue("campplus-zh-en-v2")
-        assertTrue(old.legacy)
-        assertEquals("campplus-zh-en-v2", old.successor)
-        // The old key keeps the file name older installs downloaded.
-        assertEquals("3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx", old.localName)
-        assertTrue(new.url.endsWith("/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"))
-        assertTrue(new.url.startsWith("https://github.com/k2-fsa/sherpa-onnx/releases/download/"))
-        // The pins stay for model_hashes.py and the owner to fill.
-        assertNull(new.sha256)
+    fun theReplacedModelsAreReKeyed() {
+        for (pair in reKeyed) {
+            val old = byKey.getValue(pair.old)
+            val new = byKey.getValue(pair.new)
+            assertTrue(pair.old, old.legacy)
+            assertEquals(pair.new, old.successor)
+            // The old key keeps the file name older installs downloaded.
+            assertEquals(pair.asset, old.localName)
+            assertEquals(pair.newLocal, new.localName)
+            assertTrue(new.url, new.url.startsWith("https://github.com/k2-fsa/sherpa-onnx/releases/download/"))
+            assertTrue(new.url, new.url.endsWith("/${pair.asset}"))
+        }
+        assertEquals(reKeyed.map { it.old }, DiarizationModels.ALL.filter { it.legacy }.map { it.key })
+        // The new entries read as the old ones did.
+        assertEquals("WeSpeaker ResNet34 (English, recommended)", byKey.getValue("resnet34-en-v2").displayName)
+        assertEquals("WeSpeaker ResNet293 (English, most accurate)", byKey.getValue("resnet293-en-v2").displayName)
+        assertEquals("WeSpeaker ResNet152 (English, high accuracy)", byKey.getValue("resnet152-en-v2").displayName)
+    }
+
+    @Test
+    fun everyFileHasItsChecksum() {
+        val digest = Regex("[0-9a-f]{64}")
+        for (model in DiarizationModels.ALL) {
+            assertTrue(model.key, model.sha256.orEmpty().matches(digest))
+        }
+        // An address serves one file, so the old and the new key of a model
+        // have one checksum, and no two files share one.
+        val byUrl = DiarizationModels.ALL.groupBy({ it.url }, { it.sha256 })
+        for ((url, checksums) in byUrl) assertEquals(url, 1, checksums.toSet().size)
+        assertEquals(byUrl.size, DiarizationModels.ALL.map { it.sha256 }.toSet().size)
     }
 
     @Test
     fun legacyIsOfferedOnlyWhereDownloaded() {
         val none = DiarizationModels.offered { false }.map { it.key }
-        assertFalse("campplus-zh-en" in none)
-        assertTrue("campplus-zh-en-v2" in none)
+        for (pair in reKeyed) {
+            assertFalse(pair.old in none)
+            assertTrue(pair.new in none)
+        }
         assertEquals(DiarizationModels.ALL.count { !it.legacy }, none.size)
 
         val all = DiarizationModels.offered { true }.map { it.key }
         assertEquals(DiarizationModels.ALL.map { it.key }, all)
     }
 
+    // --- A phone that used the old key ------------------------------------------------
+
     @Test
     fun aMissingLegacySelectionMovesToItsSuccessor() {
-        val nothing = { _: com.meetily.mobile.whisper.DiarizationModel -> false }
-        val everything = { _: com.meetily.mobile.whisper.DiarizationModel -> true }
-        assertEquals("campplus-zh-en-v2", DiarizationModels.replacementFor("campplus-zh-en", nothing))
-        // Still on the phone: it keeps working with the profiles made with it.
-        assertNull(DiarizationModels.replacementFor("campplus-zh-en", everything))
-        // Current models and unknown keys are never moved here.
-        assertNull(DiarizationModels.replacementFor("campplus-zh-en-v2", nothing))
-        assertNull(DiarizationModels.replacementFor("resnet34-en", nothing))
+        val nothing = { _: DiarizationModel -> false }
+        val everything = { _: DiarizationModel -> true }
+        for (pair in reKeyed) {
+            assertEquals(pair.new, DiarizationModels.replacementFor(pair.old, nothing))
+            // Still on the phone: it keeps working with the profiles made with it.
+            assertNull(DiarizationModels.replacementFor(pair.old, everything))
+            // Current models and unknown keys are never moved here.
+            assertNull(DiarizationModels.replacementFor(pair.new, nothing))
+        }
+        assertNull(DiarizationModels.replacementFor("titanet-en", nothing))
         assertNull(DiarizationModels.replacementFor("no-such-model", nothing))
     }
+
+    /** A phone with the files of [models] on it, and no setting stored. */
+    private fun phone(vararg models: String): Context {
+        val settings = FakeContext()
+        val files = folder.newFolder()
+        val context = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getFilesDir(): File = files
+            override fun getSharedPreferences(name: String, mode: Int) = settings.getSharedPreferences(name, mode)
+        }
+        for (key in models) {
+            RandomAccessFile(DiarizationModels.fileFor(context, byKey.getValue(key)), "rw")
+                .use { it.setLength(5L * 1024 * 1024) }
+        }
+        return context
+    }
+
+    private fun filesOn(phone: Context): List<String> = DiarizationModels.dir(phone).list()!!.sorted()
+
+    /** The key in use after the app's start, or after Settings showed the section. */
+    private fun selectionAfter(phone: Context): String {
+        DiarizationModels.retireLegacySelection(phone)
+        return AppSettings(phone).diarizationModel
+    }
+
+    @Test
+    fun aPhoneWithoutTheFileMovesOn() {
+        // Nothing downloaded and nothing chosen, as on a new install: the
+        // default is a key nothing can be downloaded under any more.
+        assertTrue(byKey.getValue(AppSettings(phone()).diarizationModel).legacy)
+        assertEquals("resnet34-en-v2", selectionAfter(phone()))
+        // The default was never downloaded, another model was.
+        assertEquals("resnet34-en-v2", selectionAfter(phone("titanet-en")))
+        for (pair in reKeyed) {
+            val phone = phone("titanet-en")
+            AppSettings(phone).diarizationModel = pair.old
+            assertEquals(pair.new, selectionAfter(phone))
+            assertEquals(listOf(byKey.getValue("titanet-en").localName), filesOn(phone))
+        }
+        // A model that was not replaced stays selected, downloaded or not.
+        val phone = phone()
+        AppSettings(phone).diarizationModel = "titanet-en"
+        assertEquals("titanet-en", selectionAfter(phone))
+    }
+
+    @Test
+    fun aPhoneWithTheFileKeepsIt() {
+        // The default, downloaded and never chosen by hand, has no stored
+        // value: it must still name the file the voices were saved with.
+        assertEquals("resnet34-en", selectionAfter(phone("resnet34-en")))
+        for (pair in reKeyed) {
+            val phone = phone(pair.old)
+            AppSettings(phone).diarizationModel = pair.old
+            assertEquals(pair.old, selectionAfter(phone))
+            // The file stays as it is, and is not taken for the new one.
+            assertEquals(listOf(pair.asset), filesOn(phone))
+            assertTrue(pair.old, DiarizationModels.isDownloaded(phone, byKey.getValue(pair.old)))
+            assertFalse(pair.new, DiarizationModels.isDownloaded(phone, byKey.getValue(pair.new)))
+            // Once it is deleted, the setting moves on.
+            DiarizationModels.delete(phone, byKey.getValue(pair.old))
+            assertEquals(pair.new, selectionAfter(phone))
+        }
+    }
+
+    // --- Saved voices -----------------------------------------------------------------
 
     @Test
     fun profilesFromTheOldExportNeverMatchTheNewOne() {
@@ -97,11 +232,11 @@ class DiarizationModelsTest {
         // profile tagged with the old key is skipped under the new key (and
         // re-embedded from its banked audio by reembedForModel).
         val v = floatArrayOf(1f, 0f, 0f)
-        val profiles = listOf(VoiceProfile("Mei", v, 3, model = "campplus-zh-en"))
-        assertNull(VoiceProfileStore.match(profiles, v, model = "campplus-zh-en-v2"))
-        assertEquals("Mei", VoiceProfileStore.match(profiles, v, model = "campplus-zh-en"))
-        assertFalse(
-            VoiceProfileStore.continuesProfile(profiles.single(), v, "campplus-zh-en-v2")
-        )
+        for (pair in reKeyed) {
+            val profiles = listOf(VoiceProfile("Mei", v, 3, model = pair.old))
+            assertNull(VoiceProfileStore.match(profiles, v, model = pair.new))
+            assertEquals("Mei", VoiceProfileStore.match(profiles, v, model = pair.old))
+            assertFalse(VoiceProfileStore.continuesProfile(profiles.single(), v, pair.new))
+        }
     }
 }

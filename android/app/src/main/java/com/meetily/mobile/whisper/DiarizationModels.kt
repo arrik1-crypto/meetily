@@ -13,7 +13,12 @@ data class DiarizationModel(
     /** The upstream release asset, which [url] fetches. */
     val fileName: String,
     val approxSizeMb: Int,
-    /** Pinned SHA-256, when known; see [ModelIntegrity.verify]. */
+    /**
+     * SHA-256 of the file [url] serves, checked after each download (see
+     * [ModelIntegrity.verify]); null leaves it unchecked. A [legacy] entry
+     * has its successor's, as both have one URL: the file on the phone may
+     * be the one served before, and is never compared with it.
+     */
     val sha256: String? = null,
     /**
      * Name on disk. Differs from [fileName] only for an entry re-keyed after
@@ -47,30 +52,69 @@ object DiarizationModels {
 
     // Ordered by recommendation: first entry is the fallback for unknown keys.
     val ALL: List<DiarizationModel> = listOf(
+        // Upstream replaced the three WeSpeaker assets in place on 2026-12-07
+        // with exports that give other numbers for the same voice. Same URLs,
+        // different graphs, so each is a new key with its own file, as for
+        // CAM++ below: a voice saved with the earlier file is not recognised
+        // by the new one.
         DiarizationModel(
-            "resnet34-en", "WeSpeaker ResNet34 (English, recommended)",
-            "wespeaker_en_voxceleb_resnet34_LM.onnx", 26
+            "resnet34-en-v2", "WeSpeaker ResNet34 (English, recommended)",
+            "wespeaker_en_voxceleb_resnet34_LM.onnx", 26,
+            sha256 = "ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b",
+            localName = "wespeaker_en_voxceleb_resnet34_LM-2026-12-07.onnx"
+        ),
+        // The file an earlier Recap downloaded under the old key: the earlier
+        // export only where it was fetched before 2026-12-07, as with the old
+        // CAM++ key below. The other two ResNets likewise.
+        DiarizationModel(
+            "resnet34-en", "WeSpeaker ResNet34 (English, earlier download)",
+            "wespeaker_en_voxceleb_resnet34_LM.onnx", 26,
+            sha256 = "ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b",
+            legacy = true,
+            successor = "resnet34-en-v2"
         ),
         // Deeper WeSpeaker ResNets: noticeably better speaker separation than
-        // ResNet34/TitaNet at the cost of size and per-segment compute. Their
-        // embeddings are not comparable across models, so saved voice
-        // profiles need re-enrollment after switching (the profile store
-        // skips mismatched embeddings rather than mis-matching them).
+        // ResNet34/TitaNet at the cost of size and per-segment compute.
+        // Embeddings are not comparable across models: the profile store
+        // skips those of another model rather than mis-matching them, and
+        // converts the profiles that have banked audio at the next recording
+        // or import (VoiceProfileStore.reembedForModel). Only the others need
+        // re-enrollment after switching.
         DiarizationModel(
-            "resnet293-en", "WeSpeaker ResNet293 (English, most accurate)",
-            "wespeaker_en_voxceleb_resnet293_LM.onnx", 109
+            "resnet293-en-v2", "WeSpeaker ResNet293 (English, most accurate)",
+            "wespeaker_en_voxceleb_resnet293_LM.onnx", 109,
+            sha256 = "2aabeca5e19cc249b2cffe709953ca7302e7eb6477b9e2ce81ab919be7e9ddcd",
+            localName = "wespeaker_en_voxceleb_resnet293_LM-2026-12-07.onnx"
         ),
         DiarizationModel(
-            "resnet152-en", "WeSpeaker ResNet152 (English, high accuracy)",
-            "wespeaker_en_voxceleb_resnet152_LM.onnx", 76
+            "resnet293-en", "WeSpeaker ResNet293 (English, earlier download)",
+            "wespeaker_en_voxceleb_resnet293_LM.onnx", 109,
+            sha256 = "2aabeca5e19cc249b2cffe709953ca7302e7eb6477b9e2ce81ab919be7e9ddcd",
+            legacy = true,
+            successor = "resnet293-en-v2"
+        ),
+        DiarizationModel(
+            "resnet152-en-v2", "WeSpeaker ResNet152 (English, high accuracy)",
+            "wespeaker_en_voxceleb_resnet152_LM.onnx", 76,
+            sha256 = "4ff3f07cad88fb4697ecf3358ab5634f7217e8398b24bd6da43bf48dd3567423",
+            localName = "wespeaker_en_voxceleb_resnet152_LM-2026-12-07.onnx"
+        ),
+        DiarizationModel(
+            "resnet152-en", "WeSpeaker ResNet152 (English, earlier download)",
+            "wespeaker_en_voxceleb_resnet152_LM.onnx", 76,
+            sha256 = "4ff3f07cad88fb4697ecf3358ab5634f7217e8398b24bd6da43bf48dd3567423",
+            legacy = true,
+            successor = "resnet152-en-v2"
         ),
         DiarizationModel(
             "titanet-large-en", "TitaNet large (English)",
-            "nemo_en_titanet_large.onnx", 97
+            "nemo_en_titanet_large.onnx", 97,
+            sha256 = "d51abcf31717ef28162f26acb9d44dd4127c3d44c9b8624f699f3425daca8e77"
         ),
         DiarizationModel(
             "titanet-en", "TitaNet small (English)",
-            "nemo_en_titanet_small.onnx", 40
+            "nemo_en_titanet_small.onnx", 40,
+            sha256 = "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e"
         ),
         // Upstream replaced this asset in place on 2026-11-19 with a
         // re-export whose segment pooling no longer depends on the input
@@ -80,16 +124,18 @@ object DiarizationModels {
         DiarizationModel(
             "campplus-zh-en-v2", "CAM++ (English + Chinese)",
             "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx", 27,
+            sha256 = "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b",
             localName = "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced-2026-11-19.onnx"
         ),
         // The file an earlier Recap downloaded under the old key. That is the
         // earlier export only where it was fetched before 2026-11-19: the URL
         // has served the re-export since, so later downloads by those builds
         // are the new graph under this name. Hence "earlier download", not
-        // "earlier export". Its profiles match it either way.
+        // "earlier export". The profiles made with it match it either way.
         DiarizationModel(
             "campplus-zh-en", "CAM++ (English + Chinese, earlier download)",
             "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx", 28,
+            sha256 = "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b",
             legacy = true,
             successor = "campplus-zh-en-v2"
         )
@@ -111,9 +157,9 @@ object DiarizationModels {
 
     /**
      * The key to select instead of [selected], or null to keep it: a legacy
-     * model that is not on this phone (a restored backup, or a deleted file)
-     * cannot be downloaded again, so its successor takes over. One that is
-     * on the phone keeps working, matched to the profiles made with it.
+     * model that is not on this phone (a new install, whose default it is, or
+     * a deleted file) cannot be downloaded, so its successor takes over. One
+     * that is on the phone keeps working, matched to the profiles made with it.
      */
     internal fun replacementFor(selected: String, downloaded: (DiarizationModel) -> Boolean): String? {
         val model = ALL.firstOrNull { it.key == selected } ?: return null

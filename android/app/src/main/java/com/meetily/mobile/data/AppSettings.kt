@@ -489,6 +489,13 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("diarization_enabled", false)
         set(value) = prefs.edit().putBoolean("diarization_enabled", value).apply()
 
+    /**
+     * The speaker model's key. The default stays the old key of the
+     * recommended model: an install that downloaded it and never picked one
+     * has no stored value, and must keep the file its voices were saved with.
+     * Where that file is not on the phone, the setting moves on to the
+     * current key (DiarizationModels.retireLegacySelection).
+     */
     var diarizationModel: String
         get() = prefs.getString("diarization_model", "resnet34-en") ?: "resnet34-en"
         set(value) = prefs.edit().putString("diarization_model", value).apply()
