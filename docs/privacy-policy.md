@@ -6,7 +6,7 @@ _Effective date: [effective date — set before publishing, and match
 <!-- This page and the in-app policy (privacy_policy_body in
      android/app/src/main/res/values/strings.xml) must say the same thing.
      Change both together. The app's copy may have at most 32,767 bytes
-     (31,390 at 3.25.0-beta2): Android's build tool puts the words
+     (31,627 at 3.25.0-beta2): Android's build tool puts the words
      STRING_TOO_LARGE in place of a longer one, and the build still
      succeeds. -->
 
@@ -141,8 +141,10 @@ recordings, photos and attached files only for the meetings it restores. For
 a meeting on the phone that you keep as it is, it only brings back files of
 that meeting that are missing from the phone. A file that belongs to a
 meeting on the phone is replaced only if you choose to replace that meeting
-with the backup's copy. Files in the backup that belong to none of these
-meetings are left out.
+with the backup's copy. Recordings, photos and attached files that belong to
+none of these meetings are left out. Voice profiles in the backup are added,
+with the speech kept of them, unless a voice of that name is already saved
+on the phone.
 
 ## Transcription
 
@@ -455,11 +457,12 @@ downloaded models you no longer use, and can turn on automatic clean-up:
 once a day, on the phone, it removes the audio of meetings, or moves the
 meetings themselves to Recently deleted, once they are older than a number
 of days you choose. Automatic clean-up is off unless you turn it on, and
-leaves starred and recently changed meetings alone. When it removes only
-audio, it also leaves recordings in which no words were recognised or whose
-transcript is incomplete. Erasing a meeting or removing its audio also
-deletes its clear-voice copy, and the copy can be deleted on its own from
-the player.
+never touches starred meetings, meetings changed in the last week, meetings
+with a reminder still to come, or meetings with work in progress. When it
+removes only audio, it also leaves recordings in which no words were
+recognised or whose transcript is incomplete. Erasing a meeting or removing
+its audio also deletes its clear-voice copy, and the copy can be deleted on
+its own from the player.
 
 Remove passage, in a transcript line's menu, deletes the words of the
 stretch you choose and, on the phone, replaces the recording with a copy in
