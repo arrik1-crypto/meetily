@@ -135,10 +135,11 @@ internal object AtomicJson {
     fun <T> exclusive(block: () -> T): T = synchronized(lock) { block() }
 
     /**
-     * [exclusive] for one tap's change to [file], which [block] reads and
-     * writes whole. False when [block] says so, and also when the memory ran
-     * out before anything was written: a meeting of very many hours, or one
-     * from a crafted backup, must not end the app with the tap that stars it.
+     * [exclusive] for one change to [file], which [block] reads and writes
+     * whole. False when [block] says so, and also when the memory ran out
+     * before anything was written: a meeting of very many hours, or one from
+     * a crafted backup, must not end the app with the tap that stars it, nor
+     * a recording with one of its snapshots.
      *
      * False means that the file is as it was, and callers go by that: some
      * then delete what the change would have named. So lack of memory once a

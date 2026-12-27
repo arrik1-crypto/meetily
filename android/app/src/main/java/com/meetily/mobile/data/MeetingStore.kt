@@ -456,6 +456,10 @@ class MeetingStore(context: Context) {
      * highlight marks always; title, notes and attendees only when they were
      * changed through the recording screen since the last snapshot. Photos
      * are a union, so one added from the meeting screen keeps its reference.
+     *
+     * False when it could not be written, or does not fit in memory
+     * (AtomicJson.change): the recording goes on, and the next snapshot
+     * carries everything this one did.
      */
     fun saveRecordingSnapshot(
         snapshot: Meeting,
@@ -463,8 +467,9 @@ class MeetingStore(context: Context) {
         withNotes: Boolean,
         withAttendees: Boolean
     ): Boolean {
-        return AtomicJson.exclusive {
-            val onDisk = load(snapshot.id) ?: return@exclusive save(snapshot)
+        val file = fileFor(snapshot.id) ?: return false
+        return AtomicJson.change(file) {
+            val onDisk = load(snapshot.id) ?: return@change save(snapshot)
             onDisk.segments.clear()
             onDisk.segments.addAll(snapshot.segments)
             onDisk.audioFile = snapshot.audioFile
