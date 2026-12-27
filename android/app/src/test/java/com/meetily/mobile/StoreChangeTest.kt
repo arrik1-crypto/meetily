@@ -4,6 +4,7 @@ import android.content.ContextWrapper
 import com.meetily.mobile.data.AtomicJson
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
+import com.meetily.mobile.data.TranscriptSegment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -90,13 +91,87 @@ class StoreChangeTest {
         assertEquals("200", file.readText())
     }
 
+    private val store by lazy {
+        MeetingStore(
+            object : ContextWrapper(null) {
+                override fun getFilesDir(): File = folder.root
+                override fun getCacheDir(): File? = null
+            }
+        )
+    }
+
+    /** As on a full phone: the new file cannot be written beside the old one. */
+    @Test
+    fun aChangeThatCannotBeWrittenIsNotToldAsMade() {
+        assertTrue(store.save(Meeting(id = "a", title = "Sync", createdAtMs = 1L)))
+        val stored = File(folder.root, "meetings/a.json")
+        val before = stored.readText()
+        assertTrue(File(folder.root, "meetings/a.json.tmp/full").mkdirs())
+        assertFalse(store.mutate("a") { it.starred = true })
+        assertFalse(
+            store.mutateIf("a") {
+                it.starred = true
+                true
+            }
+        )
+        assertEquals(before, stored.readText())
+    }
+
+    /** The recording goes on, and its next snapshot carries what this one did. */
+    @Test
+    fun aRecordingsSnapshotTooLargeForTheMemoryIsLeftOut() {
+        val line = TranscriptSegment(text = "Hello.", timestampMs = 0L)
+        assertTrue(
+            store.saveRecordingSnapshot(
+                Meeting(id = "r", title = "Rec", createdAtMs = 1L, segments = mutableListOf(line)),
+                withTitle = true, withNotes = true, withAttendees = true
+            )
+        )
+        val stored = File(folder.root, "meetings/r.json")
+        val before = stored.readText()
+        val tooLarge = object : AbstractMutableList<TranscriptSegment>() {
+            override val size: Int get() = throw OutOfMemoryError("made up")
+            override fun get(index: Int) = line
+            override fun add(index: Int, element: TranscriptSegment) = Unit
+            override fun removeAt(index: Int) = line
+            override fun set(index: Int, element: TranscriptSegment) = line
+        }
+        assertFalse(
+            store.saveRecordingSnapshot(
+                Meeting(id = "r", title = "Rec 2", createdAtMs = 1L, segments = tooLarge),
+                withTitle = true, withNotes = false, withAttendees = false
+            )
+        )
+        assertEquals(before, stored.readText())
+        assertTrue(
+            store.saveRecordingSnapshot(
+                Meeting(id = "r", title = "Rec 2", createdAtMs = 1L, segments = mutableListOf(line, line)),
+                withTitle = true, withNotes = false, withAttendees = false
+            )
+        )
+        val next = store.load("r")!!
+        assertEquals("Rec 2", next.title)
+        assertEquals(2, next.segments.size)
+        // Nor is one told as saved that a full phone had no room for.
+        val full = stored.readText()
+        assertTrue(File(folder.root, "meetings/r.json.tmp/full").mkdirs())
+        assertFalse(
+            store.saveRecordingSnapshot(
+                Meeting(id = "r", title = "Rec 3", createdAtMs = 1L, segments = mutableListOf(line)),
+                withTitle = true, withNotes = false, withAttendees = false
+            )
+        )
+        assertEquals(full, stored.readText())
+        assertFalse(
+            store.saveRecordingSnapshot(
+                Meeting(id = "../r", title = "", createdAtMs = 1L),
+                withTitle = false, withNotes = false, withAttendees = false
+            )
+        )
+    }
+
     @Test
     fun aMeetingTooLargeToRewriteKeepsWhatItHad() {
-        val context = object : ContextWrapper(null) {
-            override fun getFilesDir(): File = folder.root
-            override fun getCacheDir(): File? = null
-        }
-        val store = MeetingStore(context)
         assertTrue(store.save(Meeting(id = "a", title = "Sync", createdAtMs = 1L)))
         val stored = File(folder.root, "meetings/a.json")
         val before = stored.readText()
@@ -157,6 +232,71 @@ class StoreChangeTest {
         val told = topics.substringAfterLast("                when {\n").trimStart().lines()
             .first { !it.trimStart().startsWith("//") }.trim()
         assertEquals("!saved -> Toast.makeText(", told)
+        assertTrue(topics.contains("                    saved = store.mutate(meetingId) { target ->\n"))
+    }
+
+    /** A recording that stays because its meeting could not be saved is not told as gone already. */
+    @Test
+    fun audioThatStaysIsNotToldAsGone() {
+        val removal = source("AudioRemoval.kt").substringAfter("    fun remove(").substringBefore("\n    }\n")
+        assertTrue(
+            removal.contains(
+                "            cleared == Cleared.REMOVED -> bytes\n" +
+                    "            cleared == Cleared.FAILED && store.exists(meetingId) -> NOT_SAVED\n" +
+                    "            else -> -1L\n"
+            )
+        )
+        val said = source("StorageActivity.kt").substringAfter("                val message = when {\n")
+            .substringBefore("\n                }\n").lines().map { it.trim() }
+        assertEquals(
+            listOf(
+                "freed == AudioRemoval.NOT_SAVED -> R.string.storage_audio_not_saved",
+                "else -> R.string.storage_audio_already_gone"
+            ),
+            said.takeLast(2)
+        )
+        // The meeting's own page says it once the save has answered.
+        val page = source("MeetingDetailActivity.kt").substringAfter("    private fun confirmRemoveAudio(")
+            .substringBefore("\n    }\n").substringAfter("                val released = store.mutateIf(id) { stored ->\n")
+        assertTrue(
+            page.contains(
+                "                val gone = released || !store.exists(id)\n" +
+                    "                if (gone) {\n" +
+                    "                    AudioRemoval.deleteFiles(app, name, copy)\n"
+            )
+        )
+        assertTrue(
+            page.contains(
+                "                    !gone -> R.string.storage_audio_not_saved\n" +
+                    "                    untranscribed -> R.string.storage_audio_removed_only\n" +
+                    "                    else -> R.string.storage_audio_removed\n"
+            )
+        )
+        assertEquals(2, page.split("Toast.makeText(").size)
+        assertEquals(3, source("MeetingDetailActivity.kt").split("R.string.storage_audio_removed").size)
+    }
+
+    /** Improved notes that could not be stored are said to be just that, in the notification of the run. */
+    @Test
+    fun notesThatCouldNotBeStoredAreToldSo() {
+        val notes = source("SummaryService.kt").substringAfter("    private fun runNotesEnhance(")
+            .substringBefore("\n    }\n")
+        assertTrue(notes.contains("                unsaved = !store.mutate(meetingId) { target ->\n"))
+        assertTrue(notes.contains("                if (unsaved) throw RuntimeException(\"not saved\")\n"))
+        assertTrue(notes.contains("                    ?: if (unsaved) getString(R.string.notes_save_failed) else null\n"))
+    }
+
+    /** One meeting too large for the memory does not end the clean-up, today's and every later one. */
+    @Test
+    fun theCleanUpReadsNoMeetingWhole() {
+        val runner = source("RetentionRunner.kt")
+        assertTrue(runner.contains("                    val meeting = store.loadLight(candidate.id) ?: continue\n"))
+        assertFalse(runner.contains("store.load("))
+        // Started from the screen, its threads end as the daily run does.
+        val screen = source("RetentionUi.kt")
+        for (step in listOf("plan(app, rule)", "apply(app, plan)")) {
+            assertTrue(step, screen.contains("                RetentionRunner.$step\n            } catch (_: Throwable) {\n"))
+        }
     }
 
     /** An error in a summary, notes or speakers run ends the run, not Recap and a recording that goes on beside it. */

@@ -74,7 +74,8 @@ internal object AtomicJson {
 
     /**
      * Replaces [name] in [dir] with [json]. Returns false if the content
-     * could not be written at all; the previous file is then untouched.
+     * could not be written at all; the previous file is then untouched,
+     * unless the rename failed and then the write in place did too.
      */
     fun write(dir: File, name: String, json: String): Boolean = synchronized(lock) {
         val file = File(dir, name)

@@ -2,7 +2,6 @@ package com.meetily.mobile
 
 import java.io.File
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -50,6 +49,11 @@ class WorkflowActionsTest {
         for (step in used.values.flatten()) {
             assertTrue(step, step.substringAfterLast("# v").substringBefore('.').toInt() >= 8)
         }
-        for (name in names) assertFalse("$name lets an altered archive through", "digest-mismatch:" in text(name))
+        // An error is what they do unless told otherwise.
+        for (name in names) {
+            for (said in Regex("""digest-mismatch:[ \t]*(\S*)""").findAll(text(name))) {
+                assertEquals("$name lets an altered archive through", "error", said.groupValues[1])
+            }
+        }
     }
 }

@@ -104,7 +104,6 @@ class DigestLimitsTest {
         assertTrue("${text.length}", text.length < 400_000)
     }
 
-    /** A meeting's own page makes the same text and calendar file of its items. */
     /** The text of all open items is not made for a report that holds the first of it. */
     @Test
     fun aReportOnFollowUpsGetsWhatItCanHold() {
@@ -116,6 +115,7 @@ class DigestLimitsTest {
         assertTrue(source("FollowUpsActivity.kt").contains("text = TaskExport.text(openItems().take(REPORTED_ITEMS)),"))
     }
 
+    /** A meeting's own page makes the same text and calendar file of its items. */
     @Test
     fun aMeetingsOwnItemsAreSharedWithTheShortTitleToo() {
         val made = source("MeetingDetailActivity.kt").substringAfter("private fun openActionItems(", "")
