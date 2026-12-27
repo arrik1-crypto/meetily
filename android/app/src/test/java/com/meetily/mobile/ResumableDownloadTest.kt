@@ -189,8 +189,11 @@ class ResumableDownloadTest {
 
     @Test
     fun filesOfKnownSizeFitUnderTheirCeilings() {
-        // What the pinned speech files weigh (read on 2026-12-27): a ceiling
-        // must never stop the real one.
+        // Byte counts the catalogues record for the published files
+        // (AlignerModels, NemoModels): a ceiling must never stop the real one.
+        val aligner = AlignerModels.ALL.first { it.key == "english-mfa-v3.0.0" }
+        assertFalse(ResumeLogic.exceeds(48_540_205L, ResumeLogic.maxBytes(aligner.approxSizeMb)))
+        // What the pinned speech files weigh, read on 2026-12-27.
         val pinned = mapOf(
             "parakeet-tdt-v2/encoder.int8.onnx" to 652_282_309L,
             "parakeet-tdt-v2/decoder.int8.onnx" to 7_257_753L,
@@ -232,6 +235,7 @@ class ResumableDownloadTest {
         }
         // What the release assets weighed when the ceilings were introduced
         // (their Content-Length, 2026-12-04).
+        assertFalse(ResumeLogic.exceeds(48_529_641L, ResumeLogic.maxBytes(aligner.approxSizeMb)))
         val served = mapOf(
             "resnet34-en" to 26_530_550L,
             "resnet293-en" to 114_336_527L,
