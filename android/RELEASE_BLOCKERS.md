@@ -10,8 +10,9 @@ replies and names; imports), each checked by somebody other than its
 author. The lanes are merged on this branch (`587e219`), and the version
 bump is its own commit (`585e8ac`). The merged code was then reviewed as a
 whole, and what that found is repaired as well. The commits are in D. The
-release changes no engine, library, model, permission or workflow. Its
-phone gates are open (A18), and its CI build is B3. 3.25.0-beta1
+release changes no engine, library, model or permission, and in the
+workflows only the step that fetches the build's files. Its phone gates are
+open (A18), and its CI build is B3. 3.25.0-beta1
 (versionCode 120: a recording that says when it cannot save, a recording
 screen that may turn off, faster on-device AI, and lighter lists and
 background starts) is the previous release; CI built and published it, and
@@ -691,8 +692,8 @@ Not triaged here:
 
 | Item | Section | Why it can wait |
 |---|---|---|
-| Move the workflow actions to their newer major versions | Version and build | Every action is pinned to a commit id and works today; setup-java v4 is deprecated upstream, so plan a tested move. |
-| Regenerate the Gradle wrapper; consider dependency verification | Version and build | Needs a machine that can run Gradle. The 8.14.8 distribution is already checked against its SHA-256; the jar, the scripts and `verification-metadata.xml` are what remains. |
+| Move the other five workflow actions to their newer major versions | Version and build | Every action is pinned to a commit id and works today; setup-java v4 is deprecated upstream, so plan a tested move. The one with a known defect that reached this build, download-artifact, is moved (D). |
+| Update Gradle to 8.14.9 and regenerate its wrapper; consider dependency verification | Version and build | Needs a machine that can run Gradle. The 8.14.8 distribution is already checked against its SHA-256, and what 8.14.9 fixes concerns nothing this build uses; the jar, the scripts and `verification-metadata.xml` remain as well. |
 | Guard against republishing an old build by re-running its run | Version and build | Accepted for now: only someone with access to the Actions page can re-run, and the release notes then name the old build's commit, digest and certificate. |
 | Optional: let CI attest the APK it publishes | Version and build | An extra proof of which workflow and commit a download came from; the check of the upload certificate (§1) already tells a genuine file from another. |
 | Watch sherpa-onnx v2.0.3 for regressions | Version and build | Ongoing; the fallback steps are written down. |
@@ -832,15 +833,17 @@ unit tests, and the gates in A18 decide whether each works on a phone.
 | An interrupted model download goes on only while the server still offers the same file, and starts again otherwise | `9932aed`; tried with the app's own downloader against both model hosts (2026-12-25, not on a phone). Gate: P2-3. |
 | A meeting file is read as the same meeting by every part of the app, and a restore takes only meetings that Recap can list, open and delete again | `62e30b0`, `41f3214`, `292b0ce`. Gates: P0-9, P0-10, W3 and W4. |
 | The home list, its search, a restore and the reminders keep within fixed limits of memory, also with a very large library. The weekly digest made on the phone lists at most 300 meetings and 300 open items, and it and Follow-ups say so when there is too little memory | `97ffd88`, `9c0d89b`, `d0fb3dd`, `e0f801f`, `1a9735a`, `e0fa15e`, `c84bd1b`, `bb9ea63`, `aa004b8`. Gates: S1.4 and W3. Checks: 7.F3, 5.C11 and 6.L7. |
+| A weekly digest or a list of action items too long for Android to hand over is refused with a message; Android could drop it without a word | `8e7e6d7`. No step: a list gets that long with about a thousand open items. |
 | Deleting a saved voice deletes all speech kept with it. Erasing a meeting also deletes what an unfinished save of its accuracy check or proposed names left, and its title in the home list's cache | `c5e7774`, `30d410f`, `9ce2a65`, `aefc073`. Check: 5.E5. |
-| An export or a backup replaces the file it is saved over, and Cancel at a backup's passphrase leaves that file as it was. An export that takes more memory than there is says so, and one of the whole library goes on with the other meetings | `b41c80a`, `5662a43`, `dfa4d6e`. Gate: 7.F1. |
+| An export or a backup replaces the file it is saved over, and Cancel at a backup's passphrase leaves that file as it was. An export that takes more memory than there is says so, and one of the whole library goes on with the other meetings | `b41c80a`, `5662a43`, `dfa4d6e`, `e2c1ff0`, `d857129`. Gate: 7.F1. |
 | A picked photo, attachment or backup is opened only as a file that another app offers, as imports always were. Photos and attachments are copied without holding up the screen, and only as long as some space stays free. Photos of unusual shape or with damaged details are shown too | `6567955`, `3a3d704`, `f1a2fed`, `5a95ca7`, `8e87f58`, `fc1a746`, `114bc48`, `f259ea5`, `7adb636`. Check: 5.I6. |
 | "Hide content from screenshots" also covers the dialogs for passphrases, voices and summary styles, those that name the AI server, and the open lists of the dialog "Remove a passage". A lock screen that hides contents says "Recording paused" during a pause | `8b41b94`, `e6a57f3`, `7c62c6c`, `40bf718`. Checks: P1-7a and P2-5. |
-| An import does not wait for an app that does not answer: Cancel works at once, and after ten minutes without anything of the file the import ends and says why. Files picked in Recap wait for the unlock, as shared ones did. A stated length of more than a day no longer dates the meeting | `fe36923`, `3b459fc`, `d49b8de`, `b309600`, `f57b8eb`, `5296b09`, `49b5d1a`. Gates: P0-11c, P0-12b and P1-1b. Check: 5.A7. |
+| An import does not wait for an app that does not answer: Cancel works at once, and after ten minutes without anything of the file the import ends and says why, in a dialog while its screen is open. Files picked in Recap wait for the unlock, as shared ones did. A stated length of more than a day no longer dates the meeting | `fe36923`, `3b459fc`, `d49b8de`, `b309600`, `f57b8eb`, `e32c16c`, `5296b09`, `49b5d1a`. Gates: P0-11c, P0-12b and P1-1b. Check: 5.A7. |
 | Names, chapter titles and action items that an AI writes are plain text on one line each, and a task of several people keeps their names. Long notes, summaries and lists open quickly and are exported whole. A question that failed is told from an answer by its mark in the meeting's file | `d11b002`, `bb926e6`, `4da64dc`, `941524b`, `6d7642e`, `091e143`, `6fa9f9a`, `09986ed`, `515d00a`, `80ddc6c`, `604d8f3`, `3290183`, `3470df5`, `97d8e5e`, `a407d65`. Checks: P0-4a, 7.F3, 5.F2 and 5.F14. The changed native lines (`80ddc6c`) ran on an x86 desktop, with the vocabularies and templates of every model family offered. |
 | No e-mail address of a calendar guest is kept as a name | `f35530f`. Check: 5.G5. |
-| Settings names everything that an AI endpoint gets, the recordings that stay with "Keep meeting audio" off, and the speech kept with a saved voice. The questions after a crash say what a report can hold, and the reports of a CI build name its commit | `fdf714a`, `4dfb471`, `4438db1`, `37b0720`, `8cea734`, `c039479`, `a7b4591`, `dee3bd2`, `729f9c0`. Check: P1-9b, and the review of the strings (C1). |
+| Settings names everything that an AI endpoint gets, the recordings that stay with "Keep meeting audio" off, and the speech kept with a saved voice. The questions about a crash report say what it can hold, Report AI output names what its email holds, and the reports of a CI build name its commit | `fdf714a`, `4dfb471`, `4438db1`, `37b0720`, `8cea734`, `c039479`, `a7b4591`, `dee3bd2`, `efd6d56`, `14b8948`, `729f9c0`. Checks: P1-9b, P1-12b, and the review of the strings (C1). |
 | The two scripts around signing: `apk_cert.py` refuses a file whose certificate can be read in more than one way, and `make_upload_key.sh` names the signing environment and the places where a new key's certificate has to be written | `8a500e5`, `0ee6f74`, `1a80df5`, `fbac21e`, `ff5e325`. Nothing of it runs on a phone. |
+| The jobs that sign and publish unpack the build's files with a newer version of GitHub's own step, which keeps every file in its folder and refuses an archive whose digest is not the one recorded at the upload | `4e68a34` (GHSA-6jrj-vc65-c983 is about the version before). Both versions were run on a computer against a stand-in for GitHub's artifact service, with a good archive, a crafted one and a wrong digest. The CI build (B3) is the first real run of the new one. |
 
 The 3.25.0-beta2 commits, for reference. On the Android branch they come in
 this order: the change to the tests, the merges of the six lanes, six
@@ -912,6 +915,13 @@ documentation and of the privacy policy are not in the table.
 | 7c62c6c | Lists of the passage dialog that follow "Hide content from screenshots" |
 | cbf7411 | Merge of the repairs of the review |
 | d0f1da2 | Tests |
+| e2c1ff0, d857129 | Exports: a library export goes on past a meeting that takes too much memory; messages when there is no memory to begin |
+| efd6d56, 14b8948 | Texts: what Report AI output's email holds, what a crash report holds, what clean-up can remove |
+| 2afa500 | A comment in the manifest |
+| e32c16c | Imports: why one failed, in a dialog while its screen is open |
+| 8e7e6d7 | Sharing: one limit of length for texts handed to other apps |
+| 4e68a34 | Workflows: the build's files unpacked by a step that keeps them in their folder |
+| 16c6bec, 609d676 | Tests |
 
 ### Resolved for 3.25.0-beta2 (ticked in section 11)
 

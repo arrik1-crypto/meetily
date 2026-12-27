@@ -1388,14 +1388,15 @@ review are in extra A.
 - [ ] **P1-9b** Open Recap. Tap **Share report…** and read the text, then
   go back.
   **Expect:** "Recap crashed last time" with **Share report…** and **Not
-  now**; the prompt says that the report "holds the app and Android
-  versions, the phone model and the technical error, and can include
-  fragments of what the app was working on" (3.25.0-beta2). The report
-  names "App: Recap 3.25.0-beta2 (121), build …", the last part being the
-  first seven characters of the commit in the release's notes, the Android
-  version, the phone and the stack trace. A toast "Recovered a recording
-  that was interrupted". The meeting is in the list and its audio plays up
-  to about the moment of the crash.
+  now**; the prompt says that the report "holds the time, the app and
+  Android versions, the phone model and processor type, and the technical
+  error, and can include fragments of what the app was working on"
+  (3.25.0-beta2). The report names "App: Recap 3.25.0-beta2 (121), build
+  …", the last part being the first seven characters of the commit in the
+  release's notes, the Android version, the phone, its processor type, the
+  time and the stack trace. A toast "Recovered a recording that was
+  interrupted". The meeting is in the list and its audio plays up to about
+  the moment of the crash.
   Covers: START 5 (full, with P1-2c), EXIT 4 (partial: plain Java crash),
   AITEXT 5 (full).
 - [ ] **P1-9c** Watch the shade, then open its Transcript tab. Then
@@ -1482,9 +1483,10 @@ Health apps declaration on the fixed clinical notice.
   (partial: no Follow-ups or exports after the switch).
 - [ ] **P1-12b** On that summary tap **Report AI output**.
   **Expect:** "Report AI output" with a reason and an optional comment and
-  a box for including the text, off by default; then an email draft in
-  your email app addressed to the support address (`support@example.com`
-  until A8 is done). Do not send it.
+  a box for including the text, off by default, with a line under it that
+  names what the email holds without that text; then an email draft in
+  your email app that holds just that, addressed to the support address
+  (`support@example.com` until A8 is done). Do not send it.
   Covers: no Device checks item (Play's AI-generated content declaration,
   RELEASE_BLOCKERS.md A14).
 - [ ] **P1-12c (+)** Disable every email app (Android Settings → Apps →
@@ -1963,8 +1965,9 @@ and 200,000 lines, and one share or pick to 20 caption files, 16 MB and
   one. The cloud app may give up before you do: the message then begins
   "Import failed:". (Left alone, an import whose app sends nothing ends
   after ten minutes with "Import failed: the app the file comes from did
-  not answer in time. Save the file on this phone first, then import it.";
-  PD: apps that do not answer.)
+  not answer in time. Save the file on this phone first, then import it.",
+  in a dialog while the import's screen is open; PD: apps that do not
+  answer.)
   Covers: SEC 15 (partial: Cancel while copying), IMPORTS 2 (full).
 
 - [ ] **5.A8 (+)** (3 min) The Add button's wait. In Files share

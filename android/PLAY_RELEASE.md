@@ -350,7 +350,11 @@ separate jobs, and the job that builds never sees the key.
   30 days, and `meetily-android-release`). The keystore file exists only
   between its own steps. The two pinned artifact actions (download and
   upload) run in this job while the secrets are in its environment, so
-  they are part of what the key trusts. In the release workflow it fails
+  they are part of what the key trusts. What the first one unpacks was made
+  by the build job, so it must keep every file in its folder: the versions
+  before v7 did not (GHSA-6jrj-vc65-c983), and 3.25.0-beta2 moves both
+  download steps to v8.0.2, which also refuses an archive whose digest is
+  not the one recorded at the upload. In the release workflow the job fails
   without the keystore, and unless it signed exactly one bundle; in a
   branch build it refuses any bundle it finds.
 - **The publish gate.** Only `Build Android APK`'s "Publish APK" job, on
@@ -387,8 +391,8 @@ separate jobs, and the job that builds never sees the key.
 - **Every action is pinned** to a full commit id, with its release in a
   trailing comment (checkout v4.4.0, setup-java v4.9.1, gradle/actions
   v4.4.3, cache v4.3.0, upload-artifact v4.6.2, download-artifact
-  v4.3.0). Bump the id and the comment together. setup-java v4 is
-  deprecated upstream; moving the actions to newer majors is a follow-up
+  v8.0.2). Bump the id and the comment together. setup-java v4 is
+  deprecated upstream; moving the other five to newer majors is a follow-up
   (section 11). `BUILD_TOOLS` in `sign-android.yml` must name a
   Build-Tools version installed on the runner image; if it is missing,
   the sign job fails and lists the installed ones.
@@ -766,7 +770,7 @@ collection or a user-initiated transfer:
 | Crash reports | Saved on the phone (from 3.23.0-beta1 deleted at the first start once the date it was saved is 30 days or more before or after the phone's clock, so about 60 days at most); a report leaves it only if the user shares it through the share sheet, and Report a bug asks before attaching one | Not collected (user-initiated) |
 | Report AI output | An email draft in the user's own email app; the generated text only if the user ticks the box; sent only if the user sends it | Not collected (user-initiated) |
 | Share, export (Markdown, PDF, Word, subtitles and action items for one meeting; several as a zip from multi-select; the whole library as Markdown files into a folder), backup | Wherever the user sends them: a file or folder picked in the system picker, or an app picked in the share sheet | Not collected (user-initiated) |
-| Calendar | Read on the phone; event title and attendee names leave only inside a meeting the user sends to an AI endpoint | Not collected |
+| Calendar | Read on the phone; event title and attendee names leave only inside a meeting that the user shares, exports, backs up or sends to an AI endpoint | Not collected |
 | Background playback and its media controls (3.20.0-beta1) | The audio goes to the output the user chose (speaker, headphones, a car); the media session gives the lock screen, Bluetooth devices, cars, watches and apps with notification access only "Meeting audio", "Recap" and the length, never the meeting's title or text | Not collected |
 | Recently deleted (3.20.0-beta1) | Nothing: deleted meetings stay in app-private storage for 30 days (longer if the phone's clock was once set ahead), out of backups and exports, then are erased | Not collected |
 
@@ -2083,21 +2087,24 @@ Work through it before the first targetSdk 36 upload to any track.
   3.23.0-beta1, by decision, because an engine bump needs the device checks (chat templates, KleidiAI,
   transcription accuracy) to be run again on phones; they are this
   release's engine gates.
-- [ ] Move the six workflow actions to their newer major versions
+- [ ] Move the other five workflow actions to their newer major versions
   (setup-java v4 is deprecated upstream), in tested steps, updating each
-  commit id and its version comment together (section 2).
-- [ ] Regenerate the Gradle wrapper on a machine that can run Gradle:
-  `./gradlew wrapper --gradle-version 8.14.8
-  --gradle-distribution-sha256-sum
-  94da89692fc3ca6d2d0ce6bb48548762ea0f1897ba444286f5c7f3759c7af651`,
+  commit id and its version comment together (section 2). The sixth,
+  download-artifact, moved to v8.0.2 in 3.25.0-beta2.
+- [ ] Update Gradle to 8.14.9 (or a later 8.14 release) and regenerate its
+  wrapper, on a machine that can run Gradle: `./gradlew wrapper
+  --gradle-version 8.14.9 --gradle-distribution-sha256-sum
+  a74b0d619ee5e00f660528209c00d653b176ff2bdd98f449573c5817c74cb8ff`,
   then `./gradlew wrapper` once more, and commit the regenerated files
   (the new wrapper jar should have SHA-256
   `ad16bca46cb71bb5887c546860d93992aeee35c1fdaf4a242b0a612375d937e0`,
-  as gradle.org lists for 8.14.6 to 8.14.8). 3.23.0-beta1 changed only
+  as gradle.org lists for 8.14.6 to 8.14.9). 3.23.0-beta1 changed only
   `gradle-wrapper.properties` (8.14.8, with `distributionSha256Sum`), so
-  the wrapper jar and scripts were not regenerated. Then consider
-  generating `gradle/verification-metadata.xml` (dependency
-  verification), which this release does not have.
+  the wrapper jar and scripts were not regenerated. 8.14.9 fixes
+  GRADLE-2026-0014 and GRADLE-2026-0015, which concern precompiled script
+  plugins and `includeModule` rules; this build has neither, so it can
+  wait. Then consider generating `gradle/verification-metadata.xml`
+  (dependency verification), which this release does not have.
 - [ ] Add a guard so that re-running an old `Build Android APK` run by
   hand cannot republish that older build over a newer one. Accepted for
   3.23.0-beta1: the release notes then name the old build's commit,
@@ -3207,7 +3214,8 @@ Work through it before the first targetSdk 36 upload to any track.
   recording always stays. From 3.25.0-beta2 `setting_save_audio_desc` names
   every recording that stays with the switch off: those in which no words
   were recognised, those whose transcript is incomplete, imported ones, and
-  those made while it was on. Confirm.
+  those made while it was on; and it says that automatic clean-up, where it
+  is on, can remove them too. Confirm.
 - [ ] *Decision* (3.22.0-beta1, imports), confirm each: (1) Cancel all on a
   batch deletes the staged copies of the files not yet started; they are
   Recap's only copies (the originals stay in the app they came from), and
@@ -3818,7 +3826,10 @@ says what it costs.
   listing of the weekly digest, for its meetings and its open items; the
   home screen shows at most 50 tag chips and 50 series chips. What is only
   not shown stays in the meeting, in exports and in backups; items beyond
-  the hundredth of one run are not kept. Confirm the figures.
+  the hundredth of one run are not kept. A digest or a list of action items
+  over 100,000 characters is not shared as text, and Recap says so, since
+  Android can drop a longer one without a word; the list can be exported as
+  a file. Confirm the figures.
 - [ ] *Decision* (3.25.0-beta2, saved voices): deleting a voice deletes the
   speech kept with it, at once and for good, and with it any speech on the
   phone that belongs to no saved voice; when something cannot be deleted,
@@ -3860,8 +3871,10 @@ says what it costs.
   `voice_delete_failed`, `voice_delete_again`); the two questions about
   sending automatically (`auto_summary_endpoint_body`,
   `auto_title_endpoint_body`); the digest's button and its line
-  (`digest_write_ai`, `digest_write_ai_sends`); the two questions after a
-  crash (`crash_prompt_body`, `exitinfo_prompt_body`); "Recording paused"
+  (`digest_write_ai`, `digest_write_ai_sends`); the three questions about
+  a crash report (`crash_prompt_body`, `exitinfo_prompt_body`,
+  `bug_report_attach_message`); the line under the box of Report AI output
+  (`aisafety_report_include_note`); "Recording paused"
   on a lock screen (`notif_recording_paused`); the line under a long list
   of action items (`action_items_more`); an app that did not answer
   (`import_source_silent`, `import_batch_left_silent`); what is too large
