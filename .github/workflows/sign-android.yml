@@ -88,8 +88,14 @@ jobs:
       signed_apk_sha256: ${{ steps.apks.outputs.sha256 }}
       certificate: ${{ steps.apks.outputs.certificate }}
     steps:
+      # What this step unpacks was made by the build job, so it must keep every
+      # file inside `path`, whatever the names in the archive say. Versions
+      # before v7 do not: a name such as "a/../../x" left the folder, and a
+      # build job that had been tampered with could have placed files beside
+      # the key. v8 also fails when the archive's digest is not the one
+      # recorded at the upload. Keep to v8 or newer.
       - name: Download the build's outputs
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.artifact }}
           path: work

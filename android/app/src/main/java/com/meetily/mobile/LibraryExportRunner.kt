@@ -58,11 +58,13 @@ object LibraryExportRunner {
         val written: Int,
         /** Left out because a recording or job was writing them. */
         val busy: Int,
-        /** Could not be written (the folder refused the file). */
+        /** Could not be written: the folder refused the file, or the meeting takes more memory than there is. */
         val failed: Int,
         val cancelled: Boolean,
         /** The folder stopped accepting files and the run gave up. */
-        val folderFailed: Boolean
+        val folderFailed: Boolean,
+        /** There was not even the memory to list the meetings, or to go on from one to the next. */
+        val memoryFailed: Boolean
     )
 
     /**
@@ -206,6 +208,9 @@ object LibraryExportRunner {
         val out = StringBuilder()
         out.append(
             when {
+                result.memoryFailed -> context.getString(
+                    R.string.export_failed, context.getString(R.string.platform_error_memory)
+                )
                 result.folderFailed -> res.getQuantityString(
                     R.plurals.export_library_folder_failed, result.written, result.written
                 )
@@ -242,6 +247,7 @@ object LibraryExportRunner {
         var busy = 0
         var failed = 0
         var folderFailed = false
+        var memoryFailed = false
         try {
             val resolver = app.contentResolver
             val treeId = DocumentsContract.getTreeDocumentId(tree)
@@ -261,28 +267,32 @@ object LibraryExportRunner {
                 if (AudioRemoval.isWritingContent(app, id)) {
                     busy++
                 } else {
-                    // Gone since the list was read: deleted, so not part of the library.
-                    val meeting = store.load(id)
-                    if (meeting != null) {
-                        val notices = AiDisclaimers.texts(app, AiDisclaimers.categories(meeting))
-                        val name = LibraryExport.fileName(meeting, zone, taken)
-                        val text = try {
-                            LibraryExport.document(meeting, notices, zone, exportText)
-                        } catch (_: OutOfMemoryError) {
-                            // Counted as one that could not be written; the others still are.
-                            null
-                        }
-                        if (text != null && writeFile(app, folder, name, text)) {
-                            written++
-                            failuresInARow = 0
-                        } else {
-                            failed++
-                            failuresInARow++
-                            if (failuresInARow >= MAX_FAILURES_IN_A_ROW) {
-                                folderFailed = true
-                                break
+                    try {
+                        // Gone since the list was read: deleted, so not part of the library.
+                        val meeting = store.load(id)
+                        if (meeting != null) {
+                            val notices = AiDisclaimers.texts(app, AiDisclaimers.categories(meeting))
+                            val name = LibraryExport.fileName(meeting, zone, taken)
+                            // Whole before its file is made, so want of memory leaves no empty one.
+                            val bytes = LibraryExport.document(meeting, notices, zone, exportText)
+                                .toByteArray(Charsets.UTF_8)
+                            if (writeFile(app, folder, name, bytes)) {
+                                written++
+                                failuresInARow = 0
+                            } else {
+                                failed++
+                                failuresInARow++
+                                if (failuresInARow >= MAX_FAILURES_IN_A_ROW) {
+                                    folderFailed = true
+                                    break
+                                }
                             }
                         }
+                    } catch (_: OutOfMemoryError) {
+                        // Reading it takes the most. The others are still
+                        // written, and the folder is not to blame: not one of
+                        // its failures in a row.
+                        failed++
                     }
                 }
                 val done = index + 1
@@ -294,9 +304,14 @@ object LibraryExportRunner {
             // The folder could not be read or written at all (access lost,
             // provider gone).
             folderFailed = true
+        } catch (_: OutOfMemoryError) {
+            // Uncaught it would end Recap, and a recording with it.
+            memoryFailed = true
         } finally {
             if (held) releaseFolder(app, tree)
-            val result = Result(total, written, busy, failed, cancel.get() && !folderFailed, folderFailed)
+            val result = Result(
+                total, written, busy, failed, cancel.get() && !folderFailed, folderFailed, memoryFailed
+            )
             main.post { finish(app, result) }
         }
     }
@@ -339,13 +354,13 @@ object LibraryExportRunner {
     }
 
     /**
-     * Creates [name] in [folder] and writes [text] into it. A file created
+     * Creates [name] in [folder] and writes [bytes] into it. A file created
      * but not filled is deleted again, so a failure leaves nothing behind.
      * One that could not be opened and holds something is not the one just
      * created, whatever the provider said, and is kept.
      */
     @WorkerThread
-    private fun writeFile(app: Context, folder: Uri, name: String, text: String): Boolean {
+    private fun writeFile(app: Context, folder: Uri, name: String, bytes: ByteArray): Boolean {
         val resolver = app.contentResolver
         val document = try {
             DocumentsContract.createDocument(resolver, folder, MIME_TYPE, name)
@@ -356,7 +371,7 @@ object LibraryExportRunner {
         return try {
             val out = ExportFile.open(app, document) ?: throw java.io.IOException("no stream")
             opened = true
-            out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+            out.use { it.write(bytes) }
             true
         } catch (_: Exception) {
             try {

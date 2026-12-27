@@ -358,6 +358,7 @@ class DigestActivity : AppCompatActivity() {
             if (shareText.isNotBlank()) {
                 com.meetily.mobile.export.MeetingShareFile.clearAll(this)
                 try {
+                    require(shareText.length <= com.meetily.mobile.export.MeetingShareFile.MAX_TEXT_CHARS)
                     startActivity(
                         Intent.createChooser(
                             Intent(Intent.ACTION_SEND).apply {
@@ -369,7 +370,8 @@ class DigestActivity : AppCompatActivity() {
                         )
                     )
                 } catch (_: RuntimeException) {
-                    // More than Android hands to another app.
+                    // More than Android hands to another app
+                    // (MeetingShareFile.MAX_TEXT_CHARS).
                     Toast.makeText(this, R.string.digest_too_long_to_share, Toast.LENGTH_LONG).show()
                 }
             }

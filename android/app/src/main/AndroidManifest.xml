@@ -25,9 +25,12 @@
          approaches, which brings them within a few minutes of it. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- Lets the first-run model setup see a metered connection (mobile
-         data) or no connection before a large download. Recap keeps and
-         sends nothing about the network. ML Kit's datatransport also
-         declares this permission and reports the connection type with its
+         data) or no connection before a large download, and tells one
+         network from another for an AI address reached over plain http:
+         Recap keeps a fingerprint of the networks the user confirmed for it
+         and of the last one it was refused on (NetworkIdentity). It sends
+         nothing about the network. ML Kit's datatransport also declares
+         this permission and reports the connection type with its
          diagnostics. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 

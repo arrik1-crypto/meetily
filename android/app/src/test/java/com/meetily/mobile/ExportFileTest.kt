@@ -408,17 +408,63 @@ class ExportFileTest {
         val handler = "} catch (_: OutOfMemoryError) {"
         for ((file, header) in listOf(
             "MeetingDetailActivity.kt" to "private fun runExport(",
-            "HomeSelection.kt" to "private fun writeExportZip("
+            "HomeSelection.kt" to "private fun writeExportZip(",
+            "FollowUpsActivity.kt" to "private fun writeIcs("
         )) {
             val export = body(source(file), header)
             val caught = export.indexOf(handler)
             assertTrue("$file $header", caught >= 0)
             assertTrue("$file $header", export.indexOf("R.string.platform_error_memory", caught) > caught)
         }
-        // In an export of the whole library, one meeting too large counts as not written.
-        val run = body(source("LibraryExportRunner.kt"), "private fun run(")
-        val made = run.indexOf("LibraryExport.document(")
-        assertTrue(run, run.indexOf(handler, made) in made..run.indexOf("if (text != null && writeFile("))
+        // What is written is made inside: from the reading of the library on,
+        // so that a library which could not be read is not "no action items",
+        // and a calendar's text not on the main thread, where nothing catches it.
+        val followUps = body(source("FollowUpsActivity.kt"), "private fun writeIcs(")
+        val calendar = body(source("MeetingDetailActivity.kt"), "private fun writeActionItemsIcs(")
+        for ((export, steps) in listOf(
+            followUps to listOf("val error = try {\n", "val items = openItemsOf(withOpenItems(store), ticked)\n", "TaskExport.ics(", "ExportFile.open(", handler),
+            calendar to listOf("openActionItems(m)", "runExport {\n", "TaskExport.ics(", "ExportFile.open(")
+        )) {
+            val at = steps.map { export.indexOf(it) }
+            assertTrue("$at in $export", at.first() >= 0)
+            assertEquals(export, at.sorted(), at)
+        }
+        // The library's own: the meetings are listed before the first is read.
+        val library = body(source("LibraryExportRunner.kt"), "private fun run(")
+        val outer = library.substringAfter("\n        try {\n").substringBefore("\n        } finally {\n")
+        assertTrue(outer, outer.indexOf("store.listPartial(") >= 0)
+        assertEquals(outer, "memoryFailed = true", outer.substringAfter("\n        $handler\n").trim().lines().last().trim())
+        assertTrue(library, "folderFailed, memoryFailed\n" in library)
+        val message = body(source("LibraryExportRunner.kt"), "fun message(")
+        val said = message.indexOf("result.memoryFailed -> context.getString(\n")
+        assertTrue(message, said in 0 until message.indexOf("result.folderFailed ->"))
+        assertTrue(message, message.indexOf("R.string.platform_error_memory") in said until message.indexOf("result.folderFailed ->"))
+        // Said as what it is, also when it came in the middle of a page.
+        val pdf = body(source("export/MeetingExporter.kt"), "fun writePdf(")
+        val closed = pdf.substringAfterLast("} finally {").trimEnd().lines().takeLast(3).map { it.trim() }
+        assertEquals(listOf("writer.finishPage()", "doc.close()", "}"), closed)
+    }
+
+    /**
+     * In an export of the whole library, a meeting too large for the phone
+     * counts as not written. Reading it takes more than writing it out does,
+     * so all of it is inside; the others are still written, however many of
+     * the large ones come one after another.
+     */
+    @Test
+    fun aMeetingTooLargeToExportCostsTheLibrarysExportThatMeeting() {
+        val each = body(source("LibraryExportRunner.kt"), "private fun run(")
+            .substringAfter("for ((index, id) in ids.withIndex()) {").substringBefore("\n            }\n")
+        val steps = listOf(
+            "} else {\n                    try {\n", "store.load(id)", "LibraryExport.document(",
+            ".toByteArray(Charsets.UTF_8)", "if (writeFile(app, folder, name, bytes)) {",
+            "} catch (_: OutOfMemoryError) {\n", "val done = index + 1\n"
+        ).map { each.indexOf(it) }
+        assertTrue("$steps in $each", steps.first() >= 0)
+        assertEquals(each, steps.sorted(), steps)
+        val caught = each.substring(steps[5], steps[6])
+        assertTrue(caught, "failed++\n" in caught)
+        assertFalse(caught, "failuresInARow" in caught || "break" in caught)
     }
 
     @Test

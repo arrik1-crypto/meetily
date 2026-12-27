@@ -3,6 +3,7 @@ package com.meetily.mobile
 import com.meetily.mobile.data.ActionItem
 import com.meetily.mobile.data.LibraryCards
 import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.export.MeetingShareFile
 import com.meetily.mobile.export.TaskExport
 import com.meetily.mobile.summarize.WeeklyDigest
 import java.io.File
@@ -127,6 +128,44 @@ class DigestLimitsTest {
             assertTrue(step, step in read)
         }
         assertTrue(read, "more = { resources.getQuantityString(R.plurals.storage_retention_more, it, it) }," in read)
+    }
+
+    /**
+     * A text that startActivity takes may still be too long for the list of
+     * apps it opens: Android then opens nothing, and no error comes back.
+     */
+    @Test
+    fun aTextAndroidWouldDropWithoutAWordIsNotHandedOver() {
+        val max = MeetingShareFile.MAX_TEXT_CHARS
+        // On its way there the text is in the message twice, in two bytes a
+        // character and in up to three; Android takes half of 1 MB at most.
+        assertTrue("$max", max * (2 + 3) < (1024 * 1024 - 2 * 4096) / 2)
+
+        val limit = "com.meetily.mobile.export.MeetingShareFile.MAX_TEXT_CHARS"
+        val digest = source("DigestActivity.kt").substringAfter("== R.id.action_share_digest) {\n", "")
+        val handed = digest.substringAfter("                try {\n", "").substringBefore("} catch (_: RuntimeException) {\n")
+        assertTrue(digest, handed.trimStart().startsWith("require(shareText.length <= $limit)\n"))
+        assertTrue(digest, "putExtra(Intent.EXTRA_TEXT, shareText)" in handed)
+
+        fun body(file: String, name: String) =
+            source(file).substringAfter("    private fun $name(", "").substringBefore("\n    }\n")
+        val followUps = body("FollowUpsActivity.kt", "shareText")
+        assertTrue(followUps, "require(text.length <= $limit)\n" in followUps)
+        val items = body("MeetingDetailActivity.kt", "shareActionItemsText")
+        assertTrue(items, "if (text.length > $limit) {\n" in items)
+        assertTrue(
+            items,
+            items.substringAfter("if (text.length > $limit) {\n").trimStart().startsWith(
+                "Toast.makeText(this, R.string.followups_too_many_to_share, Toast.LENGTH_LONG).show()\n            return\n"
+            )
+        )
+        for (text in listOf(followUps, items)) {
+            assertTrue(text, text.indexOf("text.length ") in 1 until text.indexOf("Intent(Intent.ACTION_SEND)"))
+            assertTrue(text, "putExtra(Intent.EXTRA_TEXT, text)" in text)
+        }
+        // A long meeting goes as a file.
+        val meeting = body("MeetingDetailActivity.kt", "shareMeeting")
+        assertTrue(meeting, "if (text.length <= $limit) {\n" in meeting)
     }
 
     /** Very many items may be more than Android hands to another app, or than there is memory for. */

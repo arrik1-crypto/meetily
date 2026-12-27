@@ -289,6 +289,9 @@ class SubtitleExportTest {
         // A name that long and no longer is written whole, and no character is cut in two.
         val whole = "Dr " + "b".repeat(97)
         assertEquals(whole, SubtitleExport.cues(listOf(line(0L, "word", speaker = whole))).single().speaker)
+        // One of ordinary length stands as it is, a flag made of invisible marks included.
+        val flag = "Sam \uD83C\uDFF4\uDB40\uDC67\uDB40\uDC62\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67\uDB40\uDC7F"
+        assertEquals(flag, SubtitleExport.cues(listOf(line(0L, "word", speaker = flag))).single().speaker)
         val pictures = "\uD83D\uDE00".repeat(60)
         val other = "c" + pictures
         assertEquals("c" + pictures.take(98), SubtitleExport.cues(listOf(line(0L, "word", speaker = other))).single().speaker)
