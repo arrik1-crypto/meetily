@@ -142,6 +142,26 @@ class EngineChoiceTest {
     }
 
     @Test
+    fun aSettledChoiceDoesNotComeBackWhenThePhoneIsChosenElsewhere() {
+        // Saved here, or tapped while the endpoint was in use already.
+        val saved = choice()
+        saved.choose(onDevice = false)
+        saved.save()
+        val tapped = choice()
+        tapped.choose(onDevice = false)
+        for (screen in listOf(saved, tapped)) {
+            // The set-up of the on-device AI puts the phone's engine in use (OnDeviceAiSetup).
+            settings.llmEngine = "local"
+            assertTrue(screen.onDevice)
+            assertFalse(screen.pending)
+            // A Save for something else leaves it so.
+            screen.save()
+            assertEquals("local", settings.llmEngine)
+            settings.llmEngine = "endpoint"
+        }
+    }
+
+    @Test
     fun aSaveThatChangesTheEngineAsksAboutAutomaticSendingAgain() {
         fun asked(screen: EngineChoice, granted: Boolean, consentOrigin: String, titlesOnly: Boolean = false) =
             screen.autoSendQuestion(
