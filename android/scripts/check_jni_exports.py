@@ -16,6 +16,10 @@ when (a) a symbol jni_exports.txt lists for <base> is not exported, or
 (b) anything is exported that the map's global patterns do not allow. It
 also fails when an arm64-v8a input has lib<base>.so without its fast
 lib<base>_v82.so: every phone would then run the baseline build, silently.
+And it fails when an ABI has native libraries but no lib<base>.so: Recap
+would install on phones of that kind and could transcribe nothing there. ML
+Kit brings libraries for two 32-bit ABIs, which app/build.gradle.kts leaves
+out of the APKs and of the Play bundle.
 
 The expected list is checked in rather than parsed here from Kotlin or C.
 NativeExportsTest keeps it equal to the natives of the compiled bridge
@@ -45,9 +49,7 @@ comparison in the log; it never affects the result. Its totals also count
 the two libraries the engines were built as until they were merged
 (libmeetily_whisper and libmeetily_llama, and their "_v82" builds), so the
 saving from linking ggml and libc++ once per CPU level can be read off the
-log. Apart from the arm64-v8a fast build above, a library missing for an
-ABI is reported, not failed (the "_v82" build exists for arm64-v8a only);
-an input with none of these libraries at all is an error.
+log. An input with none of these libraries at all is an error.
 
 --symbols names the native-debug-symbols.zip of the same build. The
 libraries export no engine function names, so a native crash is only
@@ -497,7 +499,9 @@ def main(argv):
                     files = {f for a, f, _base, _b, _z in libs if a == abi}
                     present = {base for a, _f, base, _b, _z in libs if a == abi}
                     for base in sorted(set(expected) - present):
-                        problems.append(f"note: {abi} has no lib{base}.so (not checked)")
+                        problems.append(f"FAIL: {abi} has native libraries but no lib{base}.so: "
+                                        f"Recap would install there and transcribe nothing")
+                        failures += 1
                     if abi != FAST_ABI:
                         continue
                     for base in sorted(present):
@@ -548,7 +552,7 @@ def main(argv):
         print(f"\ncheck_jni_exports: {failures} check{'' if failures == 1 else 's'} failed. "
               f"Exports are set by app/src/main/cpp/jni_exports.map (applied in CMakeLists.txt); "
               f"the expected list is jni_exports.txt beside it; the {FAST_SUFFIX} build comes "
-              f"from the :native-v82 module.")
+              f"from the :native-v82 module; the ABIs are named in app/build.gradle.kts.")
         return 1
     print("\ncheck_jni_exports: OK")
     return 0

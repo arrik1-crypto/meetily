@@ -114,8 +114,9 @@ jobs:
         # Two invocations: the Play bundle ships its native libraries
         # uncompressed (Play compresses downloads itself, and the device then
         # loads them in place rather than keeping an extracted second copy),
-        # while the sideload APK keeps them compressed to stay small.
-        # See packaging.jniLibs in app/build.gradle.kts.
+        # while the sideload APK keeps them compressed to stay small. And the
+        # APKs are split by ABI, which the build tool refuses for a bundle.
+        # See playBundle in app/build.gradle.kts.
         run: |
           ./gradlew --no-daemon -PuncompressedNativeLibs bundleRelease
           ./gradlew --no-daemon assembleRelease
@@ -141,10 +142,10 @@ jobs:
           python3 android/scripts/check_ggml_pair.py --self-test
           python3 android/scripts/check_ggml_pair.py
 
-      # Same check as build-android.yml, on the Play bundle too: the JNI
-      # library (one per CPU level) must export its Java_ entry points and
-      # nothing else. Also prints each library's size and lists the symbol
-      # file uploaded below for each.
+      # Same check as build-android.yml, on the Play bundle too: every ABI
+      # must have the JNI library (one per CPU level), which must export its
+      # Java_ entry points and nothing else. Also prints each library's size
+      # and lists the symbol file uploaded below for each.
       - name: Check native library exports
         run: |
           python3 android/scripts/check_jni_exports.py \
@@ -154,8 +155,8 @@ jobs:
 
       # Play requires 16 KB page support: every LOAD segment of every native
       # library aligned to at least 16 KB (ELF p_align >= 0x4000), on both
-      # 64-bit ABIs (16 KB pages exist only there; other ABIs a library's
-      # AAR brings are listed, not checked). The bundle is what Play installs
+      # 64-bit ABIs (16 KB pages exist only there; an ABI beside them is
+      # listed here, and fails the check above). The bundle is what Play installs
       # from, so it must carry both; the sideload APKs are one ABI each, so
       # both together. The self-test first: the checker against built-in
       # good and bad ELF images.

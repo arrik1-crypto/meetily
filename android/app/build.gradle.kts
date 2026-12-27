@@ -23,6 +23,17 @@ val releaseStoreFilePath = signingValue("storeFile", "MEETILY_KEYSTORE_FILE")
 val hasReleaseKeystore = releaseStoreFilePath != null &&
     rootProject.file(releaseStoreFilePath).exists()
 
+// The processor types Recap's engines are built for: phones are arm64-v8a,
+// emulators x86_64.
+val engineAbis = listOf("arm64-v8a", "x86_64")
+
+// Whether this run builds the Play bundle: the release workflow says so with
+// -PuncompressedNativeLibs, `gradlew bundleRelease` and Android Studio by the
+// task they run. Three settings below differ between the bundle and the
+// sideload APKs, so each gets a Gradle run of its own (release-android.yml).
+val playBundle = project.hasProperty("uncompressedNativeLibs") ||
+    gradle.startParameter.taskNames.any { it.substringAfterLast(':').startsWith("bundle") }
+
 android {
     namespace = "com.meetily.mobile"
     compileSdk = 36
@@ -48,8 +59,16 @@ android {
                 ?.takeIf { it.matches(Regex("[0-9a-fA-F]{40}")) }?.take(7).orEmpty()
         )
 
-        // No ndk.abiFilters here: AGP forbids it alongside ABI splits. The
-        // splits.abi.include list below is the single source of built ABIs.
+        // The sideload APKs take their processor types from splits.abi below,
+        // beside which AGP allows no ndk.abiFilters. The Play bundle is built
+        // without splits and names them here. That also leaves out the 32-bit
+        // libraries ML Kit brings: with those in the bundle, Play would offer
+        // Recap to 32-bit phones, which it has no engine for.
+        if (playBundle) {
+            ndk {
+                abiFilters += engineAbis
+            }
+        }
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DCMAKE_BUILD_TYPE=Release")
@@ -78,13 +97,15 @@ android {
     // The onnxruntime + sherpa-onnx native libs are large (~24 MB/ABI), so a
     // universal APK balloons past sideload-friendly sizes. Ship one APK per
     // ABI instead (phones = arm64-v8a, emulators = x86_64) and compress the
-    // native libs inside the APK. Play releases use the AAB, which splits by
-    // ABI on its own, so the splits only affect assembleRelease output.
+    // native libs inside the APK. Play releases use the AAB, which Play splits
+    // by ABI itself, and which AGP cannot build beside these splits: with
+    // resource shrinking on, 8.9 and later stop at "Sequence contains more
+    // than one matching element" (issuetracker 402800800, closed as intended).
     splits {
         abi {
-            isEnable = true
+            isEnable = !playBundle
             reset()
-            include("arm64-v8a", "x86_64")
+            include(*engineAbis.toTypedArray())
             isUniversalApk = false
         }
     }
@@ -93,13 +114,12 @@ android {
         jniLibs {
             // Compressed native libs keep the sideload APK small, at the cost
             // of extracting them to disk at install: a compressed AND an
-            // extracted copy for the life of the install. Unlike the splits,
-            // this setting also reaches the AAB, where it buys nothing (Play
-            // compresses the download anyway), so the Play bundle is built
-            // with -PuncompressedNativeLibs (release-android.yml) and loads
-            // the libraries straight from the APK. Every .so here is linked
-            // for 16 KB pages, which that path requires on Android 15.
-            useLegacyPackaging = !project.hasProperty("uncompressedNativeLibs")
+            // extracted copy for the life of the install. In the AAB that buys
+            // nothing (Play compresses the download anyway), so the Play
+            // bundle keeps them uncompressed and loads them straight from the
+            // APK. Every .so here is linked for 16 KB pages, which that path
+            // requires on Android 15.
+            useLegacyPackaging = !playBundle
             // The sherpa-onnx tarball also carries its C and C++ API
             // libraries (~4.8 MB per ABI). Only its JNI library and
             // onnxruntime are ever loaded; fetch_sherpa_libs.sh no longer
