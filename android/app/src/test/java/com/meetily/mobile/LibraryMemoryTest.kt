@@ -140,6 +140,9 @@ class LibraryMemoryTest {
                 val holds = held(meeting, indexed)
                 val cost = SearchTexts.costOf(meeting, indexed)
                 assertTrue("$member: $cost for $holds bytes", cost >= holds)
+                // And its text had room for all of it from the start.
+                val length = HomeSearch.lengthOf(meeting)
+                assertTrue("$member: ${indexed.blob.length} letters in $length", indexed.blob.length <= length)
             }
         }
     }
@@ -291,13 +294,17 @@ class LibraryMemoryTest {
     }
 
     @Test
-    fun aLongTextIsReadIntoRoomForAllOfItFromTheStart() {
+    fun aLongTextIsReadAndIndexedInRoomForAllOfItFromTheStart() {
         val file = folder.newFile("m.json")
         val length = 3_000_000
         file.writeText("n".repeat(length))
-        val reading = allocated { MeetingFiles.textOf(file) }
+        var text = ""
+        val reading = allocated { text = MeetingFiles.textOf(file) }
         // Its letters twice, a byte each here: in the buffer, and in the text made of it.
         assertTrue("$reading", reading in 2L * length..2L * length + 100_000)
+        val meeting = Meeting(id = "m", title = "t", createdAtMs = 1L, notes = text)
+        val indexing = allocated { HomeSearch.index(meeting) }
+        assertTrue("$indexing", indexing in 2L * length..2L * length + 100_000)
     }
 
     /** Caption files as long as an import may be: of very many short cues, and of few long ones. */

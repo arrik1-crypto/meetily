@@ -1085,6 +1085,39 @@ class LibraryReadTest {
         assertEquals(over.size, searched.size)
     }
 
+    @Test
+    fun searchTextGivesWayBeforeTheMemoryRunsOut() {
+        val meetings = (0 until 6).map { meeting("s$it", now - it * 1_000L, Random(6)) }
+        val byId = meetings.associateBy { it.id }
+        val cards = meetings.map { card(it, 1L) }
+        var loads = 0
+        val load = { card: Meeting -> loads++; byId[card.id] }
+        val texts = SearchTexts(meetings.sumOf { SearchTexts.costOf(it, HomeSearch.index(it)) })
+        val found = texts.search(cards, "budget", load) { false }!!
+        assertEquals(6, loads)
+        assertTrue(found.matched.isNotEmpty())
+        // All that is kept hangs on one soft reference, which the runtime clears before memory runs out.
+        val fields = SearchTexts::class.java.declaredFields.filter { !java.lang.reflect.Modifier.isStatic(it.modifiers) }
+        val soft = fields.single { it.type == java.lang.ref.SoftReference::class.java }.apply { isAccessible = true }
+        assertEquals(setOf("budgetBytes", "lock"), (fields - soft).map { it.name }.toSet())
+        // Cleared while a search reads: it finds what it found, and what it read since is kept.
+        loads = 0
+        val clearing = { card: Meeting ->
+            if (++loads == 3) (soft.get(texts) as java.lang.ref.SoftReference<*>).clear()
+            byId[card.id]
+        }
+        (soft.get(texts) as java.lang.ref.SoftReference<*>).clear()
+        val again = texts.search(cards, "budget", clearing) { false }!!
+        assertEquals(6, loads)
+        assertEquals(found.matched, again.matched)
+        assertEquals(found.moments, again.moments)
+        loads = 0
+        assertEquals(2, texts.prefill(cards, load) { false })
+        // The room of what went is free again: all six fit once more.
+        texts.search(cards, "budget", load) { false }
+        assertEquals(2, loads)
+    }
+
     @Suppress("DEPRECATION") // Levels older releases still report.
     @Test
     fun searchTextIsDroppedOnlyWhenAndroidAsksForMemoryBack() {
@@ -1199,6 +1232,16 @@ class LibraryReadTest {
             )
             for ((name, read) in readers) assertEquals("$name: ${file.name}", i > 0, waitsForItsTurn(read))
             for (other in files) if (other != file) File(folder.root, other.name).renameTo(other)
+        }
+    }
+
+    @Test
+    fun aLongMeetingsSearchTextIsMadeInTurn() {
+        val most = MeetingFiles.LARGE_READ_BYTES.toInt()
+        val texts = SearchTexts(unlimited)
+        for ((length, waits) in listOf(1_000 to false, most + 1 to true)) {
+            val long = Meeting(id = "m$length", title = "Plan", createdAtMs = now, notes = "n".repeat(length))
+            assertEquals(waits, waitsForItsTurn { assertTrue(texts.offer(card(long, 1L), long)) })
         }
     }
 

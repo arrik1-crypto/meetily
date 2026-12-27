@@ -50,10 +50,11 @@ internal object MeetingFiles {
     val MAX_TREE_BYTES: Long = Runtime.getRuntime().maxMemory() / 6
 
     /**
-     * The turn: held while a large file is read ([LARGE_READ_BYTES]), so
-     * that two such reads never overlap. Fair, and not to be taken twice by
-     * one thread. Whoever has it takes no lock and waits for nothing, so it
-     * may be waited for with a lock held.
+     * The turn: held while a large file is read ([LARGE_READ_BYTES]) and
+     * while a long meeting's search text is made (SearchTexts), so that two
+     * of these never overlap. Fair, and not to be taken twice by one
+     * thread. Whoever has it takes no lock and waits for nothing, so it may
+     * be waited for with a lock held.
      */
     internal val largeReads = java.util.concurrent.Semaphore(1, true)
 

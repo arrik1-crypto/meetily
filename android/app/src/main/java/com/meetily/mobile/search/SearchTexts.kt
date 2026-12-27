@@ -3,6 +3,8 @@ package com.meetily.mobile.search
 import android.content.ComponentCallbacks2
 import com.meetily.mobile.data.LightJson
 import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.data.MeetingFiles
+import java.lang.ref.SoftReference
 
 /**
  * What the home search reads: each meeting's text (HomeSearch.index) and
@@ -26,8 +28,8 @@ import com.meetily.mobile.data.Meeting
  * than the card: a card read again drops it ([retain]). A file is read for
  * this at most once per read of it by the list ([prefill] skips what was
  * read already, kept or not) and once more after each time Android asks
- * for the memory back ([clear]), apart from searches, which read what is
- * not kept every time.
+ * for the memory back ([clear]) or takes it before it runs out, apart from
+ * searches, which read what is not kept every time.
  *
  * Searches and prefills run on one thread (MainActivity's search worker);
  * [offer] and [clear] may come from any thread. Pure apart from the loads
@@ -37,16 +39,28 @@ class SearchTexts(private val budgetBytes: Long) {
 
     private class Kept(val readNumber: Long, val meeting: Meeting, val indexed: HomeSearch.Indexed, val cost: Long)
 
+    private class Held {
+        /** By card file name. */
+        val kept = HashMap<String, Kept>()
+
+        /** Card file name -> the read of it last offered here, kept or not. */
+        val seen = HashMap<String, Long>()
+
+        /** What [kept] costs ([costOf]). */
+        var used = 0L
+    }
+
     private val lock = Any()
 
-    /** By card file name. Guarded by [lock]. */
-    private val kept = HashMap<String, Kept>()
+    /**
+     * All that is kept, softly held: before the app would run out of
+     * memory, Android drops it, whole, as [clear] does. Guarded by [lock],
+     * and never held on to while a file is read.
+     */
+    private var softly = SoftReference(Held())
 
-    /** Card file name -> the read of it last offered here, kept or not. Guarded by [lock]. */
-    private val seen = HashMap<String, Long>()
-
-    /** What [kept] costs ([costOf]). Guarded by [lock]. */
-    private var used = 0L
+    /** What is kept now. Caller holds [lock]. */
+    private fun held(): Held = softly.get() ?: Held().also { softly = SoftReference(it) }
 
     /** What came back: the matching cards in list order, and their moments by id. */
     class Result(val matched: List<Meeting>, val moments: Map<String, HomeSearch.Moment>)
@@ -70,11 +84,11 @@ class SearchTexts(private val budgetBytes: Long) {
             if (cancelled()) return null
             val key = keyOf(card)
             val readNumber = readNumberOf(card)
-            var entry = synchronized(lock) { kept[key]?.takeIf { it.readNumber == readNumber } }
+            var entry = synchronized(lock) { held().kept[key]?.takeIf { it.readNumber == readNumber } }
             if (entry == null) {
                 val meeting = load(card)
                 if (meeting == null) {
-                    synchronized(lock) { seen[key] = readNumber }
+                    synchronized(lock) { held().seen[key] = readNumber }
                     continue
                 }
                 entry = kept(readNumber, meeting)
@@ -97,8 +111,9 @@ class SearchTexts(private val budgetBytes: Long) {
         val key = keyOf(card)
         val readNumber = readNumberOf(card)
         val room = synchronized(lock) {
-            seen[key] = readNumber
-            used < budgetBytes
+            val held = held()
+            held.seen[key] = readNumber
+            held.used < budgetBytes
         }
         if (!room) return false
         return keep(key, kept(readNumber, read))
@@ -120,13 +135,14 @@ class SearchTexts(private val budgetBytes: Long) {
             val key = keyOf(card)
             val readNumber = readNumberOf(card)
             val full = synchronized(lock) {
-                if (seen[key] == readNumber) null else used >= budgetBytes
+                val held = held()
+                if (held.seen[key] == readNumber) null else held.used >= budgetBytes
             } ?: continue
             if (full) break
             reads++
             val meeting = load(card)
             if (meeting == null) {
-                synchronized(lock) { seen[key] = readNumber }
+                synchronized(lock) { held().seen[key] = readNumber }
                 continue
             }
             if (!keep(key, kept(readNumber, meeting))) break
@@ -139,12 +155,13 @@ class SearchTexts(private val budgetBytes: Long) {
         val now = HashMap<String, Long>(cards.size * 2)
         for (card in cards) now[keyOf(card)] = readNumberOf(card)
         synchronized(lock) {
-            val gone = kept.entries.filter { now[it.key] != it.value.readNumber }
+            val held = held()
+            val gone = held.kept.entries.filter { now[it.key] != it.value.readNumber }
             for (entry in gone) {
-                used -= entry.value.cost
-                kept.remove(entry.key)
+                held.used -= entry.value.cost
+                held.kept.remove(entry.key)
             }
-            seen.entries.removeAll { now[it.key] != it.value }
+            held.seen.entries.removeAll { now[it.key] != it.value }
         }
     }
 
@@ -158,25 +175,27 @@ class SearchTexts(private val budgetBytes: Long) {
      * Any thread.
      */
     fun clear() {
-        synchronized(lock) {
-            kept.clear()
-            seen.clear()
-            used = 0L
-        }
+        synchronized(lock) { softly.clear() }
     }
 
     /** Keeps [entry] for [key] in place of what was kept for it, when it fits; whether it was kept. */
     private fun keep(key: String, entry: Kept): Boolean = synchronized(lock) {
-        seen[key] = entry.readNumber
-        kept.remove(key)?.let { used -= it.cost }
-        if (used + entry.cost > budgetBytes) return false
-        kept[key] = entry
-        used += entry.cost
+        val held = held()
+        held.seen[key] = entry.readNumber
+        held.kept.remove(key)?.let { held.used -= it.cost }
+        if (held.used + entry.cost > budgetBytes) return false
+        held.kept[key] = entry
+        held.used += entry.cost
         true
     }
 
+    /**
+     * [meeting] as it is kept. Making its text takes several times that
+     * text for a moment, so a long one is made in turn with the large reads.
+     */
     private fun kept(readNumber: Long, meeting: Meeting): Kept {
-        val indexed = HomeSearch.index(meeting)
+        val long = HomeSearch.lengthOf(meeting) > MeetingFiles.LARGE_READ_BYTES
+        val indexed = if (long) MeetingFiles.inTurn { HomeSearch.index(meeting) } else HomeSearch.index(meeting)
         return Kept(readNumber, meeting, indexed, costOf(meeting, indexed))
     }
 
