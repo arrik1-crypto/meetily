@@ -47,8 +47,9 @@ object AlignerModels {
      * download. Words the dictionary lacks are aligned as unknown speech and
      * placed between their neighbours (WordAlign), so a larger dictionary
      * means more words timed from the audio itself; meetings are full of
-     * names and jargon. 48,540,205 bytes; unpacked, the files kept are
-     * 56,289,729 bytes (the test recording, en.wav, is not kept).
+     * names and jargon. 48,529,641 bytes (48,540,205 before 2026-12-04);
+     * unpacked, the files kept are 56,289,729 bytes (the test recording,
+     * en.wav, is not kept).
      */
     val ALL: List<AlignerModel> = listOf(
         AlignerModel(

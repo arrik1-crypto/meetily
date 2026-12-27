@@ -10,9 +10,10 @@ replies and names; imports), each checked by somebody other than its
 author. The lanes are merged on this branch (`587e219`), and the version
 bump is its own commit (`585e8ac`). The merged code was then reviewed as a
 whole, and what that found is repaired as well. The commits are in D. The
-release changes no engine, library, model or permission, and in the
-workflows only the step that fetches the build's files. Its phone gates are
-open (A18), and its CI build is B3. 3.25.0-beta1
+release changes no engine, library, model or permission. In the workflows
+the step that fetches the build's files is new, and the Play bundle has
+build settings of its own (`0b10202`). The release's phone gates are open
+(A18), and its CI build is B3. 3.25.0-beta1
 (versionCode 120: a recording that says when it cannot save, a recording
 screen that may turn off, faster on-device AI, and lighter lists and
 background starts) is the previous release; CI built and published it, and
@@ -750,7 +751,7 @@ Not triaged here:
 | *Decision*: files picked in Recap while the app lock engaged are imported after the unlock without a second question (3.25.0-beta2) | Product decisions | The user picked them in Recap; a share from another app still asks. |
 | *Decision*: at most 100 action items a run, 300 rows on a page, and 50 tag and 50 series chips on home (3.25.0-beta2) | Product decisions | Matters only for very long meetings and lists. What is only not shown is kept and exported; what a run leaves out is not kept. |
 | *Decision*: a restore leaves out a meeting that Recap could not list, open and delete, and meetings beyond what the home list can hold (3.25.0-beta2) | Product decisions | Backups that Recap wrote have none of the first kind, and the second matters only from about 15,000 meetings on where an app may use 128 MB; the message counts what was left out. |
-| Known limits of 3.25.0-beta2: one more question about the network for some AI servers, a photo added while the phone is turned, a voice dialog that does not scroll, and names in older meetings | Product decisions | Each is small or rare, and none loses a recording; §11 has them in full. |
+| Known limits of 3.25.0-beta2: one more question about the network for some AI servers, a photo added while the phone is turned, a voice dialog that does not scroll, names in older meetings, and changes to a meeting of about a day of speech on a phone with little memory | Product decisions | Each is small or rare, and none loses a recording whose audio is kept; §11 has them in full. |
 | *Decision*: engines: weights stay in the file mapping on phones without dot product; the deprecated calls stay (3.24.0-beta1) | Product decisions | Keeps 3.23.0-beta1's memory layout on the phones with the least memory; revisit only if such a phone shows the new kernels' speed is worth the memory. Moving off the deprecated calls is separate work with its own device check. |
 
 **Known leftovers from the pre-release review** (not in the checklist,
@@ -830,6 +831,8 @@ unit tests, and the gates in A18 decide whether each works on a phone.
 | An interrupted model download goes on only while the server still offers the same file, and starts again otherwise | `9932aed`; tried with the app's own downloader against both model hosts (2026-12-25, not on a phone). Gate: P2-3. |
 | A meeting file is read as the same meeting by every part of the app, and a restore takes only meetings that Recap can list, open and delete again | `62e30b0`, `41f3214`, `292b0ce`. Gates: P0-9, P0-10, W3 and W4. |
 | The home list, its search, a restore and the reminders keep within fixed limits of memory, also with a very large library. The weekly digest made on the phone lists at most 300 meetings and 300 open items, and it and Follow-ups say so when there is too little memory. A star, a tick or a summary of a meeting too large for the memory fails, where it used to close Recap; the clean-up goes on past such a meeting, and a recording past a save that does not fit | `97ffd88`, `9c0d89b`, `d0fb3dd`, `e0f801f`, `1a9735a`, `e0fa15e`, `c84bd1b`, `bb9ea63`, `aa004b8`, `ceea2c0`, `3a457d4`, `4e094d6`. Gates: S1.4 and W3. Checks: 7.F3, 5.C11 and 6.L7. |
+| When something cannot be stored, Recap says what is left. Audio that was to be removed stays, also in the meeting's open page; enhanced notes, topics and re-timed words are not reported as done; and the calendar export of Follow-ups says when it could not read the items | `bf703c1`, `876d56c`, `b3e8c9c`, `ceea2c0`, `8fffb78`. Check: 7.R6 (Remove audio). |
+| A transcript longer than any meeting's is planned for the on-device AI by an estimate. Counting its words with the model could take minutes | `a6aa9ef`. No phone check: it needs more than 20,000 lines. |
 | The Play bundle can be built, and holds only the two processor types Recap has engines for. Before, Gradle stopped; and with ML Kit's 32-bit libraries Play would have offered Recap to phones on which it transcribes nothing | `0b10202`. Found by building the bundle on a computer for the 16 KB item, and checked there on 2026-12-27. B1 is its first run in CI. |
 | A weekly digest or a list of action items too long for Android to hand over is refused with a message; Android could drop it without a word | `8e7e6d7`, `9ae8d2d`. Check: 7.F3 (the list of action items). |
 | Deleting a saved voice deletes all speech kept with it. Erasing a meeting also deletes what an unfinished save of its accuracy check or proposed names left, and its title in the home list's cache | `c5e7774`, `30d410f`, `9ce2a65`, `aefc073`. Check: 5.E5. |
@@ -847,7 +850,8 @@ The 3.25.0-beta2 commits, for reference. On the Android branch they come in
 this order: the change to the tests, the merges of the six lanes, six
 commits made on the merged code, and the bump; then what the review of the
 whole led to, in single commits and in merges. The commits of this
-documentation and of the privacy policy are not in the table.
+documentation and of the privacy policy are not in the table, except the
+last change to the policy (`d19d7b0`).
 
 | Commit | Area |
 |---|---|
@@ -937,6 +941,8 @@ documentation and of the privacy policy are not in the table.
 | 4e094d6 | Recording: goes on past a save there is no memory for |
 | b3e8c9c | Enhanced notes and re-timing: what a failed save left |
 | a16bf40 | Tests |
+| 876d56c | Remove audio: audio that stays also stays in the meeting's open page |
+| 1545c1e | A test: both copies of the privacy policy say the same |
 
 ### Resolved for 3.25.0-beta2 (ticked in section 11)
 

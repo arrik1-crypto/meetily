@@ -522,7 +522,7 @@ Then complete "Set up your app":
   with the Terms of Use beside it: `docs/terms-of-use.md`, the web copy
   of the in-app `android/app/src/main/assets/terms_of_use.txt` (change
   the two together). The policy says word for word what the in-app
-  policy says (PrivacyPolicyDriftTest checks that their sections match);
+  policy says (PrivacyPolicyDriftTest fails when they differ);
   set its effective date and contact before publishing (section 11). Both
   pages exist only on the Android branch,
   `claude/meeting-summarizer-android-apk-41ewdo`: `main` is the upstream
@@ -1323,7 +1323,9 @@ closed track and production checks).
    name in https://osv.dev and https://nvd.nist.gov. When one concerns the
    version in the app, decide before the release whether to move to a fixed
    version, and write the date and the result into section 11 (Version and
-   build).
+   build). Do the same for the actions that the three Android workflows use
+   (their `uses:` lines) and for the build tools (Gradle, the Android and
+   Kotlin plugins).
 3. If a native pin, the sherpa-onnx version or a model catalogue changed,
    regenerate the licence notices: run
    `python3 android/scripts/build_notices.py` on a machine with network
@@ -1848,8 +1850,10 @@ Work through it before the first targetSdk 36 upload to any track.
   newer releases; a second reader then tried to refute every result). The
   engines and libraries are those of 3.25.0-beta1, and none of them has to
   be updated for this release:
-  - Android libraries: no published advisory concerns one of the 83 in the
-    app at its version.
+  - Android libraries: no published advisory reaches one of the 83 in the
+    app at its version. (nvd.nist.gov's CVE-2020-29582 names every Kotlin
+    before 2.1.0, so 2.0.21 too; the two functions it is about are not in
+    the app.)
   - Build tools and workflow actions: one defect reached this build, in the
     step that fetches the build's files for the sign and publish jobs. It
     is replaced (`4e68a34`; section 2). The other advisories concern uses
@@ -1867,10 +1871,14 @@ Work through it before the first targetSdk 36 upload to any track.
     Google can rule it out.
 
   To take up later: a sherpa-onnx release with ONNX Runtime 1.28.3 or
-  newer, and at the next engine update llama.cpp v1.2.0 or newer with the
-  whisper.cpp that goes with it. At every release, look for a newer bundled
-  text recognition, and ask nvd.nist.gov as well as osv.dev: for the build
-  tools it had many records that osv.dev lacked.
+  newer (from 1.29.0 on its official builds, and by default its build
+  script, turn on telemetry to Microsoft, on Android too: take only a build
+  made with `--no_telemetry`, and check that before anything else); the
+  current `androidx.versionedparcelable`; and at the next engine update
+  llama.cpp v1.2.0 or newer with the whisper.cpp that goes with it. At
+  every release, look for a newer bundled text recognition, and ask
+  nvd.nist.gov as well as osv.dev: for the build tools it had many records
+  that osv.dev lacked.
 - [ ] Once 3.25.0-beta2 is published, mark the GitHub releases of
   3.25.0-beta1 and before as superseded (section 8, Moving the beta users
   to the Play version).
@@ -2416,10 +2424,11 @@ Work through it before the first targetSdk 36 upload to any track.
   transcribes nothing. The AAB stores the libraries uncompressed
   (`-PuncompressedNativeLibs`), so the APKs that Play makes from it need
   the 16 KB zip alignment too. On 2026-12-27 a bundle built on a computer
-  passed that: bundletool 1.18.0 made the APKs for Android 8.0, 14 and 16,
-  and `zipalign -c -P 16 -v 4` passed on every one. What remains here: the
-  same look at the bundle that CI builds (or at Play Console's App bundle
-  explorer). The 3.21.0-beta1 sideload APK
+  passed that: bundletool 1.18.0 made the APKs for Android 8.0 and 14
+  (arm64) and for Android 16 (x86_64), and `zipalign -c -P 16 -v 4` passed
+  on every one. What remains here: the same look at the bundle that CI
+  builds (or at Play Console's App bundle explorer). The 3.21.0-beta1
+  sideload APK
   (arm64 only, libraries compressed) already had every LOAD segment at
   0x4000.
 - [ ] Fill the model pins (roadmap item B55, not part of this batch):
@@ -2461,8 +2470,9 @@ Work through it before the first targetSdk 36 upload to any track.
     `1fab98fe6c12aded87d2da66272cc9e148d0a0044ce3850a12fe56302ec4a922`
     (11,845,274), `joiner.int8.onnx`
     `8a71aaccfdba3d451775507a889afd2257d2e754463fd81095a8c8f290f924c2`
-    (6,355,277); `tokens.txt` is 93,939 bytes. These are the pre-#4179
-    files, no longer served since 2026-12-24 (below).
+    (6,355,277); `tokens.txt` is 93,939 bytes. The encoder is the pre-#4179
+    one, no longer served since 2026-12-24 (below); the other three files
+    are unchanged.
   - `english-mfa-v3.0.0` (the word re-timing model, Batch 7;
     `AlignerModels.ALL[0].sha256`, left unset): sha256
     `c59a15b750cdf1cc77073d05264fc9b502e0ebfc6b39c24016c74b4ae93a1e54`
@@ -2479,11 +2489,13 @@ Work through it before the first targetSdk 36 upload to any track.
 - [ ] Give the replaced speaker files keys of their own. On 2026-12-07
   upstream put new files under the old names for the three WeSpeaker
   models (`resnet34-en`, the default, `resnet152-en` and `resnet293-en`).
-  A new install works with them, and in a trial on a computer with 17
-  recordings they told people apart better than the earlier ones. But a
-  voice saved with an earlier file is not recognised once the model is
-  downloaded again: on a new phone, after a restore, and so also when the
-  beta users move to the Play version (section 8, which has the way out).
+  A new install works with them. In a trial on a computer with 17
+  recordings the default one told people apart better than the earlier file
+  (imitated by leaving out a step that the new file does itself; the other
+  two were not tried). But a voice saved with an earlier file is not
+  recognised once the model is downloaded again: on a new phone, after a
+  restore, and so also when the beta users move to the Play version
+  (section 8, which has the way out).
   Nothing in the app tells the user. The cure is the one
   used for CAM++ (`campplus-zh-en-v2`): new keys in `DiarizationModels`,
   after which Recap works the saved voices out anew from the speech kept
@@ -3940,8 +3952,14 @@ says what it costs.
   file that is still being added when the phone is turned can drop out of
   the list when an older one is removed on that same screen; the dialog
   that records a new voice does not scroll, so on a small display or with
-  very large text its lower part can be cut off; and meetings from earlier
-  versions keep guests' e-mail addresses and speakers' names as they are.
+  very large text its lower part can be cut off; meetings from earlier
+  versions keep guests' e-mail addresses and speakers' names as they are;
+  and a change to a meeting of about a day of speech can take more memory
+  than a phone with a 128 MB app heap has left: an edit on its page is then
+  not stored, and nothing says so, an accuracy check or continuing its
+  transcript can close Recap, and a recording that long can lose the words
+  after the last save that fitted when it keeps no audio (README, Changing
+  a very long meeting).
 - [ ] Review the wording of 3.25.0-beta2's new and changed strings on a
   device: in Settings the lines under the AI engine and its endpoint
   (`engine_endpoint_pending`, `setting_use_llm_desc`,
@@ -3961,8 +3979,9 @@ says what it costs.
   for the phone's memory or to share (`platform_error_memory`,
   `digest_no_memory`, `digest_too_long_to_share`, `followups_failed`,
   `followups_too_many_to_share`, `share_no_memory`); what could not be
-  stored (`storage_audio_not_saved`, `notes_save_failed`, `align_failed`);
-  and `backup_cancelled_kept` and `endpoint_failed_changed`.
+  stored (`storage_audio_not_saved`, `notes_save_failed`,
+  `topics_save_failed`, `align_failed`); and `backup_cancelled_kept` and
+  `endpoint_failed_changed`.
 
 ### Device checks
 

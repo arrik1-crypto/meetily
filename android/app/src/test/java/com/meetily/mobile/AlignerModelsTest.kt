@@ -36,7 +36,8 @@ class AlignerModelsTest {
 
     @Test
     fun sizesMatchTheArchiveAsPublished() {
-        // 48,540,205 bytes to download, 56,289,729 bytes of files kept.
+        // 48,529,641 bytes to download (48,540,205 before 2026-12-04, taken
+        // here as the larger), 56,289,729 bytes of files kept.
         assertEquals(47, model.approxSizeMb)
         assertEquals(54, model.unpackedMb)
         // Archive and files side by side until the archive goes.

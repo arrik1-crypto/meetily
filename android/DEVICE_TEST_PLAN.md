@@ -3590,14 +3590,19 @@ to 7.R4.
   needs a debuggable build).
 - [ ] **7.R6 (+)** (6 min) Live words on a full phone: with "Transcribe
   live" and "Keep meeting audio" on, start a recording, speak, and fill
-  the storage completely. Speak on for a minute, free the space, speak
-  again and Finish. Turn "Transcribe live" off again.
+  the storage completely. Speak on for a minute. Meanwhile open another
+  meeting that has audio, tap ⋮ → **Remove audio (keep transcript)** and
+  confirm. Press Home, free the space, come back to that meeting, close it
+  and open it again. Speak again and Finish. Turn "Transcribe live" off
+  again.
   **Expect:** the status line says that the audio is not being saved and
   the live words go on ("This phone's storage is full, so the audio is
   not being saved. …"), and the notification "The audio is not being
   saved — only the live words go on"; new lines keep coming; after Finish
   every line is there, the audio plays up to the point where it stopped,
-  and no automatic transcript replaces the lines.
+  and no automatic transcript replaces the lines. The other meeting says
+  "Couldn't save this meeting, so its audio stays. Free up a little space,
+  then try again.", and its audio still plays at the end.
   Covers: RECSAFE 6 (full).
 - [ ] **7.R7 (+)** (5 min) 7.R2 and 7.R3 with TalkBack on.
   **Expect:** each warning, and the stop, is read out once.
