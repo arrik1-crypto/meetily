@@ -2351,6 +2351,9 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun updateDiarizeSection() {
         diarizeSection.visibility = if (diarizeSwitch.isChecked) View.VISIBLE else View.GONE
+        // Not left to the app's start alone: that runs on another thread,
+        // and the legacy model's file may have been deleted here since.
+        DiarizationModels.retireLegacySelection(this)
         val model = DiarizationModels.byKey(settings.diarizationModel)
         diarizeModelStatus.text = withPendingNote(
             ModelDownloadService.KIND_DIARIZE,

@@ -8,6 +8,7 @@ import com.meetily.mobile.whisper.DiarizationModels
 import com.meetily.mobile.whisper.VoiceProfile
 import com.meetily.mobile.whisper.VoiceProfileStore
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,6 +16,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -224,6 +226,45 @@ class DiarizationModelsTest {
         }
     }
 
+    @Test
+    fun aLegacyPickStillToBeDownloadedIsForgotten() {
+        // Picked in an earlier Recap, whose download ended with the update.
+        // Left there, Settings would say it is switching to it.
+        val kind = ModelDownloadService.KIND_DIARIZE
+        for (pair in reKeyed) {
+            val phone = phone("titanet-en")
+            AppSettings(phone).diarizationModel = "titanet-en"
+            PendingModelSelection.set(phone, kind, pair.old)
+            assertEquals("titanet-en", selectionAfter(phone))
+            assertNull(pair.old, PendingModelSelection.get(phone, kind))
+            // One of today's models waits for its download as before.
+            PendingModelSelection.set(phone, kind, pair.new)
+            assertEquals("titanet-en", selectionAfter(phone))
+            assertEquals(pair.new, PendingModelSelection.get(phone, kind))
+        }
+    }
+
+    @Test
+    fun aLegacyModelIsNeverDownloaded() {
+        // Its address serves the file that replaced it.
+        for (model in DiarizationModels.ALL.filter { it.legacy }) {
+            val phone = phone()
+            // Cancelled from the start: were it not refused, it would end
+            // before the first byte, with one of the two excluded here.
+            val refused = runCatching {
+                DiarizationModels.download(phone, model, onProgress = {}, cancelled = { true })
+            }.exceptionOrNull()
+            assertNotNull(model.key, refused)
+            assertFalse("${model.key} $refused", refused is InterruptedException || refused is IOException)
+            assertEquals(model.key, emptyList<String>(), filesOn(phone))
+        }
+        val download = body(source("whisper/DiarizationModels.kt"), "    fun download(")
+        val refusal = download.indexOf("check(!model.legacy) {")
+        assertTrue(download, refusal in 0 until download.indexOf("ResumableDownload.download("))
+        assertTrue(download, "R.string.diarize_model_replaced" in download)
+        assertTrue(download, "expectedSha256 = model.sha256," in download)
+    }
+
     // --- Saved voices -----------------------------------------------------------------
 
     @Test
@@ -238,5 +279,40 @@ class DiarizationModelsTest {
             assertEquals("Mei", VoiceProfileStore.match(profiles, v, model = pair.old))
             assertFalse(VoiceProfileStore.continuesProfile(profiles.single(), v, pair.new))
         }
+    }
+
+    // --- What Settings names ----------------------------------------------------------
+
+    @Test
+    fun theSectionNeverNamesAMissingEarlierDownload() {
+        val settings = source("SettingsActivity.kt")
+        val section = body(settings, "    private fun updateDiarizeSection() {\n")
+        val moved = section.indexOf("        DiarizationModels.retireLegacySelection(this)\n")
+        assertTrue(section, moved in 0 until section.indexOf("DiarizationModels.byKey(settings.diarizationModel)"))
+        // The list deletes, and then shows the section again.
+        val list = body(settings, "    private fun showDiarizeModelDialog() {\n")
+        for (delete in listOf("DiarizationModels.delete(this, ", "DiarizationModels.deleteAll(this)\n")) {
+            assertEquals(delete, 2, list.split(delete).size)
+            val after = list.substringAfter(delete).substringBefore("\n            }")
+            assertEquals(after, "updateDiarizeSection()", after.lines().map { it.trim() }.last { it != "}" })
+        }
+        // For those who never open Settings.
+        assertTrue("DiarizationModels.retireLegacySelection(this)" in source("RecapApp.kt"))
+    }
+
+    /** Unit tests run from the module directory; the others are fallbacks. */
+    private fun source(name: String): String {
+        val path = "src/main/java/com/meetily/mobile/$name"
+        return listOf(path, "app/$path", "android/app/$path").map(::File).firstOrNull { it.exists() }?.readText()
+            ?: run {
+                fail("$path not found from ${File(".").absolutePath}")
+                throw IllegalStateException()
+            }
+    }
+
+    /** The body of the member that starts with [header]. */
+    private fun body(source: String, header: String): String {
+        assertTrue(header, header in source)
+        return source.substringAfter(header).substringBefore("\n    }\n")
     }
 }

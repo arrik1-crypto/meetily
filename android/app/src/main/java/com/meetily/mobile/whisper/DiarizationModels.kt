@@ -1,6 +1,8 @@
 package com.meetily.mobile.whisper
 
 import android.content.Context
+import com.meetily.mobile.ModelDownloadService
+import com.meetily.mobile.PendingModelSelection
 import com.meetily.mobile.data.DeviceFit
 import com.meetily.mobile.data.ResumableDownload
 import com.meetily.mobile.data.ResumeLogic
@@ -167,11 +169,22 @@ object DiarizationModels {
         return model.successor?.takeIf { s -> ALL.any { it.key == s && !it.legacy } }
     }
 
-    /** Applies [replacementFor] to the stored selection. One stat; call off the main thread. */
+    /**
+     * Applies [replacementFor] to the stored selection: at every start, and
+     * again before Settings names the model, whose file may have been
+     * deleted since. A legacy model picked in an earlier Recap that was
+     * still to be downloaded is forgotten: no download brings it any more
+     * ([download]). A stat or two.
+     */
     fun retireLegacySelection(context: Context) {
         val settings = com.meetily.mobile.data.AppSettings(context)
         replacementFor(settings.diarizationModel) { isDownloaded(context, it) }
             ?.let { settings.diarizationModel = it }
+        val kind = ModelDownloadService.KIND_DIARIZE
+        val parked = PendingModelSelection.get(context, kind) ?: return
+        if (replacementFor(parked) { isDownloaded(context, it) } != null) {
+            PendingModelSelection.clearIf(context, kind, parked)
+        }
     }
 
     fun dir(context: Context): File =
@@ -204,7 +217,9 @@ object DiarizationModels {
 
     /**
      * Blocking download with 0..100 progress; call from a worker thread.
-     * Resumes an interrupted `.part` when the server supports it.
+     * Resumes an interrupted `.part` when the server supports it. Refuses a
+     * legacy model: its address serves the file that replaced it, which
+     * under the old name would pass for the one the voices were saved with.
      */
     fun download(
         context: Context,
@@ -212,6 +227,11 @@ object DiarizationModels {
         onProgress: (Int) -> Unit,
         cancelled: () -> Boolean = { false }
     ) {
+        // Settings offers none to download; this catches a list that was
+        // open while the file was deleted elsewhere (Storage).
+        check(!model.legacy) {
+            context.getString(com.meetily.mobile.R.string.diarize_model_replaced)
+        }
         ResumableDownload.download(
             url = model.url,
             target = fileFor(context, model),
