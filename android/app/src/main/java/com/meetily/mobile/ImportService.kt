@@ -560,7 +560,7 @@ class ImportService : Service() {
             throw AudioFileImporter.ImportException(getString(R.string.import_cancelled_nothing_kept))
         }
         if (keep == null) {
-            throw AudioFileImporter.ImportException(getString(R.string.import_sub_unreadable))
+            throw AudioFileImporter.ImportException(getString(R.string.import_source_silent))
         }
         if (keep == com.meetily.mobile.whisper.VideoAudio.Keep.NO_SOUND) {
             throw AudioFileImporter.ImportException(getString(R.string.import_video_no_sound))
@@ -581,7 +581,7 @@ class ImportService : Service() {
             throw AudioFileImporter.ImportException(getString(R.string.import_no_space))
         }
         if (kept == com.meetily.mobile.whisper.VideoAudioExtractor.Extract.SILENT) {
-            throw AudioFileImporter.ImportException(getString(R.string.import_sub_unreadable))
+            throw AudioFileImporter.ImportException(getString(R.string.import_source_silent))
         }
         return if (kept == com.meetily.mobile.whisper.VideoAudioExtractor.Extract.DONE) {
             out.name
@@ -1102,6 +1102,8 @@ class ImportService : Service() {
             )
             builder.setContentTitle(failedTitle)
                 .setContentText(error ?: "")
+                // Whole when opened out: what to do about it comes last.
+                .setStyle(error?.let { NotificationCompat.BigTextStyle().bigText(it) })
                 // The reason is free text and can name the file.
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(publicEndVersion(failedTitle))

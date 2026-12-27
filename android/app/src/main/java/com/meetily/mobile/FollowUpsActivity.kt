@@ -13,6 +13,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.appbar.MaterialToolbar
 import com.meetily.mobile.data.CompleteActionItem
+import com.meetily.mobile.data.LibraryCards
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.export.ExportFile
@@ -142,7 +143,13 @@ class FollowUpsActivity : AppCompatActivity() {
             .setTitle(R.string.export_actions_title)
             .setItems(options) { _, which ->
                 if (which == 0) {
-                    shareText()
+                    try {
+                        shareText()
+                    } catch (_: Throwable) {
+                        // More than Android hands to another app, or than
+                        // there is memory for.
+                        Toast.makeText(this, R.string.followups_too_many_to_share, Toast.LENGTH_LONG).show()
+                    }
                 } else {
                     try {
                         exportIcs.launch("recap-followups.ics")
@@ -201,14 +208,17 @@ class FollowUpsActivity : AppCompatActivity() {
                 }
                 return@execute
             }
-            val ics = TaskExport.ics(items, System.currentTimeMillis(), texts)
             val error = try {
+                val ics = TaskExport.ics(items, System.currentTimeMillis(), texts)
                 ExportFile.open(this, uri)?.use { out ->
                     out.write(ics.toByteArray(Charsets.UTF_8))
                 } ?: throw RuntimeException(getString(R.string.platform_error_no_destination))
                 null
             } catch (e: Exception) {
                 e.message ?: getString(R.string.platform_error_unknown)
+            } catch (_: OutOfMemoryError) {
+                // Uncaught it would end Recap, and a recording with it.
+                getString(R.string.platform_error_memory)
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
@@ -241,6 +251,12 @@ class FollowUpsActivity : AppCompatActivity() {
                     loaded, { dateFormat.format(Date(it)) }, { timeFormat.format(Date(it)) }
                 )
             } catch (_: Throwable) {
+                runOnUiThread {
+                    // Rows from an earlier read stay as they are.
+                    if (isFinishing || isDestroyed || rows.rows.isNotEmpty()) return@runOnUiThread
+                    A11y.setStatusText(emptyView, getString(R.string.followups_failed), announce = true)
+                    emptyView.visibility = View.VISIBLE
+                }
                 return@execute
             }
             runOnUiThread {
@@ -248,6 +264,7 @@ class FollowUpsActivity : AppCompatActivity() {
                 shown = loaded
                 // Nothing changed since the last visit: the rows stay as they are.
                 if (rows.load(next, tickedBefore)) adapter.notifyDataSetChanged()
+                emptyView.setText(R.string.followups_empty)
                 emptyView.visibility = if (next.isEmpty()) View.VISIBLE else View.GONE
                 list.visibility = if (next.isEmpty()) View.GONE else View.VISIBLE
             }
@@ -342,13 +359,18 @@ class FollowUpsActivity : AppCompatActivity() {
          * The meetings [scan] hands over (each with its file's place in the
          * listing, as MeetingStore.forEachPartial gives them) that have an
          * item not done, newest first in the order the full listing gave
-         * them (MeetingFiles.listingOrder). Pure apart from [scan];
-         * unit-tested.
+         * them (MeetingFiles.listingOrder), each with its title as a list
+         * can show it (LibraryCards.shortTitle): a row, and a line of what
+         * is shared or exported, repeats it for every item. Pure apart from
+         * [scan]; unit-tested.
          */
         internal fun withOpenItems(scan: ((Meeting, Int) -> Unit) -> Unit): List<Meeting> {
             val found = ArrayList<Pair<Meeting, Int>>()
             scan { meeting, index ->
-                if (meeting.actionItems.any { !it.done }) found.add(meeting to index)
+                if (meeting.actionItems.any { !it.done }) {
+                    meeting.title = LibraryCards.shortTitle(meeting.title)
+                    found.add(meeting to index)
+                }
             }
             found.sortWith(com.meetily.mobile.data.MeetingFiles.listingOrder({ it.first.createdAtMs }, { it.second }))
             return found.map { it.first }

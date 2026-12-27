@@ -4,6 +4,9 @@ import com.meetily.mobile.data.LightJson
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.Trash
+import com.meetily.mobile.data.TranscriptSegment
+import com.meetily.mobile.data.WordStamp
+import com.meetily.mobile.data.WordTimes
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -65,6 +68,15 @@ class LightJsonAgreementTest {
     /** As the home list reads it. */
     private fun listed(text: String): Known? = known { LightJson.parse(text, null, WORDS) }
 
+    /** The same, with each transcript line made as soon as it is read. */
+    private fun linesMade(text: String): JSONObject = LightJson.parse(text, null, WORDS, Long.MAX_VALUE, makeLines = true)
+
+    private fun meeting(read: () -> JSONObject): String? = try {
+        Meeting.fromJson(read()).toJson().toString()
+    } catch (_: Exception) {
+        null
+    }
+
     /** As every reader of the names alone does. */
     private fun named(text: String): Known? = known { LightJson.parse(text, Trash.ENTRY_FIELDS + "id", WORDS) }
 
@@ -76,6 +88,27 @@ class LightJsonAgreementTest {
     }
 
     // --- Named cases ----------------------------------------------------------
+
+    @Test
+    fun linesMadeAsTheyAreRead_areTheLinesOfTheMeeting() {
+        val all = Meeting(id = "m1", title = "t", createdAtMs = 1L)
+        all.segments.add(TranscriptSegment(1L, "a line", "Anna", true, 200, 5_000L, listOf(WordStamp(0L, "a")), WordTimes.values().first()))
+        all.segments.add(TranscriptSegment(2L, ""))
+        val text = all.toJson().toString()
+        val read = Meeting.fromJson(linesMade(text))
+        assertEquals(all.segments.map { it.copy(words = null) }, read.segments)
+        // A member of that name anywhere else is no transcript.
+        val inside = "{$header,\"segments\":[{\"text\":\"a\",\"segments\":[1]}],\"x\":{\"segments\":[1]}}"
+        assertEquals("a", Meeting.fromJson(linesMade(inside)).segments.single().text)
+        // A transcript that is no list is none, and one with anything else than a line in it is not read.
+        for (none in listOf("{}", "5", "\"a\"", "null", "[]")) {
+            assertEquals(0, Meeting.fromJson(linesMade("{$header,\"segments\":$none}")).segments.size)
+        }
+        for (bad in listOf("[5]", "[{},null]", "[[]]", "[\"a\"]")) {
+            assertNull(bad, meeting { LightJson.parse("{$header,\"segments\":$bad}", null, WORDS) })
+            assertNull(bad, meeting { linesMade("{$header,\"segments\":$bad}") })
+        }
+    }
 
     /** Not read, whichever members are left out. */
     private fun assertRefused(text: String) {
@@ -393,6 +426,8 @@ class LightJsonAgreementTest {
             if (opened != null) {
                 if (named != null) assertEquals(text, opened, named)
                 if (listed != null) assertEquals(text, opened, listed)
+                // Nor is any member of it another where its lines are made as they are read.
+                assertEquals(text, meeting { LightJson.parse(text, null, WORDS) }, meeting { linesMade(text) })
                 // The header stops before what follows it, so it can differ
                 // only in a file that none of the others reads.
                 if (leading != null && leading != opened.id) assertTrue(text, named == null && listed == null)

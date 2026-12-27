@@ -83,7 +83,7 @@ class DigestActivity : AppCompatActivity() {
         val dateFormat = DateFormat.getDateInstance(DateFormat.MEDIUM)
         val formatDate: (Long) -> String = { dateFormat.format(Date(it)) }
 
-        Thread {
+        val read = Runnable {
             // Dates first, then this week's meetings one at a time, each
             // reduced to what the digest reads (WeeklyDigest.reduce): a week
             // of long imports held whole did not fit in memory.
@@ -100,7 +100,7 @@ class DigestActivity : AppCompatActivity() {
                         digestView.text = getString(R.string.digest_empty)
                     }
                 }
-                return@Thread
+                return@Runnable
             }
             // Lines from clinical or legal summaries, and action items a
             // clinical or legal run wrote, bring their notices (the items'
@@ -109,6 +109,7 @@ class DigestActivity : AppCompatActivity() {
             digestNotices = notices
             val listing = WeeklyDigest.buildLocal(
                 meetings, getString(R.string.digest_unassigned), formatDate,
+                more = { resources.getQuantityString(R.plurals.storage_retention_more, it, it) },
                 words = meetings.sumOf { reduced[it]?.words ?: 0 }
             )
             val local = AiDisclaimers.appendTo(listing, notices)
@@ -136,12 +137,29 @@ class DigestActivity : AppCompatActivity() {
                 offlineReport = offline
                 invalidateOptionsMenu()
             }
-            if (!useLlm) return@Thread
+            if (!useLlm) return@Runnable
             val blocks = WeeklyDigest.contextBlocks(meetings, formatDate) { reduced[it]?.excerpt.orEmpty() }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 week = blocks
                 followEngine()
+            }
+        }
+        Thread {
+            try {
+                read.run()
+            } catch (_: OutOfMemoryError) {
+                // A week too large for the heap costs the digest, not the
+                // app and a recording in it. All of it was in read's frame,
+                // gone by now.
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (shareText.isEmpty()) {
+                        digestView.text = getString(R.string.digest_no_memory)
+                    } else {
+                        Toast.makeText(this, R.string.digest_llm_failed, Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
         }.start()
     }
@@ -157,6 +175,9 @@ class DigestActivity : AppCompatActivity() {
         // The run outlives this screen and must not keep it.
         detachRun?.invoke()
         detachRun = null
+        // Left for good. The digest opened anew does not begin with why an
+        // earlier try failed, as if opening it had been another.
+        if (isFinishing) week?.let { if (knownRun(it) == null) runs.forget(it) }
         super.onDestroy()
     }
 
@@ -189,8 +210,17 @@ class DigestActivity : AppCompatActivity() {
             DigestOffer.Step.NOTHING -> Unit
             DigestOffer.Step.SHOW -> known?.let { show(it) }
             DigestOffer.Step.WRITE -> write(blocks, settings, baseUrl, engine)
-            DigestOffer.Step.OFFER -> findViewById<TextView>(R.id.digestWriteSends).text =
-                getString(R.string.digest_write_ai_sends, host)
+            DigestOffer.Step.OFFER -> {
+                val sends = getString(R.string.digest_write_ai_sends, host)
+                // A run for this week that is not known ended without a digest.
+                val why = runs.existing(blocks)?.let { whyNone(it) }
+                A11y.setStatusText(
+                    findViewById(R.id.digestWriteSends),
+                    if (why == null) sends else "$why\n\n$sends",
+                    // Read out as the run ends, not at each return to the screen.
+                    announce = failed && why != null
+                )
+            }
             DigestOffer.Step.UNAVAILABLE ->
                 Toast.makeText(this, R.string.digest_llm_failed, Toast.LENGTH_SHORT).show()
         }
@@ -242,24 +272,21 @@ class DigestActivity : AppCompatActivity() {
                     Toast.makeText(this, R.string.digest_llm_failed, Toast.LENGTH_SHORT)
                         .show()
                     followEngine(failed = true)
-                    sayWhy(done)
                 }
             }
         }
     }
 
     /**
-     * Puts why the endpoint wrote no digest above the line beside the button,
-     * in the words that may be saved (LocalNetworkUi.savedFailureText). It
-     * can name what to do in Settings, which a toast does not hold and does
-     * not wait for. The next [followEngine] sets the line without it.
+     * Why the endpoint wrote no digest in [run], in the words that may be
+     * saved (LocalNetworkUi.savedFailureText); null for any other failure.
+     * It can name what to do in Settings, which a toast does not hold and
+     * does not wait for. So it stands above the line beside the button until
+     * a tap there starts the next run, also for a user who comes back from
+     * Settings, or to a screen that was locked or re-created meanwhile.
      */
-    private fun sayWhy(run: RetainedRun.Run<Written>) {
-        if (offeredHost == null) return
-        val why = failureOf(run)?.let { LocalNetworkUi.savedFailureText(this, it) } ?: return
-        val line = findViewById<TextView>(R.id.digestWriteSends)
-        A11y.setStatusText(line, "$why\n\n${line.text}", announce = true)
-    }
+    private fun whyNone(run: RetainedRun.Run<Written>): String? =
+        failureOf(run)?.let { LocalNetworkUi.savedFailureText(this, it) }
 
     /** A written digest, and what wrote it ([AiReport.modelKey]). */
     private class Written(val text: String, val modelKey: String)
@@ -330,16 +357,21 @@ class DigestActivity : AppCompatActivity() {
         if (item.itemId == R.id.action_share_digest) {
             if (shareText.isNotBlank()) {
                 com.meetily.mobile.export.MeetingShareFile.clearAll(this)
-                startActivity(
-                    Intent.createChooser(
-                        Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, getString(R.string.digest_title))
-                            putExtra(Intent.EXTRA_TEXT, shareText)
-                        },
-                        getString(R.string.share_digest)
+                try {
+                    startActivity(
+                        Intent.createChooser(
+                            Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, getString(R.string.digest_title))
+                                putExtra(Intent.EXTRA_TEXT, shareText)
+                            },
+                            getString(R.string.share_digest)
+                        )
                     )
-                )
+                } catch (_: RuntimeException) {
+                    // More than Android hands to another app.
+                    Toast.makeText(this, R.string.digest_too_long_to_share, Toast.LENGTH_LONG).show()
+                }
             }
             return true
         }

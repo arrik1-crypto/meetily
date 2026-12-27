@@ -2450,10 +2450,11 @@ class MeetingDetailActivity : AppCompatActivity() {
             .show()
     }
 
+    /** With the title as a list shows it: the text and the calendar file repeat it for every item. */
     private fun openActionItems(m: Meeting): List<com.meetily.mobile.export.TaskExport.Item> =
         m.actionItems.filter { !it.done }.map {
             com.meetily.mobile.export.TaskExport.Item(
-                it.task, it.owner, it.remindAtMs, m.title
+                it.task, it.owner, it.remindAtMs, com.meetily.mobile.data.LibraryCards.shortTitle(m.title)
             )
         }
 

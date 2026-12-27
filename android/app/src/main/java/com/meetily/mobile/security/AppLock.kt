@@ -8,9 +8,11 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.View
 import android.view.WindowManager
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators
+import androidx.core.view.doOnAttach
 import com.meetily.mobile.LockActivity
 import com.meetily.mobile.data.AppSettings
 
@@ -216,6 +218,23 @@ object AppLock {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    /**
+     * Adds the flag to a window that Android opens by itself and hands to
+     * nobody, as it does for the list of a Spinner. [view] is in that window
+     * or on its way there: the flag is added as it arrives, before the
+     * window is drawn for the first time.
+     */
+    fun secureWindowOf(view: View) {
+        if (!AppSettings(view.context).secureScreen) return
+        view.doOnAttach {
+            val root = it.rootView
+            val params = root.layoutParams as? WindowManager.LayoutParams ?: return@doOnAttach
+            if (params.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) return@doOnAttach
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_SECURE
+            it.context.getSystemService(WindowManager::class.java).updateViewLayout(root, params)
         }
     }
 

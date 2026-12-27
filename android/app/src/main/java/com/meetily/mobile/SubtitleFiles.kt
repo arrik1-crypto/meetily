@@ -42,6 +42,9 @@ object SubtitleFiles {
 
         /** Cancel came while it was read; nothing was saved. */
         object Cancelled : Outcome()
+
+        /** The app that has the file stopped answering; nothing was saved. */
+        object Silent : Outcome()
     }
 
     /**
@@ -89,6 +92,7 @@ object SubtitleFiles {
         // added again on its own (SubtitleImport.parse tells them apart).
         val bytes = read(app, uri, SubtitleImport.MAX_BYTES.toLong(), cancelled) ?: return null
         if (bytes === CANCELLED) return Outcome.Cancelled
+        if (bytes === SILENT) return Outcome.Silent
         if (bytes === TOO_LARGE) return Outcome.Failed(reasonFor(app, SubtitleImport.Problem.TOO_LARGE))
         return when (val parsed = SubtitleImport.parse(bytes, maxLines, maxBytes, cancelled)) {
             is SubtitleImport.Result.Cancelled -> Outcome.Cancelled
@@ -129,11 +133,14 @@ object SubtitleFiles {
     /** Stands for a read that Cancel ended; told apart by identity, like [TOO_LARGE]. */
     private val CANCELLED = ByteArray(0)
 
+    /** Stands for a read whose app stopped answering, likewise. */
+    private val SILENT = ByteArray(0)
+
     /**
      * The file's bytes; [TOO_LARGE] once there are more than [limit];
      * [CANCELLED] when [cancelled] turned true, without waiting for the app
-     * that has the file (ForeignSource); null when the file cannot be opened
-     * or read, or that app stopped answering.
+     * that has the file (ForeignSource); [SILENT] when that app stopped
+     * answering; null when the file cannot be opened or read.
      */
     private fun read(app: Context, uri: Uri, limit: Long, cancelled: () -> Boolean): ByteArray? {
         val end = ForeignSource.shared.run(cancelled) { step ->
@@ -154,7 +161,8 @@ object SubtitleFiles {
         return when (end) {
             is ForeignSource.End.Done -> end.value
             ForeignSource.End.Cancelled -> CANCELLED
-            is ForeignSource.End.Failed, ForeignSource.End.Silent -> null
+            ForeignSource.End.Silent -> SILENT
+            is ForeignSource.End.Failed -> null
         }
     }
 }

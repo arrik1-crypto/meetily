@@ -124,9 +124,10 @@ class LibraryReadTest {
         }
         val reduced = week.map { WeeklyDigest.reduce(it) }
         val format: (Long) -> String = { it.toString() }
+        val more: (Int) -> String = { "$it more" }
         assertEquals(
-            WeeklyDigest.buildLocal(week, "Unassigned", format),
-            WeeklyDigest.buildLocal(reduced.map { it.meeting }, "Unassigned", format, words = reduced.sumOf { it.words })
+            WeeklyDigest.buildLocal(week, "Unassigned", format, more),
+            WeeklyDigest.buildLocal(reduced.map { it.meeting }, "Unassigned", format, more, reduced.sumOf { it.words })
         )
         val byMeeting = reduced.associateBy({ it.meeting }, { it.excerpt })
         assertEquals(

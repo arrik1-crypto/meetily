@@ -955,7 +955,7 @@ class AudioFileImporter(
             }
             if (sourceSilent) {
                 throw ImportException(
-                    context.getString(com.meetily.mobile.R.string.import_sub_unreadable)
+                    context.getString(com.meetily.mobile.R.string.import_source_silent)
                 )
             }
             if (settings.vadSpeechGate) {

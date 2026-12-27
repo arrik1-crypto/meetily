@@ -4,6 +4,7 @@ import com.meetily.mobile.data.Attachment
 import com.meetily.mobile.data.BackupManager
 import com.meetily.mobile.data.LibraryCards
 import com.meetily.mobile.data.Meeting
+import com.meetily.mobile.data.MeetingFiles
 import com.meetily.mobile.data.Trash
 import com.meetily.mobile.security.BackupCrypto
 import com.meetily.mobile.whisper.VideoAudio
@@ -482,16 +483,27 @@ class BackupRestoreTest {
             "meetings/odd.json",
             "{\"id\":\"odd\",\"title\":\"Odd\",\"createdAtMs\":1,\"audioFile\":\"odd.aac\",\"tags\":{\"a\":1,\"a\":2}}"
         )
+        // Nor can so many as to take more memory than the reader may.
+        phone.put(
+            "meetings/many.json",
+            "{\"id\":\"many\",\"title\":\"Many\",\"createdAtMs\":1,\"audioFile\":\"many.aac\",\"tags\":[{}" +
+                ",{}".repeat((MeetingFiles.MAX_TREE_BYTES / 160).toInt()) + "]}"
+        )
         val library = BackupManager.Library(File(phone.filesDir, "meetings"))
         assertEquals("m1.aac", library.copyOf("m1")!!.audioFile)
         assertEquals("odd.aac", library.copyOf("odd")!!.audioFile)
+        assertEquals("many.aac", library.copyOf("many")!!.audioFile)
         assertTrue(library.othersName("m2", Trash.Held(audio = setOf("odd.aac"))))
         // The home list's part of each is known, and only that is held of their titles and tags.
         assertEquals(
             LibraryCards.Card.of(meeting("m1", "m1.aac").apply { tags.addAll(listOf("team", "planning")) }).cost,
             library.costOfCard("m1")
         )
-        assertEquals(library.costOfCard("m1") + library.costOfCard("odd"), library.cardsBytes)
+        assertEquals(
+            LibraryCards.Card.of(Meeting(id = "many", title = "Many", createdAtMs = 1L, audioFile = "many.aac")).cost,
+            library.costOfCard("many")
+        )
+        assertEquals(listOf("m1", "odd", "many").sumOf { library.costOfCard(it) }, library.cardsBytes)
         assertEquals(0L, library.costOfCard("m2"))
         assertEquals("", library.copyOf("m1")!!.title)
         assertTrue(library.copyOf("m1")!!.tags.isEmpty())

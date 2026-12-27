@@ -22,7 +22,8 @@ import java.util.zip.CRC32
  * listing that came before read it (MeetingFiles.read, every member but
  * word timings), one at a time, so the list shows exactly the meetings, in
  * exactly the order (MeetingFiles.listingOrder), that listing gave, less
- * any file longer than the list's limit (MeetingStore.maxListedBytes).
+ * any file longer than the list's limit (MeetingStore.maxListedBytes) or
+ * whose content takes more memory than one may (MeetingFiles.MAX_TREE_BYTES).
  *
  * A CACHE, never the truth. A card is used only while its file still has
  * the length, time and write count it was read with ([valid]); otherwise
@@ -90,7 +91,7 @@ internal class LibraryCards(
         val hasNotes: Boolean,
         val hasSummary: Boolean
     ) {
-        val title: String = if (title.length <= MAX_TITLE_CHARS) title else cut(title, MAX_TITLE_CHARS - 1) + "…"
+        val title: String = shortTitle(title)
         val tags: List<String> = run {
             var left = MAX_TAGS_CHARS
             tags.take(MAX_TAGS).map { cut(it, MAX_TAG_CHARS) }.takeWhile { left -= it.length; left >= 0 }
@@ -485,7 +486,10 @@ internal class LibraryCards(
         const val MAX_TAGS = 100
         const val MAX_TAG_CHARS = 100
 
-        /** How many characters the tags kept have in all. */
+        /**
+         * How many characters the tags kept have in all: a hundred short
+         * ones, and several times what a row shows (FilterChips.tagLine).
+         */
         const val MAX_TAGS_CHARS = 1_000
 
         private const val MAGIC = 0x52434331 // "RCC1"
@@ -502,6 +506,10 @@ internal class LibraryCards(
 
         /** Where a save of [cacheFile] writes before it renames. */
         fun tmpOf(cacheFile: File): File = File(cacheFile.path + ".tmp")
+
+        /** [title] as a list can show it: at most [MAX_TITLE_CHARS] characters, the last of them "…" when it was longer. */
+        fun shortTitle(title: String): String =
+            if (title.length <= MAX_TITLE_CHARS) title else cut(title, MAX_TITLE_CHARS - 1) + "…"
 
         /** The first [max] characters of [text], one fewer where that would split a character in two. */
         private fun cut(text: String, max: Int): String {

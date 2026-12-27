@@ -274,6 +274,8 @@
     <string name="followups_title">Follow-ups</string>
     <string name="followups_hint">Open action items from every meeting. Check one off to complete it in its meeting; long-press to open that meeting.</string>
     <string name="followups_empty">Nothing outstanding — every action item is done.</string>
+    <string name="followups_failed">Couldn\'t read the action items. Try again in a moment.</string>
+    <string name="followups_too_many_to_share">Too many action items to share as text. Export the calendar/tasks file instead.</string>
 
     <string name="record_source_title">Record from</string>
     <string name="record_source_mic">Microphone (default)</string>
@@ -483,6 +485,8 @@
     <!-- Weekly digest -->
     <string name="digest_title">Weekly digest</string>
     <string name="digest_empty">No meetings in the last 7 days — the digest will fill in as you record.</string>
+    <string name="digest_no_memory">There is not enough memory to show this week\'s digest. Your meetings are all still here.</string>
+    <string name="digest_too_long_to_share">This digest is too long to share. Select the part you need and copy it.</string>
     <string name="digest_unassigned">Unassigned</string>
     <!-- With the private endpoint as the AI engine, the button that writes
          the digest, and the line under it. Nothing is sent before the tap.

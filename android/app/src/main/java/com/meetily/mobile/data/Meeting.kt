@@ -494,7 +494,8 @@ data class Meeting(
             }
             val arr = obj.optJSONArray("segments") ?: JSONArray()
             for (i in 0 until arr.length()) {
-                meeting.segments.add(segmentFromJson(arr.getJSONObject(i)))
+                // Made already where a file is read within a limit (LightJson.parse).
+                meeting.segments.add(arr.opt(i) as? TranscriptSegment ?: segmentFromJson(arr.getJSONObject(i)))
             }
             val qaArr = obj.optJSONArray("qa") ?: JSONArray()
             for (i in 0 until qaArr.length()) {

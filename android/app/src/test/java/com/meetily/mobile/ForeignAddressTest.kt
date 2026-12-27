@@ -427,8 +427,7 @@ class ForeignAddressTest {
 
     /**
      * Asking an app again that stopped answering would wait as long once
-     * more, with everything behind the file. So its file ends there, as one
-     * that could not be read.
+     * more, with everything behind the file. So its file ends there.
      */
     @Test
     fun aSourceThatStoppedAnsweringIsNotAskedAgain() {
@@ -439,9 +438,10 @@ class ForeignAddressTest {
         val stage = body(importPath.getValue("ImportQueue.kt"), "stage")
         has(
             stage,
-            "VideoAudioExtractor.planFor(app, uri, cancelled) ?: return Result.FAILED",
-            "Extract.SILENT -> return Result.FAILED",
-            "ForeignSource.End.Silent -> { copy.delete() return Result.FAILED }"
+            "VideoAudioExtractor.planFor(app, uri, cancelled) ?: return Result.SILENT",
+            "Extract.SILENT -> return Result.SILENT",
+            "is ForeignSource.End.Failed, ForeignSource.End.Silent -> { copy.delete() " +
+                "return if (copied === ForeignSource.End.Silent) Result.SILENT else Result.FAILED }"
         )
         // Counted as being copied for that long, wherever it returned.
         assertTrue(stage, flat(stage).startsWith("{ staging.incrementAndGet() "))
@@ -453,11 +453,11 @@ class ForeignAddressTest {
                 "stoppedBatches.remove(batchId)"
         )
 
-        val unreadable =
-            "throw AudioFileImporter.ImportException(getString(R.string.import_sub_unreadable))"
+        val silent =
+            "throw AudioFileImporter.ImportException(getString(R.string.import_source_silent))"
         has(
             body(importPath.getValue("ImportService.kt"), "extractSound"),
-            "if (keep == null) { $unreadable }", "Extract.SILENT) { $unreadable }"
+            "if (keep == null) { $silent }", "Extract.SILENT) { $silent }"
         )
 
         // The importer learns of it from the length or from the copy.
@@ -468,10 +468,16 @@ class ForeignAddressTest {
             "} else if (!sourceSilent) { val work =",
             "ForeignSource.End.Silent -> sourceSilent = true",
             "if (copyStop != null || sourceSilent) -1L else lengthOf(decodeUri)",
-            "if (sourceSilent) { throw ImportException("
+            "if (sourceSilent) { throw ImportException( " +
+                "context.getString(com.meetily.mobile.R.string.import_source_silent) ) }"
         )
-        has(body(importPath.getValue("SourceFile.kt"), "decode"), "End.Silent -> throw IOException(")
-        has(body(importPath.getValue("SubtitleFiles.kt"), "read"), "ForeignSource.End.Silent -> null")
+        has(
+            body(importPath.getValue("SourceFile.kt"), "decode"),
+            "End.Silent -> throw IOException(context.getString(R.string.import_source_silent))"
+        )
+        val captions = importPath.getValue("SubtitleFiles.kt")
+        has(body(captions, "read"), "ForeignSource.End.Silent -> SILENT")
+        has(body(captions, "importFile"), "if (bytes === SILENT) return Outcome.Silent")
 
         val screen = importPath.getValue("ImportActivity.kt")
         has(
@@ -492,7 +498,50 @@ class ForeignAddressTest {
         )
         has(
             body(screen, "runBatch"),
-            "if (file.silent) outcomes[i] = Outcome.Queued(ImportQueue.Result.FAILED)"
+            "if (file.silent) outcomes[i] = Outcome.Queued(ImportQueue.Result.SILENT)",
+            "is SubtitleFiles.Outcome.Silent -> outcomes[i] = Outcome.Queued(ImportQueue.Result.SILENT)"
+        )
+    }
+
+    /**
+     * Trying again would end the same way: a cloud app that hands a file over
+     * only once all of it has arrived needs as long again. So the user reads
+     * what happened and what to do instead, wherever the file was given up,
+     * and where there is room to read it.
+     */
+    @Test
+    fun aFileWhoseAppDidNotAnswerIsSaidWithWhatToDo() {
+        val texts = File(main, "../../../../res/values/strings_import.xml").readText()
+        fun said(name: String): String = texts.substringAfter("<string name=\"$name\">", "").substringBefore("</string>")
+        assertEquals(
+            "the app the file comes from did not answer in time. " +
+                "Save the file on this phone first, then import it.",
+            said("import_source_silent")
+        )
+        val several = said("import_batch_left_silent")
+        assertTrue(several, several.contains("did not answer in time: %1\$s. Save them on this phone first"))
+        // The words for a file that cannot be read are the caption files' only.
+        assertEquals(
+            setOf("SubtitleFiles.kt"),
+            importPath.filterValues { it.contains("R.string.import_sub_unreadable") }.keys
+        )
+
+        val screen = importPath.getValue("ImportActivity.kt")
+        val one = flat(body(screen, "refuseUnreadable"))
+        assertTrue(one, one.contains("getString(R.string.import_failed, getString(R.string.import_source_silent))"))
+        assertTrue(one, one.endsWith("} else { showSummary(text, offerSettings = false) } }"))
+        has(body(screen, "startImport"), "ImportQueue.Result.SILENT -> { refuseUnreadable() return@onQueued }")
+        has(body(screen, "finishBatch"), "is Outcome.Queued -> { refuseUnreadable() return }")
+        has(
+            body(screen, "batchSummary"),
+            "ImportQueue.Result.SILENT -> silent.add(file.name)",
+            "if (silent.isNotEmpty()) lines.add(getString(R.string.import_batch_left_silent, names(silent)))"
+        )
+        // One line of a notification would leave out what to do.
+        has(
+            body(importPath.getValue("ImportService.kt"), "postCompletionNotification"),
+            ".setContentText(error ?: \"\") " +
+                ".setStyle(error?.let { NotificationCompat.BigTextStyle().bigText(it) })"
         )
     }
 
@@ -548,7 +597,7 @@ class ForeignAddressTest {
         has(
             body(importPath.getValue("SubtitleFiles.kt"), "read"),
             "if (total > limit) return@run TOO_LARGE",
-            "is ForeignSource.End.Failed, ForeignSource.End.Silent -> null"
+            "is ForeignSource.End.Failed -> null"
         )
     }
 
