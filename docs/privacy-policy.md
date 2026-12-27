@@ -6,7 +6,7 @@ _Effective date: [effective date — set before publishing, and match
 <!-- This page and the in-app policy (privacy_policy_body in
      android/app/src/main/res/values/strings.xml) must say the same thing.
      Change both together. The app's copy may have at most 32,767 bytes
-     (30,110 at 3.25.0-beta2): Android's build tool puts the words
+     (31,179 at 3.25.0-beta2): Android's build tool puts the words
      STRING_TOO_LARGE in place of a longer one, and the build still
      succeeds. -->
 
@@ -17,7 +17,7 @@ how to delete it.
 ## In short
 
 - No account, no ads, and no analytics or tracking of Recap's own. The
-  developer runs no servers and receives nothing from the app.
+  developer runs no servers, and the app itself sends the developer nothing.
 - Your meetings stay on your phone unless you send them somewhere: by sharing
   or exporting, by switching to Android's speech service, or by connecting an
   AI endpoint.
@@ -64,10 +64,10 @@ All of this is kept in Recap's private storage, which other apps cannot read:
   has only the voiceprint; speech is added if you save the voice again from
   a meeting's recording. Ask people before saving their voice.
 - Details from your calendar saved with a meeting: the event title, attendee
-  names, and the name and time of an earlier event you link it to. While
-  Suggest recording at meeting start is on, Recap also keeps the titles and
-  start times of up to eight events of the next 24 hours; turning it off
-  removes them.
+  names and, for an earlier event you link it to, its name, its time and the
+  calendar's number for it. While Suggest recording at meeting start is on,
+  Recap also keeps the titles and start times of up to eight events of the
+  next 24 hours; turning it off removes them.
 - Results that wait for your review: the new transcript of an accuracy
   check, until you use or discard it, and speaker names an AI model
   suggested, until you apply or decline them.
@@ -90,15 +90,15 @@ All of this is kept in Recap's private storage, which other apps cannot read:
   certificate you approved for it (public information the server shows to
   anyone who connects). The summary style remembered for a recurring meeting
   is stored against a fingerprint of its title, not the title itself.
-- Reminder records: which reminders were already shown, kept against a
-  fingerprint of the task, not its text; for which calendar events a
-  recording was already suggested, by the calendar's number for the event
-  and its start time; and, while a backup is being restored, a list of the
-  restored meetings that have reminders (each meeting's id and a time, no
-  task). That list is folded into the records and deleted when the restore
-  ends, or at the next start if Recap was closed during it. The alarms Recap
-  sets with Android for reminders also carry a fingerprint of the task, not
-  its text.
+- Reminder records: which reminders are set, with their times, and which
+  were already shown, kept against a fingerprint of the task, not its text;
+  for which calendar events a recording was already suggested, by the
+  calendar's number for the event and its start time; and, while a backup is
+  being restored, a list of the restored meetings that have reminders (each
+  meeting's id and a time, no task). That list is folded into the records
+  and deleted when the restore ends, or at the next start if Recap was
+  closed during it. The alarms Recap sets with Android for reminders also
+  carry a fingerprint of the task, not its text.
 - Reports of the last three crashes or unexpected closes, with Android's record
   of a native crash where there was one. Each is deleted the first time Recap
   starts once the date it was saved, by the phone's clock, is 30 days or
@@ -139,8 +139,10 @@ Restoring a backup that is not encrypted always asks first, because Recap
 cannot tell who made such a file or whether it was changed. A restore writes
 recordings, photos and attached files only for the meetings it restores,
 and, for a meeting on the phone that you keep as it is, the ones its own
-copy names that are missing from the phone; it never replaces a file that
-is already there. Files in the backup that none of them names are left out.
+copy names that are missing from the phone. A file that belongs to a meeting
+on the phone is replaced only if you choose to replace that meeting with the
+backup's copy. Files in the backup that none of these meetings names are
+left out.
 
 ## Transcription
 
@@ -176,10 +178,10 @@ Google's ML Kit text recognition, so you can search it and use it in
 summaries. The photos and their text are not sent anywhere for this. ML Kit
 does send Google diagnostic and usage-analytics information: details of the
 device, the app and the network connection (such as phone model, Android
-version, app version and connection type) and performance measurements,
-which may include identifiers used for those diagnostics. ML Kit starts with
-the app, so this can happen even if you never attach a photo.
-Google describes it in its
+version, app version and connection type), identifiers of this installation
+of the app, and how the text recognition runs (such as the time it takes,
+the size of a photo, and errors). ML Kit starts with the app, so this can
+happen even if you never attach a photo. Google describes it in its
 [ML Kit data disclosure](https://developers.google.com/ml-kit/android-data-disclosure).
 
 ## AI summaries and questions
@@ -215,17 +217,18 @@ Recap's own instructions:
   attendee names, tags, summary (or the start of the transcript when there
   is none), open action items with their owners and highlighted lines.
 
-Long texts are cut to a fixed length before they are sent. A summary or an
-answer is sent this way also when it was made on the phone. Like any
+Long texts are cut to a fixed length before they are sent, except that
+Topics and Suggest speakers send the whole transcript, in parts. A summary
+or an answer is sent this way also when it was made on the phone. Like any
 website, the server also sees your IP address and the technical details
 Android sends with a web request, such as the Android version and phone
 model.
 
 This happens when you use one of these features. It happens without a tap
 only if you agreed to send meetings automatically: after every meeting with
-Summarise after the meeting on, and the first time you open a meeting that
-still has its date-and-time name with Name meetings from the transcript on.
-The weekly digest is sent only when you tap Write with AI. If you turn the
+Summarise after the meeting on, and, with Name meetings from the transcript
+on, when you open a meeting that still has its date-and-time name. The
+weekly digest is sent only when you tap Write with AI. If you turn the
 endpoint off, change its address or turn on Local-only AI while such work is
 under way, Recap sends nothing more for it.
 
@@ -243,11 +246,13 @@ at an address on this phone, another app can answer while your own server is
 not running; at an address on your network, a different device can answer
 when the phone is on another network. Recap sends to an address on your
 network only while the phone is on a network you confirmed for it, and sends
-nothing on any other network. It tells networks apart by their address
-ranges, gateways and connection type, for IPv4 and IPv6 (see Permissions).
-That guards against sending on the wrong network by mistake, but many home
-routers use the same addresses out of the box, and a network set up to copy
-yours looks the same. Only https can show who answers.
+nothing on any other network. If Recap could not tell which network the
+phone was on when you confirmed, it also sends whenever it cannot tell. It
+tells networks apart by their address ranges, gateways and connection type,
+for IPv4 and IPv6 (see Permissions). That guards against sending on the
+wrong network by mistake, but many home routers use the same addresses out
+of the box, and a network set up to copy yours looks the same. Only https
+can show who answers.
 
 For a server you run yourself, entered by its IP address on your network or
 as localhost, with a certificate of its own, save the address as https. If
@@ -289,24 +294,27 @@ different kind of model from the one chosen is deleted.
 
 If Recap crashes, or Android closes it because it stopped responding, ran
 short of memory or used too many resources, a report is saved on the phone:
-the app version, Android version, phone model and the technical error, which
-can include fragments of what the app was working on. When Android recorded
-the close (Android 11 and later), the report also notes which kind of
-on-device work and which model were running, how much memory Recap was using
-and how much memory the phone has; for a native crash (Android 12 and later),
-Android's full crash record is kept with it on the phone, and only a summary
-of the error and where it happened goes into the report. Recap never sends it,
-and deletes it the first time it starts once the date it was saved is 30
-days or more before or after the phone's clock (up to about 60 days for a
-report saved while the clock was set ahead). On the next launch you can share it through your own share sheet, to whoever
-you choose, or decline. Settings → Report a bug opens a bug report in your
-own share sheet with the app and Android versions, the phone model and the
-time; when a
-crash report is stored, it first asks whether to attach it, and shows the
-date it was saved. Separately, if your phone shares usage and diagnostics
-with Google, Android may report crashes and freezes of any app, Recap
-included, to Google Play, which shows the developer aggregated statistics.
-That is a setting of your phone, not of Recap.
+the time, the app version, Android version, phone model and processor type,
+and the technical error, which can include fragments of what the app was
+working on. When Android recorded the close (Android 11 and later), the
+report also notes which kind of on-device work and which model were running,
+how much memory Recap was using and how much memory the phone has; for a
+native crash (Android 12 and later), Android's full crash record is kept
+with it on the phone, and only a summary of the error and where it happened
+goes into the report. Recap never sends it, and deletes it the first time it
+starts once the date it was saved is 30 days or more before or after the
+phone's clock (up to about 60 days for a report saved while the clock was
+set ahead). On the next launch you can share it through your own share
+sheet, to whoever you choose, or decline. Settings → Report a bug opens a
+bug report in your own share sheet with the app and Android versions, the
+phone model and processor type, and the time; when a crash report is stored,
+it first asks whether to attach it, and shows the date it was saved.
+Separately, if your phone shares usage and diagnostics with Google, Android
+may report crashes and freezes of any app, Recap included, to Google Play.
+Google Play then shows statistics and error reports to the developer, with
+the technical error, the time, the phone model, and the app and Android
+versions. Whether your phone shares this is a setting of the phone, not of
+Recap.
 
 Report AI output, offered with summaries, answers and other generated text,
 opens a draft email to the developer in your own email app. It holds the
@@ -327,20 +335,22 @@ shared as a text file, which Recap keeps in its private storage only until
 your next share, until you erase the meeting or remove a passage from it, or
 until Recap starts again more than an hour later.
 
-Exports of every kind (Markdown, PDF, Word, subtitles, and your whole library
-as Markdown files in a folder) are written only to a file or folder you pick
-in Android's picker, and Recap sends them nowhere. If you pick a location
-backed by a cloud service, that provider's own terms apply. For a library
-export, Recap keeps access to the folder you picked only while the export
-runs; if Android stops Recap during an export, Recap gives the access back
-the next time it starts.
+Exports of every kind (Markdown, PDF, Word, subtitles, action items as a
+calendar file, and your whole library as Markdown files in a folder) are
+written only to a file or folder you pick in Android's picker, and Recap
+sends them nowhere. If you pick a location backed by a cloud service, that
+provider's own terms apply. For a library export, Recap keeps access to the
+folder you picked only while the export runs; if Android stops Recap during
+an export, Recap gives the access back the next time it starts.
 
 ## No analytics, ads or accounts
 
 Recap has no sign-in, shows no ads, and contains no analytics or tracking of
-its own. The developer does not receive or sell your data, and nothing is
-shared beyond the ML Kit diagnostics described above; the developer sees only
-reports or messages you choose to send.
+its own. Apart from the ML Kit diagnostics described above, it sends nothing
+unless you ask for it or turn it on. The developer does not sell your data,
+and sees only the reports and messages you choose to send and what Google
+Play shows the developer of any app, such as crash reports (see Crash and
+bug reports).
 
 ## Permissions
 
@@ -353,33 +363,33 @@ reports or messages you choose to send.
   as a webinar. Android asks each time, and only the audio is captured, never
   the screen.
 - **Calendar (optional):** read-only, as described below.
-- **Notifications:** recording, transcription, clear-voice, passage removal,
-  word re-timing and download progress, playback controls, reminders,
-  meeting nudges, and storage clean-up notices if you turn automatic
-  clean-up on. On Android 16 a recording, and work you start such as an
-  import, can show as a Live Update in the status bar and at the top of the
-  lock screen; you can turn Live Updates off for Recap in Android's
-  Settings. What a notification shows on the lock screen depends on your
-  phone's setting. When your lock screen hides notification contents,
-  recording, transcription, import and summary notifications, reminders and
-  meeting nudges show a neutral version there, such as "Reminder from a
-  meeting", with no meeting title, file name or task; a paused recording
-  shows "Recording paused". When it shows contents, and once the phone is
-  unlocked, they show in full. Notification buttons that pause or end work
-  (Pause and Finish on a recording, Cancel or Stop on an import, a download
-  or other work) need the phone unlocked when you tap them on its lock
-  screen; Mark moment, and Pause and Stop in the playback controls, do not.
-  The playback controls (on the lock screen, in the notification shade, and
-  on connected headsets, cars and watches) show "Meeting audio" and "Recap",
-  never the meeting's title.
+- **Notifications:** recording, transcription, summary, clear-voice, passage
+  removal, word re-timing and download progress, notices of waiting work,
+  playback controls, reminders, meeting nudges, and storage clean-up notices
+  if you turn automatic clean-up on. On Android 16 a recording, and work you
+  start such as an import, can show as a Live Update in the status bar and
+  at the top of the lock screen; you can turn Live Updates off for Recap in
+  Android's Settings. What a notification shows on the lock screen depends
+  on your phone's setting. When your lock screen hides notification
+  contents, recording, transcription, import and summary notifications,
+  reminders and meeting nudges show a neutral version there, such as
+  "Reminder from a meeting", with no meeting title, file name or task; a
+  paused recording shows "Recording paused". When it shows contents, and
+  once the phone is unlocked, they show in full. Notification buttons that
+  pause or end work (Pause and Finish on a recording, Cancel or Stop on an
+  import, a download or other work) need the phone unlocked when you tap
+  them on its lock screen; Mark moment, and Pause and Stop in the playback
+  controls, do not. The playback controls (on the lock screen, in the
+  notification shade, and on connected headsets, cars and watches) show
+  "Meeting audio" and "Recap", never the meeting's title.
 - **Internet:** model downloads, your AI endpoint if you set one up, and ML Kit
   diagnostics.
-- **Network state:** Recap uses it to warn before a large model download
-  over mobile data and, when your AI endpoint is a plain http address on
-  your network, to recognise the network the phone is on by its address
-  ranges, gateways and connection type, for IPv4 and IPv6. It keeps a
-  fingerprint of each network you confirm for that address (see What is
-  stored on your phone), not the network's name or addresses, needs no
+- **Network state:** Recap uses it to warn before the first-time setup
+  downloads models over mobile data and, when your AI endpoint is a plain
+  http address on your network, to recognise the network the phone is on by
+  its address ranges, gateways and connection type, for IPv4 and IPv6. It
+  keeps a fingerprint of each network you confirm for that address (see What
+  is stored on your phone), not the network's name or addresses, needs no
   location permission, and sends nothing about the network anywhere.
   Google's ML Kit also uses it, and its diagnostics include the type of
   connection (see Reading text in photos).
@@ -401,12 +411,15 @@ for the unlock too, if Recap locked while you were choosing them.
 
 ## Calendar
 
-If you allow calendar access, Recap reads event titles, times and attendees on
-the phone to name meetings, suggest recording when one starts, and link
-follow-on meetings. Attendee email addresses are only used to make up a name
-when an attendee has none, and are not saved. Recap never changes your
-calendar and never sends calendar data anywhere, except as part of a meeting
-you send to an AI endpoint.
+If you allow calendar access, Recap reads event titles, times and attendees
+on the phone to name meetings, suggest recording when one starts, and link
+follow-on meetings. Calendar check, in Settings, also shows the names of the
+phone's calendars and how many events each has in the next seven days; Recap
+keeps none of that. Attendee email addresses are only used to make up a name
+when an attendee has none, and are not saved; a meeting made with an earlier
+version of Recap may still have one as an attendee's name. Recap never
+changes your calendar and never sends calendar data anywhere, except as part
+of a meeting you share, export, back up or send to an AI endpoint.
 
 ## Deleting your data
 
