@@ -19,7 +19,7 @@
     <string name="aisafety_reason_other">Something else</string>
     <string name="aisafety_report_comment_hint">Comment (optional)</string>
     <string name="aisafety_report_include_text">Include the generated text</string>
-    <string name="aisafety_report_include_note">Off by default, because meetings are private. Without it the email carries only your reason and comment, the app version, the AI model and the summary style.</string>
+    <string name="aisafety_report_include_note">Off by default, because meetings are private. Without it the email carries only your reason and comment, where the text was shown, the app and Android versions, the AI model and the summary style.</string>
     <string name="aisafety_report_send">Write email</string>
     <string name="aisafety_report_subject">Recap AI output report: %1$s</string>
     <string name="aisafety_report_no_email">No email app found. The report was copied to the clipboard: paste it into a message to %1$s.</string>

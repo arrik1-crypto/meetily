@@ -7,9 +7,10 @@ package com.meetily.mobile.diag
  *
  * The body is plain English with stable codes rather than localised labels,
  * so reports read the same whatever the reporter's language. It carries the
- * reason, the comment, the app version, the model and the template, and the
- * generated text only when the user opted in: meetings are private, and the
- * default must send none of their content.
+ * reason, where the text was shown, the comment, the app and Android
+ * versions, the model and the template, and the generated text only when the
+ * user opted in: meetings are private, and the default must send none of
+ * their content. The dialog's note names all of it (DisclosureTextsTest).
  */
 object AiReportFormat {
 

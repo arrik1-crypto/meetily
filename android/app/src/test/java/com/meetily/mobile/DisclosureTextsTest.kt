@@ -5,6 +5,7 @@ import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.QaEntry
 import com.meetily.mobile.data.TranscriptSegment
+import com.meetily.mobile.diag.AiReportFormat
 import com.meetily.mobile.diag.CrashLog
 import com.meetily.mobile.llm.EngineRun
 import com.meetily.mobile.summarize.LlmClient
@@ -242,5 +243,30 @@ class DisclosureTextsTest {
         assertSays(string("bug_report_attach_message"), holds)
         assertSays(string("crash_prompt_body"), holds)
         assertSays(string("exitinfo_prompt_body", "strings_exitinfo.xml"), holds)
+    }
+
+    @Test
+    fun theReportOfAnAiTextNamesAllThatTheEmailCarries() {
+        val body = AiReportFormat.body(
+            AiReportFormat.Report(
+                surface = "SHOWN", reason = AiReportFormat.Reason.OTHER, comment = "SAID",
+                appVersion = "APP", androidVersion = "ANDROID", modelKey = "MODEL",
+                modelRecorded = true, templateKey = "STYLE", generatedText = null
+            )
+        )
+        val words = mapOf(
+            "Reason" to "your reason",
+            "Where" to "where the text was shown",
+            "Comment" to "comment",
+            "App" to "the app and Android versions",
+            "Android" to "the app and Android versions",
+            "Model" to "the AI model",
+            "Template" to "the summary style"
+        )
+        // What is added to the email needs a word here too.
+        val lines = body.lines().filter { ": " in it }.map { it.substringBefore(": ") }
+        assertEquals(words.keys + "Generated text", lines.toSet())
+        val note = string("aisafety_report_include_note", "strings_aisafety.xml")
+        for (word in words.values) assertSays(note, word)
     }
 }
