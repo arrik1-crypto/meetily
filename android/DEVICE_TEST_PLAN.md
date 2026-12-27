@@ -1965,9 +1965,9 @@ and 200,000 lines, and one share or pick to 20 caption files, 16 MB and
   one. The cloud app may give up before you do: the message then begins
   "Import failed:". (Left alone, an import whose app sends nothing ends
   after ten minutes with "Import failed: the app the file comes from did
-  not answer in time. Save the file on this phone first, then import it.",
-  in a dialog while the import's screen is open; PD: apps that do not
-  answer.)
+  not answer in time. Save the file on this phone first, then import it. If
+  that fails the same way, restart the phone.", in a dialog while the
+  import's screen is open; PD: apps that do not answer.)
   Covers: SEC 15 (partial: Cancel while copying), IMPORTS 2 (full).
 
 - [ ] **5.A8 (+)** (3 min) The Add button's wait. In Files share
@@ -3889,7 +3889,8 @@ the private endpoint in 5.F. This part has the rest. Gates: 7.F1 and 7.F2.
   `python3 make_long.py long.zip` (S0.5), push and restore it. Open the
   long meeting, scroll through its notes and action items, and export it as
   Markdown. On home look at the tag chips and search for "tag 60"; open the
-  **Weekly digest** and **Follow-ups**. Delete the 61 meetings afterwards:
+  **Weekly digest** and **Follow-ups**, and there tap the share icon →
+  **Action items → share as text**. Delete the 61 meetings afterwards:
   search for "tagged", long-press one, **Select all**, **Delete**, and the
   long one by itself.
   **Expect:** on home the long title ends in "…", and in the meeting it
@@ -3901,7 +3902,9 @@ the private endpoint in 5.F. This part has the rest. Gates: 7.F1 and 7.F2.
   search finds. The digest's listing (with On-device the written digest
   takes its place after a while) has 300 open items, then "…and 50 more",
   or more than 50 if the week's other meetings have some; Follow-ups has
-  them all (3.25.0-beta2).
+  them all, and does not share them as text (over 100,000 characters):
+  "Too many action items to share as text. Export the calendar/tasks file
+  instead." (3.25.0-beta2).
   Covers: AITEXT 2 (full), RESTORE 5 (full).
 
 ## W. Wrap-up: clean-install restore (8 min; gates of 3.25.0-beta2)
@@ -4168,7 +4171,10 @@ The APK is arm64 only: a 32-bit-only phone refuses it with
 - [ ] `adb shell pidof com.recap.mobile`; while a summary model loads,
   `adb shell am memory-limiter manual <pid> 30` (copied from
   PLAY_RELEASE.md; not verified); reopen.
-  **Expect:** "Recap stopped unexpectedly last time". Covers: EXIT 3 (full).
+  **Expect:** "Recap stopped unexpectedly last time"; the question also
+  says that the report notes "which on-device work and model were running,
+  how much memory Recap was using and how much the phone has"
+  (3.25.0-beta2). Covers: EXIT 3 (full).
 - Not testable with this build: the Nearby devices (local network) prompt,
   which needs a targetSdk 37 test build (A17 4). The RESTRICT_LOCAL_NETWORK
   checks (A17 1, A17 2) run on Android 16 and need two reboots each.

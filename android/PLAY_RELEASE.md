@@ -352,9 +352,12 @@ separate jobs, and the job that builds never sees the key.
   upload) run in this job while the secrets are in its environment, so
   they are part of what the key trusts. What the first one unpacks was made
   by the build job, so it must keep every file in its folder: the versions
-  before v7 did not (GHSA-6jrj-vc65-c983), and 3.25.0-beta2 moves both
-  download steps to v8.0.2, which also refuses an archive whose digest is
-  not the one recorded at the upload. In the release workflow the job fails
+  before v7 did not (GHSA-6jrj-vc65-c983, about the library that unpacks
+  for them), and 3.25.0-beta2 moves both download steps to v8.0.2, which
+  also refuses an archive whose digest is not the one recorded at the
+  upload. A unit test reads the workflows and fails when a step of another
+  project is not named by its commit, or when this one goes back below v8
+  (its major version). In the release workflow the job fails
   without the keystore, and unless it signed exactly one bundle; in a
   branch build it refuses any bundle it finds.
 - **The publish gate.** Only `Build Android APK`'s "Publish APK" job, on
@@ -591,7 +594,8 @@ address is changed. Settings and the privacy policy now name everything the
 AI features send; what they send did not grow. To recognise the networks
 confirmed for a plain-http address on the local network, Recap now reads
 their IPv6 address ranges and gateways as well as the IPv4 ones, and still
-keeps only a fingerprint of each on the phone. An interrupted model
+keeps on the phone only a fingerprint of each and of the last network a
+request was refused on. An interrupted model
 download goes on only while the server still offers the same file. Crash,
 bug and AI reports, which leave the phone only when the user sends them,
 name the build behind the version (the first seven digits of its commit,
@@ -626,8 +630,9 @@ network confirmed for it, the API key goes only to the address it was
 entered or approved for, and "Send automatically" holds for one address.
 To recognise those networks Recap reads the current network's IPv4
 address range, gateway and connection type through the network-state
-permission it already holds, and keeps a fingerprint of each (a hash,
-not the addresses) in its settings on the phone; none of it is sent. For
+permission it already holds, and keeps a fingerprint of each, and of the
+last network a request was refused on (a hash, not the addresses), in its
+settings on the phone; none of it is sent. For
 an https server at a private IP address or localhost, Save makes up to
 three TLS handshakes with that server to read its certificate, with no
 request, no key and no meeting text; the approved certificate stays in
@@ -1083,8 +1088,9 @@ The console will ask about these (all have in-app justifications):
   network's address ranges and gateways (IPv4, and from 3.25.0-beta2 IPv6
   too) and its connection type, to recognise the networks the user
   confirmed for a plain-http AI address on the local network, and keeps a
-  fingerprint of each (a hash, not the addresses, up to eight per address)
-  in its settings on the phone.
+  fingerprint of each (up to eight per address) and of the last network a
+  request was refused on (a hash, not the addresses) in its settings on
+  the phone.
   Recap's own use sends nothing about the network anywhere, and needs no
   location permission (it does not read the Wi-Fi name). The privacy
   policy's PERMISSIONS list names it.
@@ -1794,7 +1800,11 @@ Work through it before the first targetSdk 36 upload to any track.
   log prints no count, locally there are 2,668, up from 2,318 at
   3.25.0-beta1); "Check engine source archives" says "matches the recorded
   SHA-256" for both engines, and the pair step prints the same three lines
-  as before; `chat_render.cpp`, with its header the only native code that
+  as before; the steps "Download the build's outputs" (sign job) and
+  "Download APK artifact" (publish job), which run download-artifact
+  v8.0.2 for the first time, end without an error, and "List what was
+  built" names the same two APKs as before; `chat_render.cpp`, with its
+  header the only native code that
   changed, compiles with the NDK for all three native builds, and the
   export check passes with the same 18 `Java_` names per library; the
   baseline profile check passes (one line of `baseline-prof.txt` follows a
@@ -3809,12 +3819,14 @@ says what it costs.
   another app ends when nothing of the file arrives for ten minutes, and
   at most four reads that never answer are left waiting; after that,
   imports from other apps fail at once until one of the four ends or Recap
-  restarts. The cost: a cloud drive that first fetches the whole file, and
-  needs longer than ten minutes for it, ends in "Import failed: the app
-  the file comes from did not answer in time. Save the file on this phone
-  first, then import it." (If Android ends the app that provides the file
-  while Recap reads it, Android ends Recap's process as well: a rule of
-  the platform, not new.) Confirm the ten minutes.
+  restarts, which is why the message ends with "restart the phone". The
+  cost: a cloud drive that first fetches the whole file, and needs longer
+  than ten minutes for it, ends in "Import failed: the app the file comes
+  from did not answer in time. Save the file on this phone first, then
+  import it. If that fails the same way, restart the phone." (If Android
+  ends the app that provides the file while Recap reads it, Android ends
+  Recap's process as well: a rule of the platform, not new.) Confirm the
+  ten minutes.
 - [ ] *Decision* (3.25.0-beta2, files picked behind the lock): when the app
   lock engaged while the user was choosing files in Recap (Import a
   recording, or the icon's shortcut), they are imported after the unlock
