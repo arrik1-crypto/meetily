@@ -237,7 +237,7 @@ class LibraryWiringTest {
         val titles = root.walkTopDown().filter { it.extension == "kt" }.sortedBy { it.path }.flatMap { file ->
             val text = file.readText()
             handing.findAll(text).map { "${file.name}: ${arguments(text, it.range.last)}" }
-                .filter { Regex("""\btitle(?:View)?\b""").containsMatchIn(it) }.toList()
+                .filter { Regex("[tT]itle").containsMatchIn(it) }.toList()
         }.toList()
         val (short, asItIs) = titles.partition { "LibraryCards.shortTitle(" in it }
         assertEquals(
@@ -251,21 +251,27 @@ class LibraryWiringTest {
                     "getString(R.string.actions_share_subject, LibraryCards.shortTitle(m.title))",
                 "MeetingDetailActivity.kt: Intent.EXTRA_SUBJECT, LibraryCards.shortTitle(m.title)",
                 "MeetingDetailActivity.kt: LibraryCards.shortTitle(m.title), uri",
-                "MeetingDetailActivity.kt: PreMeetingBriefActivity.EXTRA_QUERY, LibraryCards.shortTitle(it.title)",
                 "MeetingDetailActivity.kt: ImportService.EXTRA_NAME, LibraryCards.shortTitle(m.title)"
             ),
             short
         )
-        // The rest are short already: the home list's cards carry the title
-        // a list shows, the playback controls name no meeting, and a
-        // calendar event's title is cut when it is read
-        // (CalendarHelper.cleanTitle).
+        // The rest are short already. Two are texts of the app, the home
+        // list's cards carry the title a list shows, the brief is given the
+        // part that tells a series, the playback controls name no meeting,
+        // and a calendar event's title, which a recording can begin with, is
+        // cut when it is read (CalendarHelper.cleanTitle).
         assertEquals(
             listOf(
+                "DigestActivity.kt: Intent.EXTRA_SUBJECT, getString(R.string.digest_title)",
+                "FollowUpsActivity.kt: Intent.EXTRA_SUBJECT, getString(R.string.followups_title)",
                 "MainActivity.kt: MeetingDetailActivity.EXTRA_TITLE, meeting.title",
                 "MainActivity.kt: MeetingDetailActivity.EXTRA_TITLE, meeting.title",
+                "MeetingDetailActivity.kt: PreMeetingBriefActivity.EXTRA_QUERY, " +
+                    "com.meetily.mobile.search.MeetingGroups.keyedPart(it.title)",
                 "PlaybackService.kt: MediaMetadata.METADATA_KEY_TITLE, text.title",
                 "PlaybackService.kt: MediaMetadata.METADATA_KEY_DISPLAY_TITLE, text.title",
+                "PlaybackService.kt: MediaMetadata.METADATA_KEY_ARTIST, text.subtitle",
+                "RecordingService.kt: EXTRA_INITIAL_TITLE, initialTitle",
                 "ReminderReceiver.kt: RecordingActivity.EXTRA_NUDGE_TITLE, event.title",
                 "ReminderReceiver.kt: com.meetily.mobile.PreMeetingBriefActivity.EXTRA_QUERY, event.title"
             ),

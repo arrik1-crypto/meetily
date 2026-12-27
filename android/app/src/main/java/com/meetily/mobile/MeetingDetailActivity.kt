@@ -3416,7 +3416,8 @@ class MeetingDetailActivity : AppCompatActivity() {
                     startActivity(
                         Intent(this, PreMeetingBriefActivity::class.java)
                             .putExtra(
-                                PreMeetingBriefActivity.EXTRA_QUERY, LibraryCards.shortTitle(it.title)
+                                PreMeetingBriefActivity.EXTRA_QUERY,
+                                com.meetily.mobile.search.MeetingGroups.keyedPart(it.title)
                             )
                     )
                 }

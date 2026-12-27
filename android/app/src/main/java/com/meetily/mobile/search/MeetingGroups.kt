@@ -23,15 +23,22 @@ object MeetingGroups {
     /**
      * Lowercases, strips digits and punctuation (dates, "#12", "3/14"),
      * removes month names and weekday names, and collapses whitespace.
-     * Only the first [MAX_KEYED_CHARS] characters count.
+     * Only the [keyedPart] counts.
      */
     fun normalizeTitle(title: String): String {
-        return title.take(MAX_KEYED_CHARS).lowercase(Locale.ROOT)
+        return keyedPart(title).lowercase(Locale.ROOT)
             .replace(NON_LETTERS, " ")
             .split(WHITESPACE)
             .filter { it.isNotBlank() && it !in NOISE }
             .joinToString(" ")
     }
+
+    /**
+     * The beginning of [title] that tells its series: all of any real title.
+     * A screen that is to find the series is given this, because the shorter
+     * title that a list shows (LibraryCards.shortTitle) can have another key.
+     */
+    fun keyedPart(title: String): String = title.take(MAX_KEYED_CHARS)
 
     /**
      * More than a real title has. A restored meeting can have one of

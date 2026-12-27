@@ -1,11 +1,13 @@
 package com.meetily.mobile
 
 import com.meetily.mobile.data.ActionItem
+import com.meetily.mobile.data.LibraryCards
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.reminders.ReminderReceiver
 import com.meetily.mobile.search.MeetingGroups
 import com.meetily.mobile.summarize.WeeklyDigest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -32,6 +34,14 @@ class MeetingGroupsTest {
         // A long name of a real meeting counts whole.
         val name = "Review of " + "the budget and ".repeat(40)
         assertEquals(name.trim().lowercase(), MeetingGroups.normalizeTitle(name))
+        // The part a screen is given to find the series by has the same key.
+        for (title in listOf(long, name, "Team standup 3/14")) {
+            val part = MeetingGroups.keyedPart(title)
+            assertTrue("${part.length}", part.length <= 1_000)
+            assertEquals(MeetingGroups.normalizeTitle(title), MeetingGroups.normalizeTitle(part))
+        }
+        // The title a list shows would not do.
+        assertNotEquals(MeetingGroups.normalizeTitle(name), MeetingGroups.normalizeTitle(LibraryCards.shortTitle(name)))
     }
 
     @Test
