@@ -3588,13 +3588,17 @@ to 7.R4.
   transcribed.
   Covers: RECSAFE 7 (partial: no look into the recordings folder, which
   needs a debuggable build).
-- [ ] **7.R6 (+)** (6 min) Live words on a full phone: with "Transcribe
+- [ ] **7.R6 (+)** (8 min) Live words on a full phone: with "Transcribe
   live" and "Keep meeting audio" on, start a recording, speak, and fill
-  the storage completely. Speak on for a minute. Meanwhile open another
-  meeting that has audio, tap ⋮ → **Remove audio (keep transcript)** and
-  confirm. Press Home, free the space, come back to that meeting, close it
-  and open it again. Speak again and Finish. Turn "Transcribe live" off
-  again.
+  the storage completely. Speak on for a minute. Then go to the home
+  screen as in 7.R3, open another meeting that has audio, and run the
+  `fill2.bin` command again (Android may have cleared app caches
+  meanwhile, and the removal would then go through). Tap ⋮ → **Remove
+  audio (keep transcript)** and confirm. Press Home, free the space, come
+  back to that page through the app switcher (Recap's icon would open a
+  new home list over it), close it and open the meeting again. Go back to
+  the home list, tap the orb to return, speak again and Finish. Turn
+  "Transcribe live" off again.
   **Expect:** the status line says that the audio is not being saved and
   the live words go on ("This phone's storage is full, so the audio is
   not being saved. …"), and the notification "The audio is not being
@@ -4544,9 +4548,12 @@ On purpose, and why; the §11 items stay open for another pass.
    address, which not every router gives out (5.F19), and the engine changed
    during a run (5.F20); a deleted voice (5.E5), more than 50 late reminders
    (5.C11), a very long meeting (7.F3) and an attachment that finds no
-   space (5.I6); a storage app that refuses to let a file be replaced; a
-   photo whose file is damaged; and what Recap says when an export, the
-   weekly digest or Follow-ups need more memory than there is.
+   space (5.I6); audio that stays because its removal could not be stored
+   (7.R6); what Recap says when enhanced notes, topics or re-timed words
+   cannot be stored, or when Follow-ups cannot read the items for the
+   calendar; a storage app that refuses to let a file be replaced; a photo
+   whose file is damaged; and what Recap says when an export, the weekly
+   digest or Follow-ups need more memory than there is.
 
 Also known and minor, from reading the code: the first transcript after a
 recording is posted by ImportService as a check, so its notification reads
@@ -4557,4 +4564,7 @@ app lock holds, the lock screen and the shade still show Play and the
 15-second skips: Play does nothing and says nothing, and the skips do the
 same while the audio is paused; and with a screen-filter or chat-bubble
 app drawing over the screen, the share question's Add does nothing and
-says nothing (pause that app first).
+says nothing (pause that app first). And on Android 9 and later, when the
+transcript is drawn again while a note is being typed on a meeting's page
+(when a speaker run ends, for example), the cursor moves to Attendees:
+the note keeps its text, but what is typed next lands there.

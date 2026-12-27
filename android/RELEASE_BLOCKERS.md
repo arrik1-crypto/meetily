@@ -614,7 +614,8 @@ Not triaged here:
      they ran on 2026-12-27, the signing with a throwaway key: that first
      try found that no bundle could be built (cured by `0b10202`), and
      since then every check passes, the 16 KB alignment of the APKs that
-     bundletool makes for Android 8.0, 14 and 16 among them.
+     bundletool makes for Android 8.0 and 14 (arm64) and 16 (x86_64) among
+     them.
 2. **Fill the placeholders once the owner sends them** (A8, A9)
    - Do: put the support address and the effective date into
      `strings_support.xml`, `strings_privacy.xml` and
@@ -830,8 +831,8 @@ unit tests, and the gates in A18 decide whether each works on a phone.
 | A plain-http endpoint gets something only on the networks confirmed for it, also where addresses are IPv6 or lie behind a router | `bab9785`. Whoever uses such an address is asked once more at Save. Gate: 5.F4. Check: 5.F19. |
 | An interrupted model download goes on only while the server still offers the same file, and starts again otherwise | `9932aed`; tried with the app's own downloader against both model hosts (2026-12-25, not on a phone). Gate: P2-3. |
 | A meeting file is read as the same meeting by every part of the app, and a restore takes only meetings that Recap can list, open and delete again | `62e30b0`, `41f3214`, `292b0ce`. Gates: P0-9, P0-10, W3 and W4. |
-| The home list, its search, a restore and the reminders keep within fixed limits of memory, also with a very large library. The weekly digest made on the phone lists at most 300 meetings and 300 open items, and it and Follow-ups say so when there is too little memory. A star, a tick or a summary of a meeting too large for the memory fails, where it used to close Recap; the clean-up goes on past such a meeting, and a recording past a save that does not fit | `97ffd88`, `9c0d89b`, `d0fb3dd`, `e0f801f`, `1a9735a`, `e0fa15e`, `c84bd1b`, `bb9ea63`, `aa004b8`, `ceea2c0`, `3a457d4`, `4e094d6`. Gates: S1.4 and W3. Checks: 7.F3, 5.C11 and 6.L7. |
-| When something cannot be stored, Recap says what is left. Audio that was to be removed stays, also in the meeting's open page; enhanced notes, topics and re-timed words are not reported as done; and the calendar export of Follow-ups says when it could not read the items | `bf703c1`, `876d56c`, `b3e8c9c`, `ceea2c0`, `8fffb78`. Check: 7.R6 (Remove audio). |
+| The home list, its search, a restore and the reminders keep within fixed limits of memory, also with a very large library. The weekly digest made on the phone lists at most 300 meetings and 300 open items, and it and Follow-ups say so when there is too little memory. A star, a tick or a summary of a meeting too large for the memory fails, where it used to close Recap; the clean-up goes on past such a meeting, and a recording past a save that does not fit | `97ffd88`, `9c0d89b`, `d0fb3dd`, `e0f801f`, `1a9735a`, `e0fa15e`, `c84bd1b`, `bb9ea63`, `aa004b8`, `ceea2c0`, `3a457d4`, `4e094d6`. Gates: S1.4 and W3. Checks: 7.F3, 5.C11 and 6.L7. The clean-up past a meeting that is too large and the recording past a save that does not fit have unit tests only: on a phone they need about a day of speech or more. |
+| More of what cannot be stored is now told. Audio that was to be removed stays, also in the meeting's open page; enhanced notes, topics and re-timed words are not reported as done; and the calendar export of Follow-ups says when it could not read the items | `bf703c1`, `876d56c`, `814b8a5`, `b3e8c9c`, `ceea2c0`, `8fffb78`. Check: 7.R6 (Remove audio). |
 | A transcript longer than any meeting's is planned for the on-device AI by an estimate. Counting its words with the model could take minutes | `a6aa9ef`. No phone check: it needs more than 20,000 lines. |
 | The Play bundle can be built, and holds only the two processor types Recap has engines for. Before, Gradle stopped; and with ML Kit's 32-bit libraries Play would have offered Recap to phones on which it transcribes nothing | `0b10202`. Found by building the bundle on a computer for the 16 KB item, and checked there on 2026-12-27. B1 is its first run in CI. |
 | A weekly digest or a list of action items too long for Android to hand over is refused with a message; Android could drop it without a word | `8e7e6d7`, `9ae8d2d`. Check: 7.F3 (the list of action items). |
@@ -943,6 +944,8 @@ last change to the policy (`d19d7b0`).
 | a16bf40 | Tests |
 | 876d56c | Remove audio: audio that stays also stays in the meeting's open page |
 | 1545c1e | A test: both copies of the privacy policy say the same |
+| 814b8a5 | Remove audio: waits for a running save before it notes what to give back |
+| a89068b | Tests |
 
 ### Resolved for 3.25.0-beta2 (ticked in section 11)
 
@@ -1169,7 +1172,7 @@ the version bump comes after it.
 | Run CI on the branch you merge | Done for 818d523, for 3.22.0-beta1 (`cb0f186`), for 3.23.0-beta1 (`a12c5d7`) and for 3.24.0-beta1 (`bcc1c51`, and again on `6f31aef`; D, its table). For 3.25.0-beta1: `97e357a` and `7a39311` (D, its table). |
 | Record the export after-figures | Superseded, not recorded: Batch 5 merged those libraries, and `ACCELERATION_FINDINGS.md` records the merged library's file sizes only, not the `.dynsym`, `.dynstr` or relocation figures. Run 45216817663 has them if wanted (arm64: 18 exports; `.dynsym` 4,824; `.dynstr` 2,807 or 2,811; `.gnu.hash` 136). |
 | Network state permission | Nothing to do: the network-state line is in both copies of the policy (`docs/privacy-policy.md` and `privacy_policy_body`), and from 3.23.0-beta1 both also say it is read to recognise the networks confirmed for a plain-http AI address, with a fingerprint of each kept on the phone. Still no declaration and no Data safety change. |
-| Republish the privacy policy with a new date | Does not apply yet: the policy has never been published (the GitHub API reports `has_pages=false`, and the placeholders are still there). Both copies carried every change from 3.16 to 3.22.0-beta1, checked word by word (PrivacyPolicyDriftTest compares only the section headings and the two placeholders); 3.23.0-beta1's docs commit changed both together, under the same headings, and so did the refresh for the review fixes, 3.24.0-beta1's docs commit (the home list's card cache, and the microphone during a pause), 3.25.0-beta1's (which screens use that list) and 3.25.0-beta2's (what each AI feature sends, and what is kept and deleted). |
+| Republish the privacy policy with a new date | Does not apply yet: the policy has never been published (the GitHub API reports `has_pages=false`, and the placeholders are still there). Both copies carried every change from 3.16 to 3.22.0-beta1, checked word by word (by hand: until 3.25.0-beta2 PrivacyPolicyDriftTest compared only the section headings and the two placeholders; now it compares every word); 3.23.0-beta1's docs commit changed both together, under the same headings, and so did the refresh for the review fixes, 3.24.0-beta1's docs commit (the home list's card cache, and the microphone during a pause), 3.25.0-beta1's (which screens use that list) and 3.25.0-beta2's (what each AI feature sends, and what is kept and deleted). |
 | Fill the model pins (B55) | Stale by the owner's decision: model downloads stay unpinned, confirmed again for 3.23.0-beta1 (C2, model files), which adds an architecture check (the on-device AI models only) and a size ceiling instead. Not a Play requirement; the item can be closed in PLAY_RELEASE.md. |
 
 **Moved out of D since the triage draft:** "Check 16 KB alignment of every
