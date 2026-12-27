@@ -4,6 +4,7 @@ import com.meetily.mobile.data.ActionItem
 import com.meetily.mobile.data.AppSettings
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.QaEntry
+import com.meetily.mobile.data.Retention
 import com.meetily.mobile.data.TranscriptSegment
 import com.meetily.mobile.diag.AiReportFormat
 import com.meetily.mobile.diag.CrashLog
@@ -214,6 +215,21 @@ class DisclosureTextsTest {
             linesWith("UnkeptAudio.mark(")
         )
         assertSays(said, "Imported recordings, and recordings made while this was on, are kept too")
+        // Clean-up deletes whole meetings of any kind, those with a
+        // recording that was to stay among them, and the audio of the rest.
+        val day = 24 * 60 * 60 * 1000L
+        val spoken = Retention.Candidate(
+            id = "m", createdAtMs = day, modifiedMs = day, starred = false,
+            audioBytes = 1L, hasFutureReminder = false, hasTranscript = true
+        )
+        fun reached(mode: Retention.Mode) = Retention.select(
+            Retention.Rule(mode, 30),
+            listOf(spoken, spoken.copy(id = "silent", hasTranscript = false), spoken.copy(id = "part", unfinished = true)),
+            emptySet(), 100 * day
+        ).map { it.id }.toSet()
+        assertEquals(setOf("m", "silent", "part"), reached(Retention.Mode.MEETINGS))
+        assertEquals(setOf("m"), reached(Retention.Mode.AUDIO))
+        assertSays(said, "Automatic clean-up, if you turn it on, can remove them too")
     }
 
     @Test
@@ -238,8 +254,12 @@ class DisclosureTextsTest {
     fun everyCrashReportQuestionSaysWhatTheReportCanHold() {
         // An error's own words go into the report as they are.
         assertTrue("PIECE OF WORK" in CrashLog.render("App: Recap", "Thread: main", "Error: PIECE OF WORK"))
-        val holds = "It holds the app and Android versions, the phone model and the technical error, " +
-            "and can include fragments of what the app was working on."
+        // What a report begins with, whatever made it: each has a word below.
+        val begins = linesWith("append(\"").filter { it.startsWith("CrashLog.kt: ") }
+            .mapNotNull { Regex("""append\("(\w+): """).find(it)?.groupValues?.get(1) }
+        assertEquals(listOf("App", "Android", "Device", "ABI", "Time"), begins)
+        val holds = "It holds the time, the app and Android versions, the phone model and processor type, " +
+            "and the technical error, and can include fragments of what the app was working on."
         assertSays(string("bug_report_attach_message"), holds)
         assertSays(string("crash_prompt_body"), holds)
         assertSays(string("exitinfo_prompt_body", "strings_exitinfo.xml"), holds)
