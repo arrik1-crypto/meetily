@@ -31,6 +31,8 @@ import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.TranscriptDraft
 import com.meetily.mobile.data.TranscriptReconcile
 import com.meetily.mobile.whisper.TranscriptionModels
+import java.text.DateFormat
+import java.util.Date
 
 /**
  * What this screen does once a check is applied, one step after the other:
@@ -574,8 +576,11 @@ class TranscriptCheckActivity : AppCompatActivity() {
                 // The check covered the whole recording and the user chose
                 // what to keep from it: an unfinished first pass's resume
                 // point no longer describes this transcript, and continuing
-                // from it would redo lines just accepted.
-                onDisk.transcriptResumeMs = null
+                // from it would redo lines just accepted. Unless they took
+                // nothing the check heard after the last stored line: the
+                // transcript still stops there, can be continued from there,
+                // and needs its recording (UnkeptAudio).
+                if (!built.endLeftOut) onDisk.transcriptResumeMs = null
                 // Delete the draft ONLY once the merge is durable. The result
                 // was discarded before, so a failed write took the draft with
                 // it and reported success: the accepted words existed in
@@ -603,7 +608,9 @@ class TranscriptCheckActivity : AppCompatActivity() {
         class Ready(
             val segments: List<com.meetily.mobile.data.TranscriptSegment>,
             val modelKey: String?,
-            val fingerprint: Int
+            val fingerprint: Int,
+            /** TranscriptReconcile.endLeftOut, of what was accepted. */
+            val endLeftOut: Boolean
         ) : Built {
             override fun outcome(): Applied = Applied.SaveFailed
         }
@@ -649,7 +656,8 @@ class TranscriptCheckActivity : AppCompatActivity() {
             // this transcript; a mixed result belongs to neither.
             modelKey = pending.modelKey.takeIf { wholesale && it.isNotBlank() },
             fingerprint = com.meetily.mobile.data.MeetingMerge
-                .transcriptFingerprint(fresh.segments)
+                .transcriptFingerprint(fresh.segments),
+            endLeftOut = TranscriptReconcile.endLeftOut(liveBlocks, accepted)
         )
     }
 
@@ -666,9 +674,11 @@ class TranscriptCheckActivity : AppCompatActivity() {
         reviewPanel.visibility = View.GONE
         val name = m.audioFile.orEmpty()
         val bytes = AudioStore.bytesWithCopy(this, name)
-        // Named here: nothing behind the question says which meeting it is about.
+        // Named here: nothing behind the question says which meeting it is
+        // about. With its day: those of a series share a title.
         val title = com.meetily.mobile.data.LibraryCards.shortTitle(m.title)
-        var message = getString(R.string.check_delete_audio_body, title) + "\n\n" + getString(
+        val day = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(m.createdAtMs))
+        var message = getString(R.string.check_delete_audio_body, title, day) + "\n\n" + getString(
             R.string.storage_remove_audio_message, Formatter.formatShortFileSize(this, bytes)
         )
         // The clear-voice copy goes with its recording (AudioRemoval).

@@ -182,6 +182,16 @@ object TranscriptReconcile {
     fun differences(blocks: List<Block>): List<Block> = blocks.filter { !it.agrees }
 
     /**
+     * Whether the new pass has blocks with words after the last one that
+     * holds a stored line, and [acceptFresh] none of them: what [merge] then
+     * gives still stops in that block.
+     */
+    fun endLeftOut(blocks: List<Block>, acceptFresh: Set<Int>): Boolean {
+        val end = differences(blocks.takeLastWhile { it.currentIndices.isEmpty() })
+        return end.isNotEmpty() && end.none { it.ordinal in acceptFresh }
+    }
+
+    /**
      * Builds the transcript the user chose: blocks in [acceptFresh] take the
      * new pass's segments, everything else keeps what is already stored.
      *

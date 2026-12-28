@@ -3,6 +3,7 @@ package com.meetily.mobile
 import com.meetily.mobile.data.TranscriptReconcile
 import com.meetily.mobile.data.TranscriptSegment
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -195,6 +196,43 @@ class TranscriptReconcileTest {
             listOf("shared line", "quiet aside", "misheard ward"),
             merged.map { it.text }
         )
+    }
+
+    @Test
+    fun theEndIsLeftOutWhenNothingOfItIsTaken() {
+        // The stored transcript stops after its second line. The new pass
+        // heard an aside it had missed, its last line otherwise, and more.
+        val current = listOf(seg(0, "shared line"), seg(40_000, "so the budget is"))
+        val fresh = listOf(
+            seg(0, "shared line"), seg(20_000, "quiet aside"), seg(40_000, "so the budget was"),
+            seg(60_000, "forty thousand"), seg(80_000, "goodbye all")
+        )
+        val blocks = TranscriptReconcile.align(current, fresh)
+        val (aside, last, more, bye) = TranscriptReconcile.differences(blocks).map { it.ordinal }
+        for (taken in listOf(emptySet(), setOf(aside), setOf(aside, last))) {
+            assertTrue("$taken", TranscriptReconcile.endLeftOut(blocks, taken))
+            val merged = TranscriptReconcile.merge(current, fresh, blocks, taken)
+            assertEquals(40_000L, merged.last().audioMs)
+        }
+        // Some of it is enough: the user went through it and chose.
+        for (taken in listOf(setOf(more), setOf(bye), setOf(aside, last, more, bye))) {
+            assertFalse("$taken", TranscriptReconcile.endLeftOut(blocks, taken))
+        }
+    }
+
+    @Test
+    fun aTranscriptThatReachesTheEndLeavesNoneOut() {
+        val current = listOf(seg(0, "shared line"), seg(20_000, "goodbye all"))
+        for (more in listOf(
+            emptyList(),
+            // No words, so it is no difference and nobody is asked about it.
+            listOf(seg(60_000, "..."))
+        )) {
+            val fresh = listOf(seg(0, "shared line"), seg(20_000, "good bye all")) + more
+            val blocks = TranscriptReconcile.align(current, fresh)
+            assertEquals(1, TranscriptReconcile.differences(blocks).size)
+            assertFalse(TranscriptReconcile.endLeftOut(blocks, emptySet()))
+        }
     }
 
     @Test

@@ -85,7 +85,8 @@ class AfterApplyTest {
             "val bytes = AudioStore.bytesWithCopy(this, name)",
             // Which meeting: nothing else on the screen says so.
             "val title = com.meetily.mobile.data.LibraryCards.shortTitle(m.title)",
-            "getString(R.string.check_delete_audio_body, title)",
+            "val day = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(m.createdAtMs))",
+            "getString(R.string.check_delete_audio_body, title, day)",
             "R.string.storage_remove_audio_message, Formatter.formatShortFileSize(this, bytes)",
             "if (bytes > AudioStore.fileFor(this, name).length()) {",
             "message += \"\\n\\n\" + resources.getQuantityString(R.plurals.clearvoice_remove_audio_note, 1, 1)",
@@ -105,6 +106,10 @@ class AfterApplyTest {
         assertTrue("<string name=\"check_delete_audio_title\">Delete the recording?</string>" in texts)
         assertTrue("<string name=\"check_delete_audio_confirm\">Delete recording</string>" in texts)
         assertTrue("<string name=\"check_delete_audio_keep\">Keep it</string>" in texts)
+        // Which meeting it is, and what goes with the recording for good.
+        val body = texts.substringAfter("<string name=\"check_delete_audio_body\">").substringBefore("</string>")
+        assertTrue(body, "the recording of “%1\$s” (%2\$s) was to stay only until" in body)
+        assertTrue(body, body.endsWith("Anything you left out can\\'t be brought back without the recording."))
     }
 
     @Test
@@ -146,12 +151,23 @@ class AfterApplyTest {
         )
     }
 
-    /** Part-way before, and with the check's draft: either would hold the recording back. */
+    /**
+     * Part-way before, and with the check's draft: either would hold the
+     * recording back. The first still does when nothing was taken of what
+     * the check heard after the last line: the transcript stops there as
+     * before, and the rest is only in the recording.
+     */
     @Test
-    fun anAppliedCheckLeavesNothingThatNeedsTheRecording() {
+    fun anAppliedCheckLeavesNothingElseThatNeedsTheRecording() {
+        assertInOrder(
+            function("private fun buildMerge(", "private fun askAboutRecording("),
+            "TranscriptReconcile.merge(",
+            "endLeftOut = TranscriptReconcile.endLeftOut(liveBlocks, accepted)"
+        )
+        assertEquals(1, count("transcriptResumeMs"))
         assertInOrder(
             function("private fun applyOnWorker(", "private sealed interface Built {"),
-            "onDisk.transcriptResumeMs = null",
+            "if (!built.endLeftOut) onDisk.transcriptResumeMs = null",
             "if (!store.save(onDisk)) return@exclusive Applied.SaveFailed",
             "if (committed is Applied.Done) TranscriptDraft.delete(this, meetingId)"
         )

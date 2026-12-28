@@ -385,10 +385,11 @@
     <string name="check_apply_none">Keep the current transcript</string>
     <string name="check_kept_current">Kept the current transcript.</string>
     <!-- After an accepted check of a meeting whose recording was to stay only
-         until its transcript was complete ("Keep meeting audio" off). The
-         question goes on with storage_remove_audio_message. -->
+         until its transcript was complete ("Keep meeting audio" off). %1$s the
+         meeting's title, %2$s its day. The question goes on with
+         storage_remove_audio_message. -->
     <string name="check_delete_audio_title">Delete the recording?</string>
-    <string name="check_delete_audio_body">“Keep meeting audio” is off, so the recording of “%1$s” was to stay only until the meeting had a complete transcript. The accuracy check has now gone through the whole recording, and the transcript has what you accepted from it.</string>
+    <string name="check_delete_audio_body">“Keep meeting audio” is off, so the recording of “%1$s” (%2$s) was to stay only until the meeting had a complete transcript. The accuracy check has now gone through the whole recording, and the transcript has what you accepted from it. Anything you left out can\'t be brought back without the recording.</string>
     <string name="check_delete_audio_confirm">Delete recording</string>
     <string name="check_delete_audio_keep">Keep it</string>
     <string name="check_delete_audio_wait">Deleting the recording \u2014 one moment.</string>
