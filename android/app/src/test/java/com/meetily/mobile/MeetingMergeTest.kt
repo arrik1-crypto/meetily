@@ -183,6 +183,7 @@ class MeetingMergeTest {
     private val items = Part("action items", { m -> m.actionItems.map { it.task } }) {
         actionItems = mutableListOf(ActionItem(it))
     }
+    private val answers = Part("answers", { m -> m.qa.map { it.question } }) { qa.add(QaEntry(it, "Yes.")) }
     private val parts = listOf(
         Part("title", { it.title }) { title = it },
         Part("transcript", { m -> m.segments.map { it.text } }) { segments[0] = segments[0].copy(text = it) },
@@ -192,7 +193,7 @@ class MeetingMergeTest {
         },
         Part("people", { it.attendees }) { attendees = mutableListOf(it) },
         Part("tags", { it.tags }) { tags = mutableListOf(it) },
-        Part("answers", { m -> m.qa.map { it.question } }) { qa.add(QaEntry(it, "Yes.")) },
+        answers,
         Part("photos", { it.photos }) { photos = mutableListOf(it) },
         Part("text of photos", { it.photoTexts }) { photoTexts["p.jpg"] = it },
         Part("attachments", { it.attachmentsList }) { attachmentsList.add(Attachment(it, it)) },
@@ -220,7 +221,7 @@ class MeetingMergeTest {
      */
     @Test
     fun anEditThatComesLateGivesWayToWhatWasStoredSince() {
-        for (part in parts) {
+        for (part in parts - answers) {
             val ours = MeetingMerge.snapshot(stored).also { part.change(it, "here") }
             val disk = MeetingMerge.snapshot(stored).also { part.change(it, "stored since") }
             val late = MeetingMerge.mergeScreenEdits(stored, ours, disk, 2L, late = true)
@@ -229,7 +230,10 @@ class MeetingMergeTest {
         // Everything changed on both sides.
         val ours = MeetingMerge.snapshot(stored).also { m -> parts.forEach { it.change(m, "here") } }
         val disk = MeetingMerge.snapshot(stored).also { m -> parts.forEach { it.change(m, "stored since") } }
-        assertEquals(disk, MeetingMerge.mergeScreenEdits(stored, ours, disk, 2L, late = true))
+        assertEquals(
+            MeetingMerge.snapshot(disk).also { answers.change(it, "here") },
+            MeetingMerge.mergeScreenEdits(stored, ours, disk, 2L, late = true)
+        )
     }
 
     @Test
@@ -255,10 +259,36 @@ class MeetingMergeTest {
     /** In sight, the user looks at the edit they just made: it wins, as before. */
     @Test
     fun anEditMadeInSightStillWins() {
-        for (part in parts - summary) {
+        for (part in parts - summary - answers) {
             val ours = MeetingMerge.snapshot(stored).also { part.change(it, "here") }
             val disk = MeetingMerge.snapshot(stored).also { part.change(it, "stored since") }
             assertEquals(part.name, ours, MeetingMerge.mergeScreenEdits(stored, ours, disk, 2L))
+        }
+    }
+
+    /**
+     * An answer that could not be stored waits in the screen's list. The
+     * screen's next save put that list over an answer stored after it, which
+     * was gone without a word.
+     */
+    @Test
+    fun anAnswerThatWaitsAndOneStoredSinceAreBothKept() {
+        val before = MeetingMerge.snapshot(stored).also { answers.change(it, "before") }
+        val ours = MeetingMerge.snapshot(before).also { answers.change(it, "waits here") }
+        val disk = MeetingMerge.snapshot(before).also { answers.change(it, "stored since") }
+        val both = MeetingMerge.snapshot(disk).also { answers.change(it, "waits here") }
+        for (late in listOf(false, true)) {
+            assertEquals(both, MeetingMerge.mergeScreenEdits(before, ours, disk, 2L, late))
+            // Once: also when the store took it although it said that it could not.
+            assertEquals(both, MeetingMerge.mergeScreenEdits(before, ours, both, 2L, late))
+            // Added while a save brought the other one in: the base has that, this list does not.
+            assertEquals(both, MeetingMerge.mergeScreenEdits(disk, ours, disk, 2L, late))
+            // Gone from the store, in an older copy put back over it say: the list here does not bring it back.
+            assertEquals(stored, MeetingMerge.mergeScreenEdits(before, before, stored, 2L, late))
+            // Several waited: one more try at a question asked before, and one that failed.
+            val waiting = listOf(QaEntry("before", "No."), QaEntry("failed", "Why.", failed = true))
+            val more = MeetingMerge.snapshot(before).also { it.qa.addAll(waiting) }
+            assertEquals(disk.qa + waiting, MeetingMerge.mergeScreenEdits(before, more, disk, 2L, late).qa)
         }
     }
 

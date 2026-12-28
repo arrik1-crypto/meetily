@@ -122,7 +122,7 @@ object MeetingMerge {
      * check that a background writer saved meanwhile is never put back the
      * way the screen first loaded it.
      *
-     * Two fields need more than that:
+     * Three fields need more than that:
      * - The transcript. If the screen edited it, its lines win as a whole
      *   (it carries deletions and splits that cannot be merged line by line)
      *   and only segments stamped after [segmentsSeenThroughMs] are folded
@@ -137,11 +137,15 @@ object MeetingMerge {
      *   kept beside it are merged per template, with
      *   the active one (SummaryAlternatives.merge), so a switch or deletion
      *   made here and a summary a run added meanwhile both survive.
+     * - The answers. A screen only ever adds one, when the store could not
+     *   take it, so its own follow the stored ones: one that waited here
+     *   would otherwise push out an answer stored after it.
      *
      * [late]: the last try of a screen that ends, for edits an earlier save
      * could not store. What was stored meanwhile, an accepted accuracy check
-     * say, is not given up for them: of a field changed on both sides the
-     * stored one is taken. The rest of the edits is still written.
+     * say, is not given up for them: of a field changed on both sides, the
+     * answers apart, the stored one is taken. The rest of the edits is still
+     * written.
      */
     fun mergeScreenEdits(
         base: Meeting,
@@ -188,7 +192,7 @@ object MeetingMerge {
             },
             summary = summaryFields.summary,
             attendees = pick(base.attendees, ours.attendees, disk.attendees).toMutableList(),
-            qa = pick(base.qa, ours.qa, disk.qa).toMutableList(),
+            qa = (disk.qa + ours.qa.filter { it !in base.qa && it !in disk.qa }).toMutableList(),
             actionItems = if (newSummary) {
                 disk.actionItems.toMutableList()
             } else {
