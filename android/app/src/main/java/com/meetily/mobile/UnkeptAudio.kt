@@ -211,7 +211,11 @@ object UnkeptAudio {
          */
         NEEDED,
 
-        /** The meeting could not be stored without it (a full phone): still due. */
+        /**
+         * The meeting could not be stored without it (a full phone): still
+         * due. With no room at all that could not be stored either, and
+         * holds until the process ends.
+         */
         NOT_SAVED,
 
         /** "Keep meeting audio" is on again: kept for good, no longer marked. */
@@ -225,7 +229,8 @@ object UnkeptAudio {
      * The user's "Delete recording" ([asksAbout]): [meetingId] is due, and
      * its recording goes now, as after a clean first transcript. While
      * something is using it, or when the meeting cannot be stored without
-     * it, nothing is deleted and it stays due ([retryDue]).
+     * it, nothing is deleted and it stays due ([retryDue], and NOT_SAVED for
+     * a phone with no room at all).
      */
     @WorkerThread
     fun delete(context: Context, meetingId: String): Removal {

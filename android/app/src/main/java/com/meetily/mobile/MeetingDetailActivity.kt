@@ -721,6 +721,9 @@ class MeetingDetailActivity : AppCompatActivity() {
         if (m.audioFile == ours.audioFile && m.audioFile != merged.audioFile) {
             m.audioFile = merged.audioFile
             if (live) applyTabState()
+            // Its player goes too. Only that way round: the bar of a page
+            // that opened without audio was never set up (setUpPlayer).
+            if (live && ::playerBar.isInitialized && audioFileOrNull() == null) showPlayerBar(false)
             // The audio removed elsewhere (Storage, multi-select): the
             // language chip offers re-transcription only with audio to run.
             if (live && !transcriptChanged) renderMeta(m)

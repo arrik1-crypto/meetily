@@ -246,7 +246,7 @@ class DisclosureTextsTest {
     @Test
     fun theQuestionAboutALeftOverRecordingSaysWhyItStayedAndWhatGoes() {
         val asked = string("check_delete_audio_body")
-        assertSays(asked, "“${string("setting_save_audio")}” is off")
+        assertSays(asked, "“${string("setting_save_audio")}” is off, so the recording of “%1\$s”")
         assertSays(asked, "was to stay only until the meeting had a complete transcript")
         assertSays(asked, "has now gone through the whole recording")
         // Not every line of it: the user chose what to take from the check.
@@ -256,11 +256,13 @@ class DisclosureTextsTest {
         assertSays(goes, "What stops working")
         assertSays(goes, "This can't be undone.")
         assertSays(string("check_delete_audio_kept"), "“${string("setting_save_audio")}” is on again")
-        // Each is a pop-up message, which shows two lines at most.
-        val storage = listOf("storage_audio_removed", "storage_audio_not_saved", "storage_audio_already_gone")
-        for (name in listOf("check_delete_audio_wait", "check_delete_audio_later", "check_delete_audio_kept") + storage) {
+        // Each is a pop-up message, which shows two lines at most, about 75
+        // characters at the usual text size on Android 12 and later.
+        val storage = listOf("storage_audio_removed", "storage_audio_already_gone")
+        val own = listOf("wait", "later", "not_yet", "kept").map { "check_delete_audio_$it" }
+        for (name in own + storage) {
             val said = string(name, if (name in storage) "strings_storage.xml" else "strings.xml")
-            assertTrue("$name: ${said.length}", said.length <= 90)
+            assertTrue("$name: ${said.length}", said.length <= 75)
         }
     }
 

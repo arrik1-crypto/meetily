@@ -449,7 +449,7 @@ class TranscriptCheckActivity : AppCompatActivity() {
                 val message = when (outcome.removal) {
                     UnkeptAudio.Removal.REMOVED -> R.string.storage_audio_removed
                     UnkeptAudio.Removal.NEEDED -> R.string.check_delete_audio_later
-                    UnkeptAudio.Removal.NOT_SAVED -> R.string.storage_audio_not_saved
+                    UnkeptAudio.Removal.NOT_SAVED -> R.string.check_delete_audio_not_yet
                     UnkeptAudio.Removal.KEPT -> R.string.check_delete_audio_kept
                     UnkeptAudio.Removal.GONE -> R.string.storage_audio_already_gone
                 }
@@ -666,7 +666,9 @@ class TranscriptCheckActivity : AppCompatActivity() {
         reviewPanel.visibility = View.GONE
         val name = m.audioFile.orEmpty()
         val bytes = AudioStore.bytesWithCopy(this, name)
-        var message = getString(R.string.check_delete_audio_body) + "\n\n" + getString(
+        // Named here: nothing behind the question says which meeting it is about.
+        val title = com.meetily.mobile.data.LibraryCards.shortTitle(m.title)
+        var message = getString(R.string.check_delete_audio_body, title) + "\n\n" + getString(
             R.string.storage_remove_audio_message, Formatter.formatShortFileSize(this, bytes)
         )
         // The clear-voice copy goes with its recording (AudioRemoval).

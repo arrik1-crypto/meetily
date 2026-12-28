@@ -7,6 +7,7 @@ import com.meetily.mobile.data.AudioStore
 import com.meetily.mobile.data.JobQueue
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingStore
+import com.meetily.mobile.data.OpenMeetings
 import com.meetily.mobile.data.TranscriptSegment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -314,6 +315,15 @@ class UnkeptAudioTest {
         assertRecordingIsThere()
         assertEquals(due, noted())
         JobQueue.save(phone, emptyList())
+        // Nor from under a screen that shows the meeting.
+        OpenMeetings.hold("m")
+        try {
+            UnkeptAudio.retryDue(phone)
+        } finally {
+            OpenMeetings.release("m")
+        }
+        assertRecordingIsThere()
+        assertEquals(due, noted())
         try {
             UnkeptAudio.retryDue(phone)
         } catch (_: LinkageError) {

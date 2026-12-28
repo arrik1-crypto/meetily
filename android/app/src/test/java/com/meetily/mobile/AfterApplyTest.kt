@@ -82,10 +82,14 @@ class AfterApplyTest {
             asked,
             // Nothing of the check is left behind it to tap.
             "askingRecording = true verdictPanel.visibility = View.GONE reviewPanel.visibility = View.GONE",
-            "getString(R.string.check_delete_audio_body)",
+            "val bytes = AudioStore.bytesWithCopy(this, name)",
+            // Which meeting: nothing else on the screen says so.
+            "val title = com.meetily.mobile.data.LibraryCards.shortTitle(m.title)",
+            "getString(R.string.check_delete_audio_body, title)",
             "R.string.storage_remove_audio_message, Formatter.formatShortFileSize(this, bytes)",
             "if (bytes > AudioStore.fileFor(this, name).length()) {",
-            "R.plurals.clearvoice_remove_audio_note, 1, 1",
+            "message += \"\\n\\n\" + resources.getQuantityString(R.plurals.clearvoice_remove_audio_note, 1, 1)",
+            ".setTitle(R.string.check_delete_audio_title)", ".setMessage(message)",
             "setPositiveButton(R.string.check_delete_audio_confirm) { _, _ -> deleteRecording(m.id) }",
             "setNegativeButton(R.string.check_delete_audio_keep) { _, _ -> UnkeptAudio.unmark(this, m.id) " +
                 "goOn(m, asksRecording = false) }",
@@ -94,6 +98,13 @@ class AfterApplyTest {
             // A meeting is behind it, and "Hide content from screenshots" covers it.
             ".showSecure()"
         )
+        assertFalse("setCancelable" in asked)
+        // Told apart by their words alone: one deletes, the other keeps.
+        val path = "src/main/res/values/strings.xml"
+        val texts = listOf(path, "app/$path", "android/app/$path").map(::File).first { it.isFile }.readText()
+        assertTrue("<string name=\"check_delete_audio_title\">Delete the recording?</string>" in texts)
+        assertTrue("<string name=\"check_delete_audio_confirm\">Delete recording</string>" in texts)
+        assertTrue("<string name=\"check_delete_audio_keep\">Keep it</string>" in texts)
     }
 
     @Test
@@ -127,12 +138,27 @@ class AfterApplyTest {
             "is Applied.Recording -> {",
             "UnkeptAudio.Removal.REMOVED -> R.string.storage_audio_removed",
             "UnkeptAudio.Removal.NEEDED -> R.string.check_delete_audio_later",
-            "UnkeptAudio.Removal.NOT_SAVED -> R.string.storage_audio_not_saved",
+            "UnkeptAudio.Removal.NOT_SAVED -> R.string.check_delete_audio_not_yet",
             "UnkeptAudio.Removal.KEPT -> R.string.check_delete_audio_kept",
             "UnkeptAudio.Removal.GONE -> R.string.storage_audio_already_gone",
             "Toast.makeText(this, message, Toast.LENGTH_LONG).show()",
             "if (m == null) finish() else goOn(m, asksRecording = false)"
         )
+    }
+
+    /** Part-way before, and with the check's draft: either would hold the recording back. */
+    @Test
+    fun anAppliedCheckLeavesNothingThatNeedsTheRecording() {
+        assertInOrder(
+            function("private fun applyOnWorker(", "private sealed interface Built {"),
+            "onDisk.transcriptResumeMs = null",
+            "if (!store.save(onDisk)) return@exclusive Applied.SaveFailed",
+            "if (committed is Applied.Done) TranscriptDraft.delete(this, meetingId)"
+        )
+        // The meeting's page is built anew: the one beneath still has the recording.
+        val opened = function("private fun openMeeting(", "private fun discardDraft(")
+        assertTrue("FLAG_ACTIVITY_CLEAR_TOP" in opened)
+        assertFalse("SINGLE_TOP" in opened)
     }
 
     @Test

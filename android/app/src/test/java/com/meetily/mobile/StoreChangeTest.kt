@@ -404,6 +404,24 @@ class StoreChangeTest {
     }
 
     /**
+     * The recording removed on another screen, as after an accuracy check:
+     * a page of the meeting that is still open further back would show a
+     * player that does nothing.
+     */
+    @Test
+    fun aPageWhoseRecordingWasRemovedElsewhereShowsNoPlayer() {
+        val adopts = source("MeetingDetailActivity.kt")
+            .substringAfter("    private fun adoptSynced(", "").substringBefore("\n    }\n")
+        val audio = adopts.substringAfter("m.audioFile != merged.audioFile) {\n", "").substringBefore("\n        }\n")
+        val steps = listOf(
+            "            m.audioFile = merged.audioFile\n",
+            "            if (live) applyTabState()\n",
+            "            if (live && ::playerBar.isInitialized && audioFileOrNull() == null) showPlayerBar(false)\n"
+        ).map(audio::indexOf)
+        assertTrue("$steps", steps.first() >= 0 && steps == steps.sorted())
+    }
+
+    /**
      * The meeting's page drops the recording from its own copy before the
      * removal is stored. When it cannot be stored, no later save of the page
      * may drop it after all, whether one went through before the page took
