@@ -1406,7 +1406,9 @@ closed track and production checks).
    of those means that its publisher has replaced the file: a phone that
    does not have the model yet cannot download it until a new version of
    Recap has the new file's checksum. On a Hugging Face row it means that
-   the recorded values are wrong.
+   the recorded values are wrong. A row with `ERROR` is a lookup that failed
+   (exit status 1 too), for example because Hugging Face takes no more
+   requests for a while: run it again.
 
    **To move an entry to a newer file:** `python3
    android/scripts/model_hashes.py --latest` shows what the publishers
@@ -1414,7 +1416,7 @@ closed track and production checks).
    recorded one (no error: a download from Hugging Face goes on taking the
    recorded revision). Test the new file. Then change `revision` and
    `sha256` together, for a NeMo model all four files from one commit. If
-   the size changed, correct the stated size and, for a speech or speaker
+   the size changed, correct the stated size and, except for an on-device AI
    model, the one in `ResumableDownloadTest`. For an on-device AI model read
    the architecture from the new file (section 11, Version and build) and
    record it if it differs. A speaker model gets a new key and a new
@@ -1990,7 +1992,7 @@ Work through it before the first targetSdk 36 upload to any track.
     model file that somebody has changed. From 3.25.0-beta3 no such file
     arrives by a download: each one is compared with the checksum recorded
     for it (the item on the model pins, below). A model that an earlier
-    version downloaded is not compared again.
+    version downloaded was not compared then, and is not compared now.
   - ML Kit's text recognition: 16.0.1 is the newest bundled version. Its
     native part is closed source and was built in August 2024, so later
     fixes of the open-source parts inside it are missing. Nothing
@@ -2250,8 +2252,8 @@ Work through it before the first targetSdk 36 upload to any track.
   is recorded in both places. The stated size matters too: every model
   download stops at that size plus 10% or 16 MB, whichever is larger, so
   never set it so far below the real size that the file no longer fits
-  (`ResumableDownloadTest` holds this for the speech and speaker models,
-  whose real sizes it lists).
+  (`ResumableDownloadTest` holds this for every model except the on-device
+  AI ones, whose real sizes it does not list).
 - [x] Bump llama.cpp to v1.1.0 or later with a whisper.cpp on the same
   ggml, for CVE-2026-133710 (a flaw in how llama.cpp loads one model
   type that no catalogue model uses; first fixed in a release in
@@ -2566,13 +2568,14 @@ Work through it before the first targetSdk 36 upload to any track.
   another file is deleted and refused. A Parakeet or Nemotron model that is
   only partly there is completed with files of the same upload only
   (`718baa4`), and a word re-timing archive that waits on the phone is
-  compared before it is unpacked (`d5684d8`). `ModelPinsTest` fails for an
-  entry without its pins, and `android/scripts/model_hashes.py` compares
-  every file with its entry (`64ce861`, `14f8072`; section 8, step 3, which
-  also says how an entry is moved to a newer file). The pinned Parakeet and
-  Nemotron files were tried with sherpa-onnx v2.0.3 on a computer, not on a
-  phone: all five models load and transcribe. With 90 public recordings per
-  language (FLEURS) Parakeet v3 gets 5.4% of the words wrong in English,
+  compared before it is unpacked (`d5684d8`). `ModelPinsTest`, and
+  `DiarizationModelsTest` for the speaker models, fail for an entry without
+  its pins, and `android/scripts/model_hashes.py` compares every file with
+  its entry (`64ce861`, `14f8072`; section 8, step 3, which also says how an
+  entry is moved to a newer file). The pinned Parakeet and Nemotron files
+  were tried with sherpa-onnx v2.0.3 on a computer, not on a phone: all five
+  models load and transcribe. With 90 public recordings per language
+  (FLEURS) Parakeet v3 gets 5.4% of the words wrong in English,
   3.3% in Spanish, 4.9% in German and 4.6% in French, against 6.9, 5.4, 7.6
   and 6.7% for its upload of 2026-11-07, and v2 5.3% in English against
   5.4%.
@@ -3633,13 +3636,14 @@ says what it costs.
   are at least a day old, at most 16 per pass and one pass per 20 hours,
   stopping entirely while any meeting, queue row or passage marker
   cannot be read, and an interrupted "Keep meeting audio" off removal is
-  retried only for meetings whose first transcript finished cleanly; the
-  cost is that a leftover named after a living meeting stays until that
-  meeting is erased, partial queued copies from earlier builds stay
-  until uninstall, and recordings an earlier version kept by mistake
-  stay until removed with Remove audio. Two more, from the review: a
-  direct import's copy left by a process death before its meeting was
-  first saved goes only at a home-screen visit while no import or
+  retried only for meetings whose first transcript finished cleanly (from
+  3.25.0-beta3 also for those whose recording the user chose to delete after
+  an accuracy check); the cost is that a leftover named after a living
+  meeting stays until that meeting is erased, partial queued copies from
+  earlier builds stay until uninstall, and recordings an earlier version
+  kept by mistake stay until removed with Remove audio. Two more, from the
+  review: a direct import's copy left by a process death before its meeting
+  was first saved goes only at a home-screen visit while no import or
   summary runs, so a backup exported while queued work runs contains it
   (a restore never writes it back); and while the sweep reads every
   meeting, a Delete, Restore or Delete permanently tapped then waits for
@@ -4041,14 +4045,16 @@ says what it costs.
   Confirm.
 - [x] *Decision* (3.25.0-beta3, "Keep meeting audio" off), made by the owner
   on 2026-12-27: when the user accepts an accuracy check of an incomplete
-  transcript, which completes it, Recap asks whether to delete the
-  recording. Up to 3.25.0-beta2 the recording stayed and nothing was asked.
-  Recap does not decide it alone, because the user may have taken only some
-  of the check's passages, and a deleted recording cannot be brought back.
-  "Delete recording" removes it; "Keep it" makes it an ordinary recording,
-  which is not asked about again; Back deletes nothing, and the next
-  accepted check asks again. With "Keep meeting audio" on again nothing is
-  asked and the recording stays (`7364083`, `8dbc1f8`).
+  transcript, Recap asks whether to delete the recording, before it asks
+  about the summary and before the meeting opens. Up to 3.25.0-beta2 the
+  recording stayed and nothing was asked. Recap does not decide it alone,
+  because the user may have taken only some of the check's passages, and a
+  deleted recording cannot be brought back. So the question says that the
+  check has gone through the whole recording, and not that the transcript is
+  complete. "Delete recording" removes it; "Keep it" makes it an ordinary
+  recording, which is not asked about again; Back deletes nothing, and the
+  next accepted check asks again. With "Keep meeting audio" on again nothing
+  is asked and the recording stays (`7364083`, `8dbc1f8`).
 - [ ] Known limits of 3.25.0-beta2, accepted for the beta, and the same in
   3.25.0-beta3: whoever uses a plain-http AI server with an IPv6 address,
   or one outside the phone's own network that is reached through a router,
@@ -4085,20 +4091,24 @@ says what it costs.
   selected model is already on the phone, no question comes that would say
   so, and they have to be saved again. (3) With "Keep meeting audio" off, a
   recording that was to go is asked about only after an accepted accuracy
-  check: not after one without differences, not after Remove a passage, and
-  not after a first transcript or a continuation that ends with a warning.
-  ⋮ → Remove audio (keep transcript) removes it then. (4) A change made on a
-  meeting's page while the phone is full, or short of memory, is held only
-  by the open page. It is lost when the page is closed or turned, or Recap
-  ends, before there is room; Recap says so, but not when the page or Recap
-  is ended while it is in the background, nor when the answer to a question
-  asked on the page cannot be stored after the user has left it.
+  check: not after one without differences, not after one accepted before
+  this release, not after Remove a passage, and not after a first transcript
+  or a continuation that ends with a warning. ⋮ → Remove audio (keep
+  transcript) removes it then. (4) A change made on a meeting's page while
+  the phone is full, or short of memory, is held only by the open page. It
+  is lost when the page is closed or turned, or Recap ends, before it could
+  be stored; Recap says so, but not when the page is turned or ended, or
+  Recap ends, while it is in the background, nor when the answer to a
+  question asked on the page cannot be stored after the user has left it.
 - [ ] Follow-up (3.25.0-beta3, app lock on Android 10): androidx.biometric
   1.4.0 is stable since 2 December 2026 and handles both Android 10 cases
   itself: a phone without fingerprint or face hardware, and a prompt that
   answers "cancelled" when the user turns to the PIN. Moving to it from
   1.1.0 would let Recap drop the page it opens for them
-  (`AppLock.asksOnLockPage`, `AppLock.openLockPage`).
+  (`AppLock.asksOnLockPage`, `AppLock.openLockPage`). The cost: on Android
+  10 the newer library asks for every unlock on Android's own page, and its
+  release notes say that some of those phones then ask for the PIN although
+  a fingerprint is set up.
 - [ ] Review the wording of 3.25.0-beta2's new and changed strings on a
   device: in Settings the lines under the AI engine and its endpoint
   (`engine_endpoint_pending`, `setting_use_llm_desc`,
@@ -6542,9 +6552,10 @@ sixth.
   Switch model downloads the model (26 MB), and the next recording names a
   voice with stored audio again.
 - [ ] Delete an earlier download in the list: the question says that it
-  cannot be downloaded again. One that is not selected goes, and the active
-  model stays; when the selected one is deleted, the model that replaced it
-  is the active one, not downloaded yet.
+  cannot be downloaded again, and what that means for voices saved with it.
+  One that is not selected goes, and the active model stays; when the
+  selected one is deleted, the model that replaced it is the active one, not
+  downloaded yet.
 - [ ] On a new install the list has six speaker models, none marked "earlier
   download", and without saved voices a tap downloads one without a
   question.
@@ -6585,7 +6596,8 @@ others.
   is refused or blank.
 - [ ] Delete recording on a full phone: Recap says that it could not delete
   the recording yet, and it still plays; after space was freed and Recap
-  was started again it is gone.
+  was started again it is gone, unless there was no room even for the note
+  that it is to go: then the next accepted check asks again.
 
 Changes on a full phone (3.25.0-beta3). Not run on a phone, and no gate.
 DEVICE_TEST_PLAN.md has the steps: 7.G7 for the first two, 7.G12 for the

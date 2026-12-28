@@ -9,7 +9,7 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
 
 - **Build under test:** 3.25.0-beta3 (versionCode 122): six changes to
   3.25.0-beta2, on that version's engines, libraries and permissions. A
-  downloaded model is used only if it is the file this version of Recap
+  model download is accepted only if it is the file this version of Recap
   expects; the new files of three speaker models have entries of their
   own; Recap asks about a recording left over after an accuracy check; it
   says when a change to a meeting could not be stored, and tries again;
@@ -98,16 +98,16 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
   With only two hours, do the gates of 3.25.0-beta3 and those of
   3.25.0-beta2 that lie on the way, in this order: 1.1 with 7.G1 to 7.G3
   and 7.L1, 1.2 to 1.5 of Setup, P0-1 to P0-4, P0-9 to P0-12, P1-1, P1-6b,
-  P2-3 and 7.G4 to 7.G6; extra A's gates come on top, on their own phones.
-  In a second session of about two hours do the gates of 3.25.0-beta1
-  (7.R1 to 7.R4 with 7.S1, 7.S2, 7.A1 to 7.A4, 7.L2 to 7.L4), 6.M1, 6.M3,
-  6.M7 and 6.E4, then the rest of 3.25.0-beta2's: 7.F1, 5.F1 to 5.F4 with
-  7.F2, and W1 to W3 (in W3 pass over what only a step you left out makes,
-  such as re-timed words). Leave W4 for the very end: W3 leaves the phone
-  with the test library, which a later session needs. The other gates of
-  section 6 need a session of their own (the model downloads of 6.E and
-  the test library of 6.L), and so do P1-14 and P1-15. That order puts
-  what decides this release first, then the paths where a failure would
+  P1-6c, P2-3 and 7.G4 to 7.G6; extra A's gates come on top, on their own
+  phones. In a second session of about two hours do the gates of
+  3.25.0-beta1 (7.R1 to 7.R4 with 7.S1, 7.S2, 7.A1 to 7.A4, 7.L2 to 7.L4),
+  6.M1, 6.M3, 6.M7 and 6.E4, then the rest of 3.25.0-beta2's: 7.F1, 5.F1 to
+  5.F4 with 7.F2, and W1 to W3 (in W3 pass over what only a step you left
+  out makes, such as M1's attached file). Leave W4 for the very end: W3
+  leaves the phone with the test library, which a later session needs. The
+  other gates of section 6 need a session of their own (the model downloads
+  of 6.E and the test library of 6.L), and so do P1-14 and P1-15. That order
+  puts what decides this release first, then the paths where a failure would
   lose data or stop a recording.
 
 | Part | Core | With (+) |
@@ -489,8 +489,8 @@ otherwise these release checks stay open.
   ("Couldn't get an answer: …" appears under it), and start the server
   again. Switch back to **On-device**, rename the first meeting "Weekly
   sync" and summarise it with **Standup (by person)**.
-- [ ] **S1.2c Update to 3.25.0-beta2.** `adb install -r old.apk`, open it
-  and wait for the home list.
+- [ ] **S1.2c (gate) Update to 3.25.0-beta2.** `adb install -r old.apk`,
+  open it and wait for the home list.
   **Expect:** `Success`, and the rows of S1.2a, in the same order.
   Covers: RESTORE 1 (partial: the update to 3.25.0-beta2).
 - [ ] **S1.2d Models, a voice and a stopped download on 3.25.0-beta2** (5
@@ -543,7 +543,8 @@ otherwise these release checks stay open.
   **Expect:** no crash and no crash prompt, and no prompt about the
   import cut off in S1.2e. The reminders arrive within a few minutes of
   their times, each once. The home list shows the same rows, in the same
-  order, as you wrote down in S1.2a, and the first `library: N meetings,
+  order, as you wrote down in S1.2a (with the meeting of S1.2d's (+) above
+  them, if you recorded it), and the first `library: N meetings,
   R read, 0 too large, T ms` line has R equal to N (the home list's
   cards belong to the installed build, so the first list after an
   update reads every meeting); a later one, after Home and back, has `0
@@ -4044,11 +4045,13 @@ it expects cannot be produced on a phone; tests cover it. Gates: 7.G1 to
   shows the download and "it will be used once the download finishes",
   then the recommended model as the active one, and the second recording
   has your name again. The question at the bin says "You can't download it
-  again, only the newer model that replaced it."; after **Delete** the card
-  is gone and the active model stays. (What 3.25.0-beta2 downloads today is
-  already the publisher's newer file under the old name. So this shows that
-  the entry, its file and the voices stay together; the earlier file itself
-  is only on a phone that downloaded it before 7 December 2026.)
+  again, only the newer model that replaced it.", and that voices saved with
+  it convert to another model only if they have stored audio; after
+  **Delete** the card is gone and the active model stays. (What 3.25.0-beta2
+  downloads today is already the publisher's newer file under the old name.
+  So this shows that the entry, its file and the voices stay together; the
+  earlier file itself is only on a phone that downloaded it before 7
+  December 2026.)
   Covers: SPEAK 1 (full), SPEAK 2 (full), SPEAK 3 (partial: one that is not
   selected), PINS 3 (partial: a speaker model).
 - [ ] **7.G4 Gate: one download of each kind** (4 min, plus about 640 MB;
@@ -4091,12 +4094,13 @@ it expects cannot be produced on a phone; tests cover it. Gates: 7.G1 to
 - [ ] **7.G6 Gate: a recording left over, and kept** (7 min) Make another
   part-way transcript as in 7.G5, with the same settings, and tap
   **Summarize** on it. Run the check with either model, open it, tap
-  **Review differences**, pick the new version of one or more moments and
-  tap **Apply 1 change** (or the number you picked). With the question up
-  press Home, run `adb shell am kill com.recap.mobile`, and return through
-  the recent apps. Tap **Keep it**, turn the phone at the next question,
-  and tap **Leave as is**. Then check the meeting with the other model and
-  use its transcript. Last, turn "Keep meeting audio" back on and save.
+  **Review differences**, pick the new version of one or more moments, the
+  last one among them, and tap **Apply 1 change** (or the number you
+  picked). With the question up press Home, run `adb shell am kill
+  com.recap.mobile`, and return through the recent apps. Tap **Keep it**,
+  turn the phone at the next question, and tap **Leave as is**. Then check
+  the meeting with the other model and use its transcript. Last, turn "Keep
+  meeting audio" back on and save.
   **Expect:** on return, after the unlock if the app lock is on, the same
   question is there again. **Keep it** leads to "The transcript changed",
   and turning the phone brings back only that one. The meeting opens, its
@@ -4114,9 +4118,9 @@ it expects cannot be produced on a phone; tests cover it. Gates: 7.G1 to
   **Expect:** "Flagged for follow-up", then "Not saved. Keep this meeting
   open, free up space, then come back.", and no further message for the
   note. After the space was freed, flag and note are both there. The second
-  meeting says "Your last changes were not saved. This phone's storage may
-  be full." as its page closes, and has no flag when you open it again
-  (3.25.0-beta3).
+  meeting says "Not saved. …" at the flag too, and "Your last changes were
+  not saved. This phone's storage may be full." as its page closes; it has
+  no flag when you open it again (3.25.0-beta3).
   Covers: EDITS 1 (full), EDITS 2 (full).
 - [ ] **7.G8 (+)** (3 min, plus up to 1.3 GB) Parakeet v3 stopped close to
   its end. Delete it in **Manage models…**, pick it again, tap **Cancel
