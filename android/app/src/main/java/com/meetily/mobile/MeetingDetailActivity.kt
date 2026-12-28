@@ -450,9 +450,11 @@ class MeetingDetailActivity : AppCompatActivity() {
         // The worker reads a copy: the live one keeps changing under it.
         val ours = com.meetily.mobile.data.MeetingMerge.snapshot(m)
         val mark = segmentsSeenThroughMs
-        // Out of sight with an edit that could not be stored: what was stored
-        // meanwhile is newer than it, and stays.
-        val late = unsaved.saveFailed && !started
+        // The last try of a screen that ends (onDestroy), for an edit that
+        // could not be stored: what was stored meanwhile stays. A screen that
+        // lives on keeps its edit, out of sight too, where a run can still
+        // hand it something to save (onRetimed, onPassageRemoved, an answer).
+        val late = unsaved.saveFailed && isDestroyed
         val store = this.store
         val pending = PendingSync(
             ours = ours,

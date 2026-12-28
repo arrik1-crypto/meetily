@@ -180,25 +180,19 @@ class UnsavedEditsTest {
     }
 
     /**
-     * An edit that could not be stored waits with the screen. Once that is
-     * out of sight, what was stored meanwhile is newer and stays
-     * (MeetingMerge.mergeScreenEdits, late); in sight, the edit wins.
+     * An edit that could not be stored waits with the screen, and wins as
+     * long as that lives. Out of sight too: re-timed words or a removed
+     * passage can reach it there while the user makes room, and their save
+     * dropped the edit. When the screen ends, what was stored meanwhile
+     * stays (MeetingMerge.mergeScreenEdits, late).
      */
     @Test
-    fun anEditThatWaitedOutOfSightIsSavedAsALateOne() {
+    fun anEditThatCouldNotBeStoredGivesWayOnlyWhenItsScreenEnds() {
         val save = body("    private fun startSync() {")
-        assertTrue("\n        val late = unsaved.saveFailed && !started\n" in save)
+        // Android sets isDestroyed right before it calls onDestroy.
+        assertTrue("\n        val late = unsaved.saveFailed && isDestroyed\n" in save)
         assertTrue("                    store.syncScreenCopy(base, ours, mark, late)\n" in save)
         assertEquals(1, screen.split("store.syncScreenCopy(").size - 1)
-        // In sight from the start of onStart to that of onStop, which Android
-        // calls before every onDestroy.
-        assertTrue(
-            screen.contains(
-                "    override fun onStart() {\n        super.onStart()\n        started = true\n"
-            )
-        )
-        assertTrue(screen.contains("    override fun onStop() {\n        started = false\n"))
-        assertEquals(3, Regex("""\bstarted = """).findAll(screen).count())
         // The outcome of the save before is known by then.
         val landed = body("    private fun completeSync(")
         val steps = listOf(

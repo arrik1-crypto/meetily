@@ -138,11 +138,10 @@ object MeetingMerge {
      *   the active one (SummaryAlternatives.merge), so a switch or deletion
      *   made here and a summary a run added meanwhile both survive.
      *
-     * [late]: an earlier save could not store the edits, and the screen has
-     * been out of sight since. Whatever was stored meanwhile is newer than
-     * they are, an accepted accuracy check say, so of a field changed on
-     * both sides the stored one is taken. The rest of the edits is still
-     * written.
+     * [late]: the last try of a screen that ends, for edits an earlier save
+     * could not store. What was stored meanwhile, an accepted accuracy check
+     * say, is not given up for them: of a field changed on both sides the
+     * stored one is taken. The rest of the edits is still written.
      */
     fun mergeScreenEdits(
         base: Meeting,
@@ -156,9 +155,9 @@ object MeetingMerge {
         val segments = if (edited(base.segments, ours.segments, disk.segments)) {
             val out = ours.segments.toMutableList()
             keepMeasuredTimings(out, disk.segments)
-            val late = lateSegments(disk.segments, segmentsSeenThroughMs)
-            if (late.isNotEmpty()) {
-                out.addAll(late)
+            val appended = lateSegments(disk.segments, segmentsSeenThroughMs)
+            if (appended.isNotEmpty()) {
+                out.addAll(appended)
                 out.sortBy { it.timestampMs }
             }
             out

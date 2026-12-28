@@ -214,8 +214,8 @@ class MeetingMergeTest {
     }
 
     /**
-     * A screen out of sight, with an edit that could not be stored: what was
-     * stored meanwhile is newer, an accepted accuracy check say, which also
+     * A screen that ends with an edit that could not be stored: what was
+     * stored meanwhile stays, an accepted accuracy check say, which itself
      * ends that screen. Its last save put the old lines back over it.
      */
     @Test
