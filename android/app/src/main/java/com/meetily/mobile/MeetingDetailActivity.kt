@@ -1954,6 +1954,10 @@ class MeetingDetailActivity : AppCompatActivity() {
         loadModel?.load?.detach(loadListener)
         // A rotation hands an unrecorded photo on in the saved state.
         if (isFinishing && !isChangingConfigurations && loadGate.isLoading) recordPhotoUnread()
+        // The last chance for an edit that could not be stored: a screen
+        // turned or ended while it was out of sight gets no onPause for it.
+        // After a turn, the next one reads the file behind this save.
+        saveAgain()
         playerHandler.removeCallbacks(playerTick)
         pendingPlayerAction = null
         MeetingPlayback.detach(playbackListener)
@@ -2832,6 +2836,8 @@ class MeetingDetailActivity : AppCompatActivity() {
 
     private fun offerSpeakerSuggestions() {
         val m = meeting ?: return
+        // The names typed so far: applying writes the field anew.
+        saveEdits()
         // A run of an earlier version kept the names as the model wrote them.
         val staged = LlmClient.plainSpeakers(
             com.meetily.mobile.data.SpeakerSuggestions.load(this, m.id),

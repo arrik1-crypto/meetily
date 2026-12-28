@@ -173,6 +173,25 @@ class UnsavedEditsTest {
         assertTrue("$steps", steps.first() >= 0 && steps == steps.sorted())
     }
 
+    /** Turned, or ended by Android or another screen, while it is out of sight: no onPause tells it. */
+    @Test
+    fun aScreenThatEndsOutOfSightAsksOnceMoreToo() {
+        assertTrue("\n        saveAgain()\n" in body("    override fun onDestroy() {"))
+    }
+
+    /** Both write the field anew from the list, so what was typed goes into the list first. */
+    @Test
+    fun namesThatWereTypedAreTakenInBeforeTheirFieldIsWrittenAnew() {
+        for (start in listOf("    private fun assignSpeaker(", "    private fun offerSpeakerSuggestions() {")) {
+            val code = body(start)
+            val saved = code.indexOf("\n        saveEdits()\n")
+            assertTrue("$start $saved", saved >= 0 && saved < code.indexOf("m.attendees"))
+        }
+        // Everywhere else it shows a meeting that was just read, or takes
+        // over names only where none were typed (adoptSynced).
+        assertEquals(4, screen.split("attendeesInput.setText(").size - 1)
+    }
+
     /** Remove audio says itself that it could not be stored: one failure, one message. */
     @Test
     fun aRemovalOfAudioSpeaksForItself() {

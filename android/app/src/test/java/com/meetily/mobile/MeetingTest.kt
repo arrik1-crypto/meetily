@@ -114,6 +114,16 @@ class MeetingTest {
         assertTrue(Meeting.namesEdited(emptyList(), "Ann"))
         assertFalse(Meeting.namesEdited(listOf("Ann", "Bob"), "Ann; Bob"))
         assertTrue(Meeting.namesEdited(listOf("Ann", "Bob"), "Bob, Ann"))
+        // One that is there twice, as a backup can bring it: only taking one
+        // of them out is an edit.
+        assertFalse(Meeting.namesEdited(listOf("Ann", "Ann"), "Ann, Ann"))
+        assertTrue(Meeting.namesEdited(listOf("Ann", "Ann"), "Ann"))
+        // Typed twice, it is stored once. The field shows both until the
+        // page is opened again, and nothing is left to store.
+        assertFalse(Meeting.namesEdited(Meeting.parseAttendees("Ann, Bob, Ann"), "Ann, Bob, Ann"))
+        assertFalse(
+            Meeting.namesEdited(Meeting.parseAttendees("Smith, John, John"), "Smith, John, John")
+        )
     }
 
     @Test

@@ -472,20 +472,21 @@ data class Meeting(
         }
 
         fun parseAttendees(input: String): MutableList<String> =
-            input.split(',', ';', '\n')
-                .map { it.trim() }
-                .filter { it.isNotBlank() }
-                .distinct()
-                .toMutableList()
+            typedNames(input).distinct().toMutableList()
+
+        private fun typedNames(input: String): List<String> =
+            input.split(',', ';', '\n').map { it.trim() }.filter { it.isNotBlank() }
 
         /**
          * Whether a field that showed [names], as [attendeesText] writes
-         * them, holds others by now. Both are read the same way: a name with
-         * a comma in it (from a caption file) comes back from the field as
-         * two, which is no edit.
+         * them, holds others by now. No edit: what it would be read as is
+         * [names] already, or it still has what it showed. That can read
+         * differently: a name with a comma in it (from a caption file) comes
+         * back as two, and one that is there twice as one.
          */
         fun namesEdited(names: List<String>, field: String): Boolean =
-            parseAttendees(field) != parseAttendees(names.joinToString(", "))
+            parseAttendees(field) != names &&
+                typedNames(field) != typedNames(names.joinToString(", "))
 
         fun fromJson(obj: JSONObject): Meeting {
             val meeting = Meeting(
