@@ -112,8 +112,11 @@ object ModelLicences {
         // WeSpeaker's docs/pretrained.md: VoxCeleb models follow the
         // dataset's CC BY 4.0.
         put("resnet34-en", Licence.CC_BY_4)
+        put("resnet34-en-v2", Licence.CC_BY_4)
         put("resnet293-en", Licence.CC_BY_4)
+        put("resnet293-en-v2", Licence.CC_BY_4)
         put("resnet152-en", Licence.CC_BY_4)
+        put("resnet152-en-v2", Licence.CC_BY_4)
         put("titanet-large-en", Licence.SEE_MODEL_PAGE)
         put("titanet-en", Licence.SEE_MODEL_PAGE)
         // 3D-Speaker's README: "released under the Apache License 2.0".

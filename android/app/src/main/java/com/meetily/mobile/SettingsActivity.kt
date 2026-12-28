@@ -2351,6 +2351,9 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun updateDiarizeSection() {
         diarizeSection.visibility = if (diarizeSwitch.isChecked) View.VISIBLE else View.GONE
+        // Not left to the app's start alone: that runs on another thread,
+        // and the legacy model's file may have been deleted here since.
+        DiarizationModels.retireLegacySelection(this)
         val model = DiarizationModels.byKey(settings.diarizationModel)
         diarizeModelStatus.text = withPendingNote(
             ModelDownloadService.KIND_DIARIZE,
@@ -2839,15 +2842,19 @@ class SettingsActivity : AppCompatActivity() {
                         downloaded = DiarizationModels.isDownloaded(this, model),
                         selected = settings.diarizationModel == model.key,
                         licence = ModelTerms.pickerLine(this, model.key),
-                        fit = DeviceProbe.verdict(this, model.fitNeed)
+                        fit = DeviceProbe.verdict(this, model.fitNeed),
+                        replaced = model.legacy
                     )
                 }
             },
             onPick = { key ->
                 val model = DiarizationModels.byKey(key)
-                val profiles =
-                    if (model.key == settings.diarizationModel) emptyList()
-                    else VoiceProfileStore.load(this)
+                val profiles = DiarizationModels.leftBehind(
+                    VoiceProfileStore.load(this),
+                    model.key,
+                    inUse = model.key == settings.diarizationModel &&
+                        DiarizationModels.isDownloaded(this, model)
+                )
                 if (profiles.isEmpty()) {
                     applyDiarizeModelPick(model)
                 } else {
@@ -3048,8 +3055,9 @@ class SettingsActivity : AppCompatActivity() {
     /**
      * After deleting the live selection, fall back to another downloaded
      * model of the same kind if there is one. With none left the setting is
-     * left alone; its status line then reads "not downloaded yet", and every
-     * consumer checks the file before treating it as ready.
+     * left alone here (updateDiarizeSection moves that of a replaced speaker
+     * model on to its successor); its status line then reads "not downloaded
+     * yet", and every consumer checks the file before treating it as ready.
      */
     private fun reselectAfterDelete(kind: String, deletedKey: String, downloaded: List<String>) {
         val next = PendingModelSelection.replacementAfterDelete(deletedKey, downloaded) ?: return

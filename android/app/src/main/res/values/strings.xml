@@ -56,6 +56,8 @@
     <string name="setting_diarize">Auto-detect speakers (experimental)</string>
     <string name="setting_diarize_desc">Analyzes each Whisper segment\'s voice on-device and groups segments by speaker. Unnamed voices show as "Speaker 1", "Speaker 2"… — tap any segment to name a speaker everywhere at once. Requires a one-time speaker-model download and only works with the Whisper engine.</string>
     <string name="diarize_manage">Speaker models…</string>
+    <!-- Shown after "Download failed: " (model_download_failed). -->
+    <string name="diarize_model_replaced">That file is no longer offered. Pick the newer model in the list</string>
     <string name="speaker_cluster_label">Speaker %1$d</string>
     <string name="rename_cluster_fmt">Name %1$s everywhere…</string>
 
@@ -468,7 +470,7 @@
     <string name="voice_save_failed">Couldn\'t save the voiceprint from this audio.</string>
     <string name="voice_switch_title">Switch speaker model?</string>
     <string name="voice_switch_intro">Voiceprints are tied to the speaker model that created them, so they don\'t carry over on their own.</string>
-    <string name="voice_switch_auto">%1$d of %2$d saved voices include stored enrollment audio and will convert to the new model automatically on the next recording or import.</string>
+    <string name="voice_switch_auto">%1$d of %2$d saved voices made with another model include stored enrollment audio and will convert to the new model automatically on the next recording or import.</string>
     <string name="voice_switch_reenroll">%1$d saved voice(s) have no stored audio and won\'t be recognized under the new model — re-enroll them in Settings → Voice profiles, or tag their lines in a meeting that kept its audio.</string>
     <string name="voice_switch_go">Switch model</string>
 
@@ -675,7 +677,9 @@
     <string name="model_delete">Delete</string>
     <string name="delete_model_title">Delete model?</string>
     <string name="delete_model_body">Remove “%1$s” from this device? You can download it again anytime.</string>
+    <string name="delete_replaced_model_body">Remove “%1$s” from this device? You can\'t download it again, only the newer model that replaced it.</string>
     <string name="delete_all_models_body">Remove every downloaded model in this list from the device? They can be downloaded again anytime.</string>
+    <string name="delete_all_replaced_body">Remove every downloaded model in this list from the device? They can be downloaded again anytime, except any that a newer model has replaced.</string>
     <string name="model_card_meta">%1$d MB · %2$s · %3$s</string>
     <string name="model_lang_en">English</string>
     <string name="model_lang_multi">Multilingual</string>
