@@ -491,10 +491,11 @@ class AppSettings(context: Context) {
 
     /**
      * The speaker model's key. The default stays the old key of the
-     * recommended model: an install that downloaded it and never picked one
-     * has no stored value, and must keep the file its voices were saved with.
-     * Where that file is not on the phone, the setting moves on to the
-     * current key (DiarizationModels.retireLegacySelection).
+     * recommended model. Every pick stores its key, so this matters only
+     * where the settings were lost and the file is still on the phone: it
+     * must name the file the voices were saved with. Where that file is not
+     * on the phone, the setting moves on to the current key
+     * (DiarizationModels.retireLegacySelection).
      */
     var diarizationModel: String
         get() = prefs.getString("diarization_model", "resnet34-en") ?: "resnet34-en"

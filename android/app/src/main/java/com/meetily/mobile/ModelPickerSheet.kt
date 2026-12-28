@@ -6,6 +6,7 @@ import android.view.View
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.card.MaterialCardView
@@ -41,10 +42,11 @@ object ModelPickerSheet {
          */
         val active: Boolean = selected && downloaded,
         /**
-         * A newer model replaced it and it is no longer offered, so once
-         * deleted it cannot be downloaded again: the delete questions say so.
+         * For a model that a newer one replaced and that is no longer
+         * offered: the text of its delete question, which says that it
+         * cannot be downloaded again. Null for every other model.
          */
-        val replaced: Boolean = false
+        @StringRes val replacedBody: Int? = null
     )
 
     /**
@@ -133,8 +135,7 @@ object ModelPickerSheet {
                             .setTitle(R.string.delete_model_title)
                             .setMessage(
                                 context.getString(
-                                    if (entry.replaced) R.string.delete_replaced_model_body
-                                    else R.string.delete_model_body,
+                                    entry.replacedBody ?: R.string.delete_model_body,
                                     entry.title
                                 )
                             )
@@ -158,7 +159,7 @@ object ModelPickerSheet {
                 AlertDialog.Builder(context)
                     .setTitle(R.string.delete_model_title)
                     .setMessage(
-                        if (entriesProvider().any { it.replaced }) R.string.delete_all_replaced_body
+                        if (entriesProvider().any { it.replacedBody != null }) R.string.delete_all_replaced_body
                         else R.string.delete_all_models_body
                     )
                     .setPositiveButton(R.string.model_delete) { _, _ ->

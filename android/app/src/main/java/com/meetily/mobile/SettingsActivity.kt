@@ -2441,7 +2441,10 @@ class SettingsActivity : AppCompatActivity() {
                         fit = DeviceProbe.verdict(
                             this,
                             com.meetily.mobile.whisper.TranscriptionModels.fitNeedOrNull(key)
-                        )
+                        ),
+                        replacedBody = R.string.delete_replaced_model_body.takeIf {
+                            com.meetily.mobile.whisper.NemoModels.byKeyOrNull(key)?.legacy == true
+                        }
                     )
                 }
             },
@@ -2895,7 +2898,7 @@ class SettingsActivity : AppCompatActivity() {
                         selected = settings.diarizationModel == model.key,
                         licence = ModelTerms.pickerLine(this, model.key),
                         fit = DeviceProbe.verdict(this, model.fitNeed),
-                        replaced = model.legacy
+                        replacedBody = R.string.delete_replaced_speaker_model_body.takeIf { model.legacy }
                     )
                 }
             },

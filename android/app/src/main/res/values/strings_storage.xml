@@ -43,7 +43,7 @@
     <string name="storage_delete_unused">Delete unused models</string>
     <string name="storage_delete_unused_title">Delete unused models?</string>
     <!-- %1$s the total size, %2$s one line per model (storage_model_line). -->
-    <string name="storage_delete_unused_message">These models are downloaded but not selected for transcription, speaker ID or on-device AI, and no queued job or unfinished transcript needs them. Deleting them frees %1$s. Your meetings are not affected, and you can download them again from Settings, except any that a newer model has replaced.\n\n%2$s</string>
+    <string name="storage_delete_unused_message">These models are downloaded but not selected for transcription, speaker ID or on-device AI, and no queued job or unfinished transcript needs them. Deleting them frees %1$s. Your meetings are not affected. To use one again you would have to download it in Settings, which isn\'t possible for any that a newer model has replaced.\n\n%2$s</string>
     <!-- %1$s a model name, %2$s its size. -->
     <string name="storage_model_line">• %1$s (%2$s)</string>
     <plurals name="storage_models_deleted">

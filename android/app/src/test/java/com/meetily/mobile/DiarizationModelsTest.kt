@@ -3,6 +3,7 @@ package com.meetily.mobile
 import android.content.Context
 import android.content.ContextWrapper
 import com.meetily.mobile.data.AppSettings
+import com.meetily.mobile.data.StorageUsage
 import com.meetily.mobile.whisper.DiarizationModel
 import com.meetily.mobile.whisper.DiarizationModels
 import com.meetily.mobile.whisper.VoiceProfile
@@ -173,6 +174,7 @@ class DiarizationModelsTest {
         val context = object : ContextWrapper(null) {
             override fun getApplicationContext(): Context = this
             override fun getFilesDir(): File = files
+            override fun getCacheDir(): File = File(files, "cache").apply { mkdirs() }
             override fun getSharedPreferences(name: String, mode: Int) = settings.getSharedPreferences(name, mode)
         }
         for (key in models) {
@@ -212,8 +214,9 @@ class DiarizationModelsTest {
 
     @Test
     fun aPhoneWithTheFileKeepsIt() {
-        // The default, downloaded and never chosen by hand, has no stored
-        // value: it must still name the file the voices were saved with.
+        // The default is all that is left where the settings were lost and
+        // the file was not: it must still name the file the voices were
+        // saved with.
         assertEquals("resnet34-en", selectionAfter(phone("resnet34-en")))
         for (pair in reKeyed) {
             val phone = phone(pair.old)
@@ -339,6 +342,7 @@ class DiarizationModelsTest {
         assertTrue(pick, "val convertible = profiles.count { VoiceProfileStore.hasStoredAudio(this, it.name) }" in pick)
         assertTrue(pick, "val manual = profiles.size - convertible" in pick)
         assertTrue(pick, "getString( R.string.voice_switch_auto, convertible, profiles.size )" in pick)
+        assertTrue(pick, "if (manual > 0) { append(\"\\n\\n\") append(getString(R.string.voice_switch_reenroll, manual)) }" in pick)
         assertTrue(text("voice_switch_auto"), "of %2\$d saved voices made with another model" in text("voice_switch_auto"))
         // The other way to the pick is the button of the question.
         assertEquals(pick, 3, pick.split("applyDiarizeModelPick(model)").size)
@@ -346,24 +350,66 @@ class DiarizationModelsTest {
     }
 
     @Test
+    fun theListShowsAnEarlierDownloadAndADeleteFallsBackToOne() {
+        val list = squash(body(source("SettingsActivity.kt"), "    private fun showDiarizeModelDialog() {\n"))
+        assertTrue(list, "entriesProvider = { DiarizationModels.offered(this).map { model ->" in list)
+        assertTrue(list, "DiarizationModels.ALL .filter { DiarizationModels.isDownloaded(this, it) } .map { it.key }" in list)
+    }
+
+    @Test
+    fun storageListsAnEarlierDownloadButNeverTheModelInUse() {
+        for (old in DiarizationModels.ALL.filter { it.legacy }) {
+            val phone = phone(old.key, old.successor!!)
+            fun unused() = StorageUsage.unusedModels(StorageScan.modelsOnDisk(phone), StorageScan.modelsInUse(phone))
+                .map { it.key }
+            AppSettings(phone).diarizationModel = old.successor!!
+            assertEquals(listOf(old.key), unused())
+            // Deleted there, it could not be downloaded again.
+            AppSettings(phone).diarizationModel = old.key
+            assertEquals(listOf(old.successor), unused())
+        }
+    }
+
+    @Test
     fun deletingAnEarlierDownloadPromisesNoOther() {
-        val list = body(source("SettingsActivity.kt"), "    private fun showDiarizeModelDialog() {\n")
-        assertTrue(list, "replaced = model.legacy\n" in list)
-        // Lists that do not say it keep the question they had.
-        assertFalse(ModelPickerSheet.Entry("key", "name", "meta", downloaded = true, selected = false).replaced)
-        val sheet = squash(source("ModelPickerSheet.kt"))
+        val settings = source("SettingsActivity.kt")
+        val speakers = body(settings, "    private fun showDiarizeModelDialog() {\n")
         assertTrue(
-            sheet,
-            "if (entry.replaced) R.string.delete_replaced_model_body else R.string.delete_model_body, entry.title" in sheet
+            speakers,
+            "replacedBody = R.string.delete_replaced_speaker_model_body.takeIf { model.legacy }\n" in speakers
         )
+        // A transcription model may be an earlier one as well (NemoModels).
+        val transcription = squash(body(settings, "    private fun showModelDialog() {\n"))
+        assertTrue(
+            transcription,
+            "replacedBody = R.string.delete_replaced_model_body.takeIf { " +
+                "com.meetily.mobile.whisper.NemoModels.byKeyOrNull(key)?.legacy == true }" in transcription
+        )
+        // Every other model, and every other list, has the usual question.
+        assertNull(ModelPickerSheet.Entry("key", "name", "meta", downloaded = true, selected = false).replacedBody)
+        val sheet = squash(source("ModelPickerSheet.kt"))
+        assertTrue(sheet, "getString( entry.replacedBody ?: R.string.delete_model_body, entry.title )" in sheet)
         assertTrue(
             sheet,
-            "if (entriesProvider().any { it.replaced }) R.string.delete_all_replaced_body " +
+            "if (entriesProvider().any { it.replacedBody != null }) R.string.delete_all_replaced_body " +
                 "else R.string.delete_all_models_body" in sheet
         )
+        for (name in listOf("delete_replaced_model_body", "delete_replaced_speaker_model_body")) {
+            assertTrue(text(name), "You can\\'t download it again, only the newer model" in text(name))
+        }
         // Storage's question can be about such a file as well.
-        for (name in listOf("delete_replaced_model_body", "delete_all_replaced_body", "storage_delete_unused_message")) {
-            assertTrue(text(name), Regex("(only|except) [a-z ]*newer model").containsMatchIn(text(name)))
+        for (name in listOf("delete_all_replaced_body", "storage_delete_unused_message")) {
+            assertTrue(text(name), "which isn\\'t possible for any that a newer model has replaced." in text(name))
+        }
+        // Voices saved with a speaker model are lost to it as well.
+        assertTrue("only if they have stored audio" in text("delete_replaced_speaker_model_body"))
+        // A publisher may replace a file at any time, so none is promised
+        // for later (ModelIntegrity).
+        for (name in listOf("delete_model_body", "delete_all_models_body") + listOf(
+            "delete_replaced_model_body", "delete_replaced_speaker_model_body",
+            "delete_all_replaced_body", "storage_delete_unused_message"
+        )) {
+            assertFalse(text(name), "anytime" in text(name) || "any time" in text(name))
         }
     }
 
