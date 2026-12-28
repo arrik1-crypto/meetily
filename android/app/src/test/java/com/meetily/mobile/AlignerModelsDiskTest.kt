@@ -117,7 +117,7 @@ class AlignerModelsDiskTest {
     fun theStandInUnpacksAndItsArchiveGoes() {
         val archive = placeArchive()
         val progress = mutableListOf<Int>()
-        AlignerModels.download(root, model, { progress += it }, transport = offline)
+        AlignerModels.download(root, model, { progress += it }, { false }, offline)
         assertTrue(AlignerModels.isDownloaded(root, model))
         assertFalse(archive.exists())
         assertFalse(AlignerModels.hasKeptArchive(root, model))
@@ -176,7 +176,7 @@ class AlignerModelsDiskTest {
         unpackFailing { File(it, "lexicon.txt").mkdirs() }
         assertTrue(AlignerModels.hasKeptArchive(root, model))
         val progress = mutableListOf<Int>()
-        AlignerModels.download(root, model, { progress += it }, transport = offline)
+        AlignerModels.download(root, model, { progress += it }, { false }, offline)
         assertTrue(AlignerModels.isDownloaded(root, model))
         assertFalse(archive.exists())
         assertFalse(AlignerModels.hasKeptArchive(root, model))
@@ -192,7 +192,7 @@ class AlignerModelsDiskTest {
         val damaged = standIn().let { it.copyOf(it.size - 24) }
         val archive = placeArchive(damaged)
         val failed = try {
-            AlignerModels.download(root, model.copy(sha256 = sha256(damaged)), {}, transport = offline)
+            AlignerModels.download(root, model.copy(sha256 = sha256(damaged)), {}, { false }, offline)
             null
         } catch (e: IOException) {
             e
@@ -208,7 +208,7 @@ class AlignerModelsDiskTest {
     fun aKeptDownloadThatIsNotThePinnedOneIsFetchedAgain() {
         // It would unpack, as it does where it is the pinned one.
         val archive = placeArchive(anotherUpload())
-        AlignerModels.download(root, model.copy(sha256 = sha256(anotherUpload())), {}, transport = offline)
+        AlignerModels.download(root, model.copy(sha256 = sha256(anotherUpload())), {}, { false }, offline)
         assertTrue(AlignerModels.isDownloaded(root, model))
         AlignerModels.delete(root, model)
 
@@ -218,7 +218,7 @@ class AlignerModelsDiskTest {
         // Gone before the first byte arrives: the space check asked only
         // for the unpacked files.
         val release = Release(standIn()) { assertFalse(archive.exists()) }
-        AlignerModels.download(root, model, { progress += it }, transport = release)
+        AlignerModels.download(root, model, { progress += it }, { false }, release)
         assertEquals(listOf(model.url), release.asked)
         assertTrue(AlignerModels.isDownloaded(root, model))
         assertFalse(archive.exists())
@@ -231,7 +231,7 @@ class AlignerModelsDiskTest {
         placeArchive(anotherUpload())
         val gone = RangeTransport { _, _ -> throw IOException("no connection") }
         try {
-            AlignerModels.download(root, model, {}, transport = gone)
+            AlignerModels.download(root, model, {}, { false }, gone)
             fail("unpacked another upload")
         } catch (e: IOException) {
             assertEquals("no connection", e.message)
@@ -247,7 +247,7 @@ class AlignerModelsDiskTest {
     fun aDownloadThatIsNotThePinnedOneIsNeverUnpacked() {
         // Upstream has replaced the archive since this Recap was released.
         try {
-            AlignerModels.download(root, model, {}, transport = Release(anotherUpload()))
+            AlignerModels.download(root, model, {}, { false }, Release(anotherUpload()))
             fail("unpacked another upload")
         } catch (_: ModelIntegrity.MismatchException) {
         }
@@ -276,7 +276,7 @@ class AlignerModelsDiskTest {
     fun anUnpackedModelIsNotComparedWithAnything() {
         // Of an earlier upload, with a stray archive of another beside it.
         placeArchive()
-        AlignerModels.download(root, model, {}, transport = offline)
+        AlignerModels.download(root, model, {}, { false }, offline)
         val stray = placeArchive(anotherUpload())
         val lexicon = File(File(root, model.dirName), "lexicon.txt").apply { appendText("AN EARLIER ONE\n") }
         val before = lexicon.readBytes()
@@ -302,7 +302,7 @@ class AlignerModelsDiskTest {
     @Test
     fun theSweepLeavesAnUnpackedModelAndTakesAnArchiveBesideIt() {
         placeArchive()
-        AlignerModels.download(root, model, {}, transport = offline)
+        AlignerModels.download(root, model, {}, { false }, offline)
         assertTrue(AlignerModels.isDownloaded(root, model))
         val stray = File(root, model.fileName).apply { writeBytes(byteArrayOf(1, 2, 3)) }
         File(staging, "lexicon.txt").apply { parentFile!!.mkdirs() }.writeText("left by a dead process")

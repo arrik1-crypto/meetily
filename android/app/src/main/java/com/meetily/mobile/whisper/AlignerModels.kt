@@ -238,7 +238,7 @@ object AlignerModels {
         root: File,
         model: AlignerModel,
         onProgress: (Int) -> Unit,
-        cancelled: () -> Boolean = { false },
+        cancelled: () -> Boolean,
         transport: RangeTransport = HttpRangeTransport
     ) {
         if (isDownloaded(root, model)) {

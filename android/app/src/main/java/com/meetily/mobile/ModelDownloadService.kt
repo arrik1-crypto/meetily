@@ -606,6 +606,8 @@ class ModelDownloadService : Service() {
             } else {
                 builder.setContentTitle(getString(R.string.download_failed_notif, name))
                     .setContentText(error)
+                    // One line would cut off what to do about it.
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(error))
             }
         } else {
             // Queued batch: one summary with a line per model.

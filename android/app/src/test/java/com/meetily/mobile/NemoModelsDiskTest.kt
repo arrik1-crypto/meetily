@@ -128,7 +128,7 @@ class NemoModelsDiskTest {
                 assertEquals(setOf(decoder, "$decoder.ok", tokens, "$tokens.ok"), onDisk().keys)
             }
         }
-        NemoModels.download(dir, model, { progress += it }, transport = hub)
+        NemoModels.download(dir, model, { progress += it }, { false }, hub)
         assertEquals(listOf(encoder, joiner), hub.asked)
         assertEquals(finished("pinned"), onDisk())
         assertEquals(100, progress.last())
@@ -142,14 +142,14 @@ class NemoModelsDiskTest {
         // A tiny file counts as complete by being there.
         place("earlier", tokens, sidecar = false)
         val hub = Hub()
-        NemoModels.download(dir, model, {}, transport = hub)
+        NemoModels.download(dir, model, {}, { false }, hub)
         assertEquals(listOf(encoder, decoder, joiner, tokens), hub.asked)
         assertEquals(finished("pinned"), onDisk())
 
         assertTrue(File(dir, encoder).delete())
         assertTrue(File(dir, "$tokens.ok").delete())
         val again = Hub()
-        NemoModels.download(dir, model, {}, transport = again)
+        NemoModels.download(dir, model, {}, { false }, again)
         assertEquals("the pinned one stays", listOf(encoder), again.asked)
     }
 
@@ -178,7 +178,7 @@ class NemoModelsDiskTest {
         val before = onDisk()
         val hub = Hub("later")
         try {
-            NemoModels.download(dir, model, {}, transport = hub)
+            NemoModels.download(dir, model, {}, { false }, hub)
             fail("took a file of another upload")
         } catch (_: ModelIntegrity.MismatchException) {
         }
@@ -190,7 +190,7 @@ class NemoModelsDiskTest {
     fun aFileGoneFromItsPinnedCommitIsLookedForNowhereElse() {
         val hub = Hub(answer = 404)
         try {
-            NemoModels.download(dir, model, {}, transport = hub)
+            NemoModels.download(dir, model, {}, { false }, hub)
             fail("finished without the file")
         } catch (e: IOException) {
             assertEquals("HTTP 404 while downloading $encoder", e.message)

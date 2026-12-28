@@ -105,7 +105,8 @@ class ModelHashesScriptTest {
     /**
      * The script's table and status when upstream has [replaced] files:
      * "hub" on Hugging Face's main branches, "github" in the releases, whose
-     * files may also be "unreadable" (too large to hash).
+     * files may also be "unreadable" (too large to hash). With "refused",
+     * Hugging Face answers nothing.
      */
     private fun table(replaced: String, vararg args: String): Run = run(
         """
@@ -114,6 +115,8 @@ class ModelHashesScriptTest {
         other = "f" * 64
 
         def hub(repo, commit, directory):
+            if replaced == "refused":
+                raise OSError("HTTP Error 429: Too Many Requests")
             at = "https://huggingface.co/%s/resolve/main/" % repo
             moved = commit == "main" and replaced == "hub"
             return {url[len(at):]: {"lfs": {"oid": other if moved else sha, "size": 1}}
@@ -158,6 +161,39 @@ class ModelHashesScriptTest {
         assertEquals(unread.out + unread.err, 0, unread.status)
         assertTrue(unread.out, unread.rows("not checked") > 0)
         assertEquals(unread.out, 0, unread.rows("MISMATCH"))
+    }
+
+    @Test
+    fun aLookupThatFailsIsNotTakenForAMatch() {
+        val pinned = LocalLlmModels.ALL.size + WhisperModels.ALL.size + NemoModels.ALL.sumOf { it.files.size }
+        for (args in listOf(emptyArray(), arrayOf("--latest"))) {
+            val refused = table("refused", *args)
+            assertEquals(refused.out + refused.err, 1, refused.status)
+            assertEquals(refused.out, pinned, refused.rows("not checked"))
+            assertTrue(refused.out, refused.rows("ok") > 0)
+            assertEquals(refused.out, 0, refused.rows("MISMATCH") + refused.rows("CHANGED"))
+            assertTrue(refused.err, "$pinned lookup(s) failed" in refused.err)
+        }
+    }
+
+    /** Its workflow runs it for every change that can move a pin. */
+    @Test
+    fun aChangedCatalogueStartsTheComparison() {
+        val workflow = File(scripts, "../../.github/workflows/model-hashes.yml").readText()
+        val paths = workflow.substringAfter("    paths:\n", "").substringBefore("\n  workflow_dispatch:")
+            .lines().map { it.trim() }.filter { it.startsWith("- ") }.map { it.removePrefix("- ").trim('\'') }
+        assertTrue("$paths", "android/scripts/model_hashes.py" in paths)
+        val glob = paths.single { "Models.kt" in it }
+        val catalogues = run("print(*m.CATALOGUES, sep='\\n')")
+        assertEquals(catalogues.err, 0, catalogues.status)
+        for (name in catalogues.out.trim().lines()) {
+            assertTrue("$name: $glob", name.endsWith("Models.kt"))
+            // GitHub's ** stands for any number of directories, its * for a name.
+            val pattern = glob.split("**/").joinToString("(?:.*/)?") { part ->
+                part.split("*").joinToString("[^/]*") { Regex.escape(it) }
+            }
+            assertTrue("$name: $glob", Regex(pattern).matches("android/app/src/main/java/com/meetily/mobile/$name"))
+        }
     }
 
     @Test

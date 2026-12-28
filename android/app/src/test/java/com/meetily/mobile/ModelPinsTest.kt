@@ -103,11 +103,24 @@ class ModelPinsTest {
 
     @Test
     fun theTextFitsAPopUpAndSaysWhatToDo() {
-        // Android 12 and later cut a pop-up after two lines, about 90 characters.
-        val shown = String.format(text("model_download_failed"), text("download_error_changed"))
-        assertTrue("${shown.length}: $shown", shown.length <= 90)
-        for (part in listOf("Not the file Recap expects", "deleted", "Update Recap", "try again")) {
-            assertTrue(shown, part in shown)
+        // Android 12 and later cut a pop-up after two lines, about 75
+        // characters at the usual text size.
+        for (name in listOf("download_error_changed", "diarize_model_replaced")) {
+            val shown = String.format(text("model_download_failed"), text(name))
+            assertTrue("${shown.length}: $shown", shown.length <= 75)
         }
+        for (part in listOf("Not the file Recap expects", "Update Recap", "try again")) {
+            assertTrue(part, part in text("download_error_changed"))
+        }
+        assertTrue("Pick the newer model" in text("diarize_model_replaced"))
+    }
+
+    /** The notification has one line for it until it is opened: that shows all of it. */
+    @Test
+    fun theNotificationShowsAllOfAnError() {
+        val post = source("ModelDownloadService.kt")
+            .substringAfter("private fun postCompletionNotification() {", "").substringBefore("\n    }\n")
+        assertTrue(post, ".setContentText(error)" in post)
+        assertTrue(post, ".setStyle(NotificationCompat.BigTextStyle().bigText(error))" in post)
     }
 }

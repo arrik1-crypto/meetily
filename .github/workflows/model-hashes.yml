@@ -8,6 +8,8 @@ on:
   push:
     branches: ['**']
     paths:
+      # Where the revisions and hashes are pinned.
+      - 'android/app/src/main/java/com/meetily/mobile/**/*Models.kt'
       - 'android/scripts/model_hashes.py'
       - '.github/workflows/model-hashes.yml'
   workflow_dispatch:

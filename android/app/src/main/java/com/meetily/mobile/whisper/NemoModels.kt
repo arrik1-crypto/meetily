@@ -381,7 +381,7 @@ object NemoModels {
         dir: File,
         model: NemoModel,
         onProgress: (Int) -> Unit,
-        cancelled: () -> Boolean = { false },
+        cancelled: () -> Boolean,
         transport: RangeTransport = HttpRangeTransport
     ) {
         val kept = keptFiles(dir, model, cancelled)
