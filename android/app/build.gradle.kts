@@ -47,8 +47,8 @@ android {
         // OnBackPressedDispatcher here), and screenOrientation is ignored on
         // displays 600dp and wider (see RecordingStartStage).
         targetSdk = 36
-        versionCode = 121
-        versionName = "3.25.0-beta2"
+        versionCode = 122
+        versionName = "3.25.0-beta3"
         // The commit a CI build is made from, named after the version in crash,
         // bug and AI reports (diag/BuildStamp.kt): two builds can carry the
         // same version. Empty without GITHUB_SHA, as in a local build.
