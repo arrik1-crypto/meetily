@@ -1890,8 +1890,8 @@ Work through it before the first targetSdk 36 upload to any track.
 - [ ] Run CI on the 3.25.0-beta3 release commit. Its run, commit, date,
   and the size, SHA-256 and manifest of its APK: to be filled in after the
   CI build. Read in it: `testReleaseUnitTest` (every JVM test passes; the
-  log prints no count, locally there are 2,803 at the bump, up from 2,715
-  at 3.25.0-beta2); "Check engine source archives" says "matches the
+  log prints no count, locally there are 2,823, up from 2,715 at
+  3.25.0-beta2); "Check engine source archives" says "matches the
   recorded SHA-256" for both engines, and the pair step prints the same
   three lines as before; no native code, layout or library changed, so the
   export check passes with the same 18 `Java_` names per library; the
@@ -4055,10 +4055,11 @@ says what it costs.
   recording. "Delete recording" removes it; "Keep it" makes it an ordinary
   recording, which is not asked about again; Back deletes nothing, and the
   next accepted check asks again. Nothing is asked, and the recording stays,
-  with "Keep meeting audio" on again, and when the user took nothing of what
-  the check heard after the transcript's last line: the transcript then
-  still stops there, and Continue transcription goes on from there
-  (`7364083`, `8dbc1f8`, `bce8ebe`).
+  with "Keep meeting audio" on again, and when the check heard more past the
+  point where the transcription had stopped, but the user accepted none of
+  the differences about that part alone: the transcript then still stops
+  there, and Continue transcription goes on from there (`7364083`,
+  `8dbc1f8`, `bce8ebe`, `8b4dfcb`).
 - [ ] Known limits of 3.25.0-beta2, accepted for the beta, and the same in
   3.25.0-beta3: whoever uses a plain-http AI server with an IPv6 address,
   or one outside the phone's own network that is reached through a router,
@@ -4095,16 +4096,18 @@ says what it costs.
   selected model is already on the phone, no question comes that would say
   so, and they have to be saved again. (3) With "Keep meeting audio" off, a
   recording that was to go is asked about only after an accepted accuracy
-  check: not after one without differences, not after one of which nothing
-  was taken after the transcript's last line, not after one accepted before
-  this release, not after Remove a passage, and not after a first transcript
-  or a continuation that ends with a warning. ⋮ → Remove audio (keep
-  transcript) removes it then. (4) A change made on a meeting's page while
-  the phone is full, or short of memory, is held only by the open page. It
-  is lost when there is still no room as the page is closed, turned or
-  ended, and Recap says so. It is lost without a word when Android ends
-  Recap while it is in the background, and when the answer to a question
-  asked on the page cannot be stored after the user has left it.
+  check with which its transcript is complete: not after one without
+  differences, not after one accepted before this release, not after Remove a
+  passage, and not after a first transcript or a continuation that ends with a
+  warning. ⋮ → Remove audio (keep transcript) removes it then. (4) A change
+  made on a meeting's page while the phone is full, or short of memory, is
+  held only by the open page. It is lost when there is still no room as the
+  page is closed, turned or ended, and Recap says so. It is lost without a
+  word when Android ends Recap while it is in the background, when the answer
+  to a question asked on the page cannot be stored after the user has left it,
+  and when the same part of the meeting was stored anew before the page's last
+  try, as an accepted accuracy check does with the transcript: what was stored
+  then stays.
 - [ ] Follow-up (3.25.0-beta3, app lock on Android 10): androidx.biometric
   1.4.0 is stable since 2 December 2026 and handles both Android 10 cases
   itself: a phone without fingerprint or face hardware, and a prompt that
