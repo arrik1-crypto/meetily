@@ -228,9 +228,9 @@ object AudioRemoval {
     /**
      * Clears the audio reference of [meetingId] when [wanted] says so for the
      * stored meeting (and its resume point when [clearResume]), then deletes
-     * the files; the bytes freed with REMOVED. The removal is noted on disk
-     * inside the store's lock, before the save that clears the reference
-     * ([willRemove]), and the note goes once the files have. Worker threads
+     * the files; the bytes freed with REMOVED. The removal is noted
+     * ([willRemove]) inside the store's lock, before the save that clears
+     * the reference, and the note goes once the files have. Worker threads
      * only.
      */
     @WorkerThread
@@ -304,8 +304,11 @@ object AudioRemoval {
         synchronized(journalLock) { journal(context).getStringSet(KEY_PENDING, emptySet()).orEmpty().toSet() }
 
     /**
-     * Notes, on disk before it returns, that the recording [audio] is about
-     * to lose its reference and then its files. Worker threads only.
+     * Notes that the recording [audio] is about to lose its reference and
+     * then its files. On disk before it returns only when there is room for
+     * it: on a full phone the write fails, and the save that would clear the
+     * reference normally fails with it, so nothing is removed. Worker
+     * threads only.
      */
     @WorkerThread
     fun willRemove(context: Context, audio: String) {
