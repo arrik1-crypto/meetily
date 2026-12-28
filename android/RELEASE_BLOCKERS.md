@@ -13,16 +13,17 @@ version bump is its own commit (`401aa6d`). After it come the corrections
 that a review of the merged code led to. The commits are in D. The release
 changes no engine, library or permission, and no native code. In the
 workflows, the comparison of the model files now also starts when a model
-catalogue changes (`14f8072`). The release's phone gates are open (A18), and
-its CI build is B3. 3.25.0-beta2 (versionCode 121: the fixes of a security
-and privacy review of 3.25.0-beta1) is the previous release; CI built and
-published it, and nothing in it, in 3.25.0-beta1 (versionCode 120: a
-recording that says when it cannot save, a recording screen that may turn
-off, faster on-device AI, and lighter lists and background starts) or in
-3.24.0-beta1 (versionCode 119: llama.cpp v1.1.1 with whisper.cpp `140136ef`,
-library loading in bounded memory, and the microphone off during a pause)
-has run on a phone either. This file is a snapshot: PLAY_RELEASE.md remains
-the source of truth.
+catalogue changes (`14f8072`). The release's phone gates are open (A18). CI
+has built and published it (D, the items resolved for 3.25.0-beta3).
+3.25.0-beta2 (versionCode 121: the fixes of a security and privacy review of
+3.25.0-beta1) is the previous release; CI built and published it, and
+nothing in it, in 3.25.0-beta1 (versionCode 120: a recording that says when
+it cannot save, a recording screen that may turn off, faster on-device AI,
+and lighter lists and background starts) or in 3.24.0-beta1 (versionCode
+119: llama.cpp v1.1.1 with whisper.cpp `140136ef`, library loading in
+bounded memory, and the microphone off during a pause) has run on a phone
+either. This file is a snapshot: PLAY_RELEASE.md remains the source of
+truth.
 
 **Where the items come from.** Sections 1 to 10 of PLAY_RELEASE.md have no
 checkboxes, so every open item is in section 11. Some prose steps in
@@ -34,8 +35,10 @@ words, not by line number: line numbers move with every edit.
 - the merged app code of 3.25.0-beta3 and its JVM tests, run on a computer
   with the app's own Gradle build (`testReleaseUnitTest`, which compiles
   the resources too): 2,824 tests passed, up from 2,715. That run compiles
-  no native code and builds no APK, and no CI build of this code has been
-  read yet (B3);
+  no native code and builds no APK;
+- the first CI build of 3.25.0-beta3 (D, the items resolved for it): run
+  52262219513 on `660f681` passed its build, sign and publish jobs on
+  2026-12-28;
 - the model files that the five catalogues of 3.25.0-beta3 name, compared
   with the checksums recorded there by `android/scripts/model_hashes.py` on
   2026-12-28: each of the 55 rows read `ok`;
@@ -88,10 +91,10 @@ on 2026-12-16. Since then the two CI builds above have built
 3.24.0-beta1 and published its APK, and both engine digests are
 recorded and confirmed. 3.25.0-beta1 keeps the same engines and digests,
 and both of its CI builds matched them; 3.25.0-beta2 keeps them as well,
-and its CI build matched them; so does 3.25.0-beta3, whose CI build is B3.
-No AAB has ever been built by CI (B1, the dry run, waits for the owner's
-go-ahead), and nothing in 3.24.0-beta1, 3.25.0-beta1, 3.25.0-beta2 or
-3.25.0-beta3 has run on a phone.
+and its CI build matched them; so did that of 3.25.0-beta3. No AAB has ever
+been built by CI (B1, the dry run, waits for the owner's go-ahead), and
+nothing in 3.24.0-beta1, 3.25.0-beta1, 3.25.0-beta2 or 3.25.0-beta3 has run
+on a phone.
 
 **What the classes mean**
 
@@ -117,22 +120,22 @@ go-ahead), and nothing in 3.24.0-beta1, 3.25.0-beta1, 3.25.0-beta2 or
 | Class | Open checklist items | Prose steps (sections 1–10) | Not in the checklist |
 |---|---|---|---|
 | A. Blocks, owner only | 15 | 7 | 1, plus the device pass and its gates and release checks (A18) |
-| B. Blocks, the maintainer can do | 3 | 0 | 0 |
+| B. Blocks, the maintainer can do | 2 | 0 | 0 |
 | C. Can wait | 106 (C1: 42, C2: 64) | 0 | 5 known leftovers, plus the Accessibility checks in C1 |
 | D. Stale or done | 11 | 4 | 0 |
-| **Total** | **135** | **11** | |
+| **Total** | **134** | **11** | |
 
-3.25.0-beta3 adds 6 items (1 in A, 1 in B, 1 in C1, 2 in C2, and 1 now
-ticked, so 5 of them are open): in A, its release gates on phones (A18); in
-B, the CI run of its release commit (B3); in C1, the review of its strings;
-in C2, its known limits, and the newer library for the app lock on Android
-10. The ticked one is the version bump (`401aa6d`). It also ticks 6 that
-were open in 3.25.0-beta2's count (D, the items resolved for 3.25.0-beta3):
-the architectures of the on-device AI models (was A17), the replaced
-speaker files, the old product name in the Markdown export and the open
-question on recordings that stay (were C1), the decision on the model files
-(was C2), and the model pins (counted in D as stale before). The dry-run
-item (B1) now names the 3.25.0-beta3 commit.
+3.25.0-beta3 adds 6 items (1 in A, 1 in C1, 2 in C2, and 2 now ticked, so 4
+of them are open): in A, its release gates on phones (A18); in C1, the
+review of its strings; in C2, its known limits, and the newer library for
+the app lock on Android 10. The ticked ones are the version bump (`401aa6d`)
+and the CI run of its release commit (D). It also ticks 6 that were open in
+3.25.0-beta2's count (D, the items resolved for 3.25.0-beta3): the
+architectures of the on-device AI models (was A17), the replaced speaker
+files, the old product name in the Markdown export and the open question on
+recordings that stay (were C1), the decision on the model files (was C2),
+and the model pins (counted in D as stale before). The dry-run item (B1) now
+names the 3.25.0-beta3 commit.
 
 3.25.0-beta2 added 21 items (2 in A, 9 in C1, 6 in C2, and 4 ticked then):
 in A, its release gates on phones (A18) and the ruleset for the branches
@@ -185,8 +188,8 @@ Not triaged here:
   extended in place: three gates and three more release checks, see A18). Run
   [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md) instead (A18): it condenses them
   into one pass, and says which ones a step covers in full.
-- The 35 items already ticked in section 11 (the version bumps from
-  3.22.0-beta1 to 3.25.0-beta3 among them, the six others that D lists as
+- The 36 items already ticked in section 11 (the version bumps from
+  3.22.0-beta1 to 3.25.0-beta3 among them, the seven others that D lists as
   resolved for 3.25.0-beta3, the CI run of 3.25.0-beta2, the look at the
   published security advisories, the owner's decision on the weekly digest,
   the one that D lists as resolved for 3.25.0-beta1 and the five for
@@ -436,12 +439,12 @@ Not triaged here:
     and the same for 3.25.0-beta2, 3.25.0-beta1 and 3.24.0-beta1; §11 Device
     checks, through DEVICE_TEST_PLAN.md)
     - Do: run DEVICE_TEST_PLAN.md on the 3.25.0-beta3 build (the release
-      asset; its commit: to be filled in after the CI build), on one arm64
-      Android 15 or 16 phone with dot-product instructions and 6 GB of RAM or
-      more, plus the extra phones its sections 6 and 7 name where you have
-      them, and decide on every failure. The gates of 3.25.0-beta3 (§11 Device
-      checks, its five groups) hold what ordinary users would lose if one of
-      its changes were wrong; they block any Play upload:
+      asset, from `660f681`), on one arm64 Android 15 or 16 phone with
+      dot-product instructions and 6 GB of RAM or more, plus the extra
+      phones its sections 6 and 7 name where you have them, and decide on
+      every failure. The gates of 3.25.0-beta3 (§11 Device checks, its five
+      groups) hold what ordinary users would lose if one of its changes were
+      wrong; they block any Play upload:
       - **The update** over 3.25.0-beta2 (S1.3, S1.4, S1.6, 7.G1 to 7.G3):
         every meeting is there and opens, every model still works and
         nothing is downloaded again, a download that was under way starts
@@ -615,56 +618,45 @@ Not triaged here:
 1. **Dry-run the release workflow and inspect the first AAB** (§11 Version
    and build, "Dry-run the release workflow", and the 16 KB item)
    - Do: push a dry-run tag, `android-v3.25.0-beta3-dryrun`, on the
-     3.25.0-beta3 release commit once its branch build is green (B3; the
-     commit: to be filled in after the CI build), when the owner agrees to a
-     signed build with the stored key, and preferably after A5 to A7, so that
-     the run also shows that the environment lets a release tag through. It
-     was never pushed for an earlier release; 3.25.0-beta3 is now the better
-     commit for it, since it is the build the phone checks run on. Not
-     `android-v3.25.0-beta3`: that is A19's tag, on the later A8/A9 commit,
-     and both runs upload an artifact of the same name. The run warns that the
-     tag does not match versionName, which is expected here; both engine
-     digests are recorded in that commit (from `6f31aef`), so it gets past its
-     first check. Its bundle still has the placeholder support address and
-     effective date compiled in and must never be uploaded to Play; delete the
-     tag when done (`git push --delete origin android-v3.25.0-beta3-dryrun`
-     and `git tag -d android-v3.25.0-beta3-dryrun`). Read the whole log, then
-     check: both ABIs pass `check_16kb_alignment.py`; the uncompressed `.so`
-     entries of the APKs generated from the AAB (bundletool `build-apks`) pass
-     `zipalign -c -P 16 -v 4`; the native debug symbols in BUNDLE-METADATA
-     include `libmeetily_native_v82.so`; keep the `check_jni_exports.py`
-     output for the `.aab` and record the AAB size under Notes and gotchas. In
-     the sign job: "1 App Bundle(s) signed" with one "…app-release.aab: one
-     signer, certificate SHA-256 83:97:…" line. In the downloaded
-     `meetily-android-release`, `keytool -printcert -jarfile
-     bundle/release/app-release.aab` shows exactly one signer with the upload
-     certificate, and `apksigner verify --print-certs` (§1) shows the same
-     certificate on both APKs.
+     3.25.0-beta3 release commit `660f681`, whose branch build is green,
+     once the owner agrees to a signed build with the stored key, and
+     preferably after A5 to A7, so that the run also shows that the
+     environment lets a release tag through. It was never pushed for an
+     earlier release; 3.25.0-beta3 is now the better commit for it, since it
+     is the build the phone checks run on. Not `android-v3.25.0-beta3`: that
+     is A19's tag, on the later A8/A9 commit, and both runs upload an
+     artifact of the same name. The run warns that the tag does not match
+     versionName, which is expected here; both engine digests are recorded
+     in that commit (from `6f31aef`), so it gets past its first check. Its
+     bundle still has the placeholder support address and effective date
+     compiled in and must never be uploaded to Play; delete the tag when
+     done (`git push --delete origin android-v3.25.0-beta3-dryrun` and `git
+     tag -d android-v3.25.0-beta3-dryrun`). Read the whole log, then check:
+     both ABIs pass `check_16kb_alignment.py`; the uncompressed `.so`
+     entries of the APKs generated from the AAB (bundletool `build-apks`)
+     pass `zipalign -c -P 16 -v 4`; the native debug symbols in
+     BUNDLE-METADATA include `libmeetily_native_v82.so`; keep the
+     `check_jni_exports.py` output for the `.aab` and record the AAB size
+     under Notes and gotchas. In the sign job: "1 App Bundle(s) signed" with
+     one "…app-release.aab: one signer, certificate SHA-256 83:97:…" line.
+     In the downloaded `meetily-android-release`, `keytool -printcert
+     -jarfile bundle/release/app-release.aab` shows exactly one signer with
+     the upload certificate, and `apksigner verify --print-certs` (§1) shows
+     the same certificate on both APKs.
    - Why: `bundleRelease -PuncompressedNativeLibs`, the `.aab` checks and the
      sign job's bundle signing have never run in CI. On a computer they ran on
      2026-12-27 with the code of 3.25.0-beta2, the signing with a throwaway
      key: that first try found that no bundle could be built (cured by
      `0b10202`), and since then every check passes, the 16 KB alignment of the
      APKs that bundletool makes for Android 8.0 and 14 (arm64) and 16 (x86_64)
-     among them.
+     among them. The bundle of 3.25.0-beta3, built the same way on 2026-12-28
+     and not signed, passes the export check and the 16 KB check.
 2. **Fill the placeholders once the owner sends them** (A8, A9)
    - Do: put the support address and the effective date into
      `strings_support.xml`, `strings_privacy.xml` and
      `docs/privacy-policy.md` (both places for each), run the local checks
      and CI. That commit, not an earlier one, is the one to tag for A19.
    - Why: both values are compiled into the app.
-3. **Run CI on the 3.25.0-beta3 release commit** (§11 Version and build)
-   - Do: push the merged code, the bump and this documentation in one push,
-     then read the run as that item says: every unit test, both engine
-     digests, the three ggml pair lines, the export check, the baseline
-     profile check and `lintVital`, and the published APK's signer with
-     `apksigner`. The same push starts the Model hashes workflow, whose 55
-     rows must all read `ok`. The runs, commit, date, and the APK's size and
-     SHA-256: to be filled in after the CI build. Then tick the item in §11
-     and move it to D.
-   - Why: only CI compiles the native code for phones, runs lint and R8,
-     and builds the APK that the gates (A18) are run on; and the dry run
-     (B1) needs a commit whose build is green.
 
 ## C. Can wait
 
@@ -917,6 +909,7 @@ they had there.
 | Item | Evidence |
 |---|---|
 | Bump `versionCode` to 122 and `versionName` to `3.25.0-beta3` (§11 Version and build) | `401aa6d`, a commit of its own on the merged code. |
+| *Was B3*: Run CI on the 3.25.0-beta3 release commit (§11 Version and build) | Run 52262219513 on `660f681` (2026-12-28) passed its build, sign and publish jobs: the unit tests, `lintVital`, R8, all three native builds, both engine archives matching their recorded digests, the three `ggml pair` lines, the export check (18 names per library) and the baseline profile check. The publish job created the prerelease v3.25.0-beta3; the branch got no commit. The Model hashes workflow, started by the same push (run 52262219496), read `ok` for all 55 rows. The APK is 26,728,724 bytes, SHA-256 `d6ccc473…` (in full in PLAY_RELEASE.md), signed with the upload key; permissions, services and receivers are those of 3.25.0-beta2. CI has built no AAB (B1), and nothing has run on a phone (A18). |
 | *Was A17*: Confirm, once, the architecture recorded for each of the 15 on-device AI models (§11 Version and build) | Read on 2026-12-27, and on 2026-12-28 with another reader, from the start of each of the 15 files at its pinned revision: every recorded value is right. A new entry, or one that is moved to a newer file, needs the same (§8, step 3). |
 | *Was C1*: Give the replaced speaker files keys of their own (§11 Version and build) | Done as for CAM++: `c843fa1` and the commits beside it in the table above. Its gate is 7.G3; what is left is among the known limits of 3.25.0-beta3 (C2). |
 | *Was C1*: *Decision*: "Meetily app" in the Markdown export (§11 Product decisions) | The owner decided on 2026-12-27 that the line names Recap, as in the Word export: `7743844`. |
@@ -1288,7 +1281,7 @@ the version bump comes after it.
 | Run CI on `b4/integration` | Superseded: every build from 3.18.0-beta1 to 3.21.0-beta1 contains Batch 4 and built green. |
 | Watch Batch 3's first KleidiAI CI run | Run 45216817663 restored KleidiAI v1.32.0 from the cache, its MD5 check printed "OK", and neither configure downloaded it. |
 | The 5 new JNI exports pass NativeExportsTest and `check_jni_exports.py` | All five are in `cpp/jni_exports.txt`; the check printed "OK" with 18 `Java_` exports per library. |
-| Run CI on the branch you merge | Done for 818d523, for 3.22.0-beta1 (`cb0f186`), for 3.23.0-beta1 (`a12c5d7`) and for 3.24.0-beta1 (`bcc1c51`, and again on `6f31aef`; D, its table). For 3.25.0-beta1: `97e357a` and `7a39311` (D, its table). For 3.25.0-beta2: `62e618e` (D). For 3.25.0-beta3: B3. |
+| Run CI on the branch you merge | Done for 818d523, for 3.22.0-beta1 (`cb0f186`), for 3.23.0-beta1 (`a12c5d7`) and for 3.24.0-beta1 (`bcc1c51`, and again on `6f31aef`; D, its table). For 3.25.0-beta1: `97e357a` and `7a39311` (D, its table). For 3.25.0-beta2: `62e618e` (D). For 3.25.0-beta3: `660f681` (D). |
 | Record the export after-figures | Superseded, not recorded: Batch 5 merged those libraries, and `ACCELERATION_FINDINGS.md` records the merged library's file sizes only, not the `.dynsym`, `.dynstr` or relocation figures. Run 45216817663 has them if wanted (arm64: 18 exports; `.dynsym` 4,824; `.dynstr` 2,807 or 2,811; `.gnu.hash` 136). |
 | Network state permission | Nothing to do: the network-state line is in both copies of the policy (`docs/privacy-policy.md` and `privacy_policy_body`), and from 3.23.0-beta1 both also say it is read to recognise the networks confirmed for a plain-http AI address, with a fingerprint of each kept on the phone. Still no declaration and no Data safety change. |
 | Republish the privacy policy with a new date | Does not apply yet: the policy has never been published (the GitHub API reports `has_pages=false`, and the placeholders are still there). Both copies carried every change from 3.16 to 3.22.0-beta1, checked word by word (by hand: until 3.25.0-beta2 PrivacyPolicyDriftTest compared only the section headings and the two placeholders; now it compares every word); 3.23.0-beta1's docs commit changed both together, under the same headings, and so did the refresh for the review fixes, 3.24.0-beta1's docs commit (the home list's card cache, and the microphone during a pause), 3.25.0-beta1's (which screens use that list), 3.25.0-beta2's (what each AI feature sends, and what is kept and deleted) and 3.25.0-beta3's (when the recording of an incomplete transcript can go). |

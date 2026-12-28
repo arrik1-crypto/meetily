@@ -230,11 +230,11 @@ sha256sum meetily-android.apk
 The first command must end without an error, and its "certificate SHA-256
 digest" must be that fingerprint, which it writes in small letters and
 without colons (`8397d1af…0c9bf034`). `sha256sum` must print the "SHA-256"
-line of the file's release notes (for 3.25.0-beta3: to be filled in after
-the CI build; section 11, Version and build, has the digests of the three
-releases before it). "DOES NOT VERIFY" means that the file is
-damaged or was changed after it was signed; another digest means that
-somebody else signed it. Install neither.
+line of the file's release notes (for 3.25.0-beta3:
+`d6ccc473e87394fa769f8212f6c557e73aaa9b75631dbaf16cf8141afa4d228f`; section
+11, Version and build, has the digests of the three releases before it).
+"DOES NOT VERIFY" means that the file is damaged or was changed after it was
+signed; another digest means that somebody else signed it. Install neither.
 
 Without the Android SDK, `python3 android/scripts/apk_cert.py
 meetily-android.apk` shows the same fingerprint, followed by `[v2]`. It
@@ -1887,24 +1887,32 @@ Work through it before the first targetSdk 36 upload to any track.
   version to 3.25.0-beta3 (versionCode 122)"). Push it together with the
   changes and this documentation in one push, as for every release (section
   8, step 1).
-- [ ] Run CI on the 3.25.0-beta3 release commit. Its run, commit, date,
-  and the size, SHA-256 and manifest of its APK: to be filled in after the
-  CI build. Read in it: `testReleaseUnitTest` (every JVM test passes; the
-  log prints no count, locally there are 2,824, up from 2,715 at
-  3.25.0-beta2); "Check engine source archives" says "matches the
-  recorded SHA-256" for both engines, and the pair step prints the same
-  three lines as before; no native code, layout or library changed, so the
-  export check passes with the same 18 `Java_` names per library; the
-  baseline profile check passes on an unchanged `baseline-prof.txt`; and
-  `lintVital` and aapt pass on the new strings. The same push starts the
-  Model hashes workflow, because the model catalogues changed: each of the
-  55 rows in its log ends in `ok` (its run: to be filled in after the CI
-  build; section 8, step 3, says what a `MISMATCH` means). In the APK, look
-  for the same permissions, services and receivers as 3.25.0-beta2's, for a
-  size close to its 26,716,436 bytes, and for the first seven digits of the
-  commit in the string `build_commit` (`aapt2 dump resources
-  meetily-android.apk`). Then check the published file with `apksigner`
-  (section 1).
+- [x] Run CI on the 3.25.0-beta3 release commit (done 2026-12-28. Run
+  52262219513, on the push of `660f681`, which holds the merged code, the
+  bump and this documentation, passed its build, sign and publish jobs and
+  created the prerelease v3.25.0-beta3 on that commit. The APK is 26,728,724
+  bytes (3.25.0-beta2's: 26,716,436), SHA-256
+  `d6ccc473e87394fa769f8212f6c557e73aaa9b75631dbaf16cf8141afa4d228f`, signed
+  with the upload key, certificate SHA-256 `83:97:D1:…:0C:9B:F0:34` (v2);
+  its manifest is com.recap.mobile, versionCode 122, versionName
+  3.25.0-beta3, minSdk 26, targetSdk 36, with every permission, service and
+  receiver identical to 3.25.0-beta2's, and its string `build_commit` is
+  `660f681`. Of the 1,002 files in it, all but the two
+  `libmeetily_native*.so` are byte for byte those of a separate local build
+  of the same commit, `classes.dex` among them, and those two are byte for
+  byte the ones in 3.25.0-beta2. The branch got no commit from the run).
+  What was read in it: `testReleaseUnitTest` (every JVM test passed; the log
+  prints no count, locally there are 2,824, up from 2,715 at 3.25.0-beta2);
+  "Check engine source archives" says "matches the recorded SHA-256" for
+  both engines, and the pair step prints the same three lines as before; no
+  native code, layout or library changed, so the export check passes with
+  the same 18 `Java_` names per library; the baseline profile check passes
+  on an unchanged `baseline-prof.txt`; and `lintVital` and aapt pass on the
+  new strings. The same push started the Model hashes workflow, because the
+  model catalogues changed: each of the 55 rows in its log ended in `ok`
+  (run 52262219496; section 8, step 3, says what a `MISMATCH` means). The
+  string `build_commit` can be read with `aapt2 dump resources
+  meetily-android.apk`.
 - [ ] Run the release gates of 3.25.0-beta3 on phones (Device checks below,
   its five groups; the header of DEVICE_TEST_PLAN.md names the steps)
   before any Play upload. They hold what ordinary users would lose if one of
@@ -6748,10 +6756,10 @@ Accessibility:
   strings, one small layout, a few layout rows and some lines of
   `chat_render.cpp`; its arm64 APK is 26,716,436 bytes (run
   52090104518). 3.25.0-beta3 adds no library, model or engine change
-  either, only Kotlin and strings; the size of its arm64 APK and the run:
-  to be filled in after the CI build. Every other speech/AI model is
-  downloaded in-app at runtime, so Play's size limits are a non-issue — but
-  the listing should mention large optional downloads.
+  either, only Kotlin and strings; its arm64 APK is 26,728,724 bytes (run
+  52262219513). Every other speech/AI model is downloaded in-app at runtime,
+  so Play's size limits are a non-issue — but the listing should mention
+  large optional downloads.
 - **Native engines**: llama.cpp v1.1.1 (commit
   `1579b02545274244eb159d204218d8dfab37baf0`) and whisper.cpp at master
   commit `140136efff9100c7888b276182073c138c4e4fde` (from 3.24.0-beta1;
