@@ -118,7 +118,7 @@ plus optional extras: an older phone, an Android 17 beta, the Play build
 | 4. P2 platform specifics | 12 min | 29 min |
 | 5. Security fixes of 3.23.0-beta1, with some of 3.25.0-beta2's | 58 min (46 without the AI server) | about 8 and a half hours more, plus model downloads, two waits of an hour or more (5.C3, 5.C11), a 20-minute one (5.F14) and a two-day one (5.F15) |
 | 6. Changes of 3.24.0-beta1 (release gates) | 97 min (6.E 45, 6.L 30, 6.M 22), plus model downloads and the test library's restore | about 6 hours more, plus the other phones 6.E and 6.M name, a 2-hour pause (6.M5) and every catalogue model |
-| 7. Changes of 3.25.0 (release gates) | 146 min (7.R 28, 7.S 10, 7.A 38, 7.L 25, 7.F 8, 7.G 37), plus model downloads | about 2 hours 10 minutes more, plus the wait for a four-hour meeting's summary (7.A9) and the other phones 7.A and 7.L name |
+| 7. Changes of 3.25.0 (release gates) | 146 min (7.R 28, 7.S 10, 7.A 38, 7.L 25, 7.F 8, 7.G 37), plus model downloads | about 2 hours 20 minutes more, plus the wait for a four-hour meeting's summary (7.A9) and the other phones 7.A and 7.L name |
 | W. Wrap-up: clean-install restore (release gates) | 8 min | 21 min |
 | R. Final-build re-smoke (on the build you upload) | 5 min | 5 min |
 
@@ -4080,8 +4080,9 @@ it expects cannot be produced on a phone; tests cover it. Gates: 7.G1 to
   **Expect:** after the Cancel the recording plays and **Continue
   transcription** is offered. When the first check is accepted, and before
   the meeting opens, Recap asks "Delete the recording?"; the text names the
-  meeting and says that "Keep meeting audio" is off, that the check has gone
-  through the whole recording, how much is freed and what stops working.
+  meeting and its day, and says that "Keep meeting audio" is off, that the
+  check has gone through the whole recording, that anything left out cannot
+  be brought back without it, how much is freed and what stops working.
   Back deletes nothing: the meeting opens with its transcript to the end
   and its player. The second accepted check asks again, and after each turn
   the question is there once. Then "Audio removed. The transcript is
@@ -4141,53 +4142,62 @@ it expects cannot be produced on a phone; tests cover it. Gates: 7.G1 to
   and re-time it, as in P1-6b. Turn airplane mode off.
   **Expect:** it unpacks without a network, and "1 line re-timed."
   Covers: PINS 6 (full).
-- [ ] **7.G10 (+)** (6 min) More about the replaced speaker models. (a) On
-  the updated phone, in place of 7.G3's switch: delete the earlier download
-  in the list while it is the selected and only one. (b) There too, with
-  the recommended model selected and the earlier download not yet deleted:
-  Settings → Data → **Storage and clean-up** → **Delete unused models**,
-  then **Cancel**. (c) On a new install without saved voices, at S2.5: look
-  at the list, and tap the first card. (d) On 3.25.0-beta2 start "WeSpeaker
-  ResNet293 (English, most accurate)" (109 MB) and install this build while
-  it downloads.
+- [ ] **7.G10 (+)** (6 min) More about the replaced speaker models. (a) On the
+  updated phone, in place of 7.G3's switch: delete the earlier download in the
+  list while it is the selected and only one. (b) There too, with the
+  recommended model selected and the earlier download not yet deleted:
+  Settings → Data → **Storage and clean-up** → **Delete unused models**, then
+  **Cancel**. (c) On a new install without saved voices, at S2.5: look at the
+  list, and tap the first card. (d) On 3.25.0-beta2 start "WeSpeaker ResNet293
+  (English, most accurate)" (109 MB) and install this build while it
+  downloads.
   **Expect:** (a) the card goes, and the section reads "Active model:
   WeSpeaker ResNet34 (English, recommended) — not downloaded yet". (b) The
-  earlier download is listed with its size, and the text says that
-  downloading again "isn't possible for any that a newer model has
-  replaced". (c) Six models, none with "earlier download" in its name; the
-  download starts without a question about voices. (d) No download goes on
-  and the section has no "Switching to … when its download finishes"; the
-  model used before is still the active one.
+  earlier download is listed with its size, and the text says that downloading
+  again "isn't possible for any that a newer model has replaced", and that
+  voices saved with a replaced speaker model convert to another model only if
+  they have stored audio. (c) Six models, none with "earlier download" in its
+  name; the download starts without a question about voices. (d) No download
+  goes on and the section has no "Switching to … when its download finishes";
+  the model used before is still the active one.
   Covers: SPEAK 3 (full, with 7.G3), SPEAK 4 (full), SPEAK 5 (full), SPEAK 7
   (full).
-- [ ] **7.G11 (+)** (15 min) More about the question of 7.G5, each with a
-  part-way transcript made as there. (a) Turn "Keep meeting audio" on and
-  save before you accept the check; then turn it off, save, and accept
-  another one. (b) Accept a check of an imported recording, and of one
-  recorded while "Keep meeting audio" was on. (c) Do two part-way meetings,
-  one after the other. (d) With "Hide content from screenshots" on, take a
-  screenshot of the question. (e) With the question up, fill the storage
-  completely (7.R) and tap **Delete recording**; then free the space,
-  force-stop Recap and open it.
+- [ ] **7.G11 (+)** (20 min) More about the question of 7.G5, each with a
+  part-way transcript made as there. (a) Turn "Keep meeting audio" on and save
+  before you accept the check; then turn it off, save, and accept another one.
+  (b) Accept a check of an imported recording, and of one recorded while "Keep
+  meeting audio" was on. (c) Do two part-way meetings, one after the other.
+  (d) With "Hide content from screenshots" on, take a screenshot of the
+  question. (e) With the question up, fill the storage completely (7.R) and
+  tap **Delete recording**; then free the space, force-stop Recap and open it.
+  (f) In **Review differences** pick only a moment from before the point where
+  the transcript stops, and tap **Apply 1 change**; then tap **Continue
+  transcription** in the meeting.
   **Expect:** (a) and (b) nothing is asked about the recording, the second
-  time either, and it stays. (c) Each question names its own meeting, and
-  the recording of that one goes. (d) Refused or blank. (e) "Couldn't delete
-  the recording yet. Free up a little space on the phone.", and the
+  time either, and it stays. (c) Each question names its own meeting and its
+  day, and the recording of that one goes. (d) Refused or blank. (e) "Couldn't
+  delete the recording yet. Free up a little space on the phone.", and the
   recording still plays. After the restart it is gone. If the phone had no
-  room at all, not even for the note that it is to go, it can still be
-  there; then the next accepted check asks again.
-  Covers: ASKREC 5 (full), ASKREC 6 (full), ASKREC 7 (full), ASKREC 8
-  (full).
-- [ ] **7.G12 (+)** (4 min) More on a full phone, filled as in 7.G7. (a) Flag
+  room at all, not even for the note that it is to go, it can still be there;
+  then the next accepted check asks again. (f) Nothing is asked: the meeting
+  opens with that one change, its recording plays, and **Continue
+  transcription** goes on from where the transcript stopped. When it has
+  reached the end, the recording goes without a question.
+  Covers: ASKREC 5 (full), ASKREC 6 (full), ASKREC 7 (full), ASKREC 8 (full),
+  ASKREC 9 (full).
+- [ ] **7.G12 (+)** (6 min) More on a full phone, filled as in 7.G7. (a) Flag
   a meeting and turn the phone. (b) Flag a meeting, free the space with its
   page still open, press Back and open it again. (c) Tap ⋮ → **Remove audio
-  (keep transcript)** → **Remove audio**, then close the page.
-  **Expect:** (a) "Your last changes were not saved. This phone's storage
-  may be full.", and the page shows the meeting without the flag. (b) No
-  second message, and the flag is there. (c) Only "Couldn't save this
-  meeting, so its audio stays. Free up a little space, then try again.";
-  its audio still plays (7.R6 has the same while a recording runs).
-  Covers: EDITS 3 (full), EDITS 4 (full, with 7.R6).
+  (keep transcript)** → **Remove audio**, then close the page. (d) Flag a
+  meeting, press Home, free the space, turn the phone, and return through the
+  recent apps.
+  **Expect:** (a) "Your last changes were not saved. This phone's storage may
+  be full.", and the page shows the meeting without the flag. (b) No second
+  message, and the flag is there. (c) Only "Couldn't save this meeting, so its
+  audio stays. Free up a little space, then try again."; its audio still plays
+  (7.R6 has the same while a recording runs). (d) No second message, and the
+  flag is there.
+  Covers: EDITS 3 (full), EDITS 4 (full, with 7.R6), EDITS 5 (full).
 
 ## W. Wrap-up: clean-install restore (8 min; gates of 3.25.0-beta2)
 
@@ -4908,7 +4918,8 @@ On purpose, and why; the §11 items stay open for another pass.
    restored from an older backup (W3 (+)); a download of Parakeet v3
    stopped close to its end (7.G8) and a word re-timing model stopped
    while it unpacks (7.G9); the question about a recording with
-   screenshots blocked, for two meetings or on a full phone (7.G11);
+   screenshots blocked, for two meetings, on a full phone, or when nothing
+   of the end was accepted (7.G11);
    turning the phone while a change is not saved (7.G12); a name with a
    comma in it on a meeting's page, which the unit tests cover; and
    Android 10 with a fingerprint set up (extra A).

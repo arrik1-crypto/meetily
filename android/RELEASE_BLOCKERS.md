@@ -7,21 +7,22 @@ changes after 3.25.0-beta2, made in four lanes (the checksums of the model
 files; new entries for three replaced speaker models; the question about a
 recording left over after an accuracy check; and changes on a full phone,
 the app lock on Android 10 and the product's name in a Markdown export),
-each checked by somebody other than its author. The lanes are merged on
-this branch (`024ba9e`), four corrections of the merged code follow, and the
-version bump is its own commit (`401aa6d`). The commits are in D. The
-release changes no engine, library or permission, and no native code. In
-the workflows, the comparison of the model files now also starts when a
-model catalogue changes (`14f8072`). The release's phone gates are open
-(A18), and its CI build is B3. 3.25.0-beta2 (versionCode 121: the fixes of a
-security and privacy review of 3.25.0-beta1) is the previous release; CI
-built and published it, and nothing in it, in 3.25.0-beta1 (versionCode
-120: a recording that says when it cannot save, a recording screen that may
-turn off, faster on-device AI, and lighter lists and background starts) or
-in 3.24.0-beta1 (versionCode 119: llama.cpp v1.1.1 with whisper.cpp
-`140136ef`, library loading in bounded memory, and the microphone off during
-a pause) has run on a phone either. This file is a snapshot: PLAY_RELEASE.md
-remains the source of truth.
+each checked by somebody other than its author. The lanes are merged on this
+branch (`024ba9e`), four corrections of the merged code follow, and the
+version bump is its own commit (`401aa6d`). After it come the corrections
+that a review of the merged code led to. The commits are in D. The release
+changes no engine, library or permission, and no native code. In the
+workflows, the comparison of the model files now also starts when a model
+catalogue changes (`14f8072`). The release's phone gates are open (A18), and
+its CI build is B3. 3.25.0-beta2 (versionCode 121: the fixes of a security
+and privacy review of 3.25.0-beta1) is the previous release; CI built and
+published it, and nothing in it, in 3.25.0-beta1 (versionCode 120: a
+recording that says when it cannot save, a recording screen that may turn
+off, faster on-device AI, and lighter lists and background starts) or in
+3.24.0-beta1 (versionCode 119: llama.cpp v1.1.1 with whisper.cpp `140136ef`,
+library loading in bounded memory, and the microphone off during a pause)
+has run on a phone either. This file is a snapshot: PLAY_RELEASE.md remains
+the source of truth.
 
 **Where the items come from.** Sections 1 to 10 of PLAY_RELEASE.md have no
 checkboxes, so every open item is in section 11. Some prose steps in
@@ -168,7 +169,7 @@ one part of an item that stays open (the nlohmann/json half of a licence
 item).
 
 Not triaged here:
-- The 474 open **Device checks** under section 11, 31 of them new for
+- The 476 open **Device checks** under section 11, 33 of them new for
   3.25.0-beta3 (five groups: model downloads and their checksums; speaker
   models whose files were replaced; a recording left over after an accuracy
   check; changes on a full phone; and the app lock on Android 10; their gates
@@ -859,19 +860,19 @@ a phone.
 
 | Item | Evidence |
 |---|---|
-| A model download is accepted only when it is the file that this version of Recap names. Every entry of the five model catalogues has the SHA-256 of its file, and a file on Hugging Face also the revision it is taken from. Another file is deleted, and the download ends with "Not the file Recap expects. Update Recap, then try again". An unfinished Parakeet or Nemotron model is completed only with files of the same upload, and a word re-timing archive that waits on the phone is compared before it is unpacked. A model that is complete on the phone is not compared again | `27fcd4b`, `718baa4`, `d5684d8`; the notification of a failed download shows its whole text (`14f8072`). `model_hashes.py` compares every file with its entry and fails on a difference (`64ce861`), and the Model hashes workflow runs it whenever a catalogue changes (`14f8072`). Gates: 7.G1, 7.G2 and 7.G4. Checks: 7.G8 and 7.G9. That another file is refused has unit tests only: such a file cannot be produced on a phone. |
-| The three WeSpeaker speaker models whose files were replaced on 2026-12-07 have new entries. A phone with an earlier download goes on using it, with the voices saved with it, until the user picks another model. The question before a pick is about the saved voices made with another model, and only those. A selected earlier entry whose file is gone gives way to the new one, and the question before an earlier download is deleted says that it cannot be downloaded again | `c843fa1`, `54ca68e`, `f2cb647`, `2f7a6b6`, `2a1c470`. Gate: 7.G3. Checks: 7.G10, and W3 (+) for voices that a backup brings back. |
-| With "Keep meeting audio" off, the recording of an incomplete transcript stays on the phone. When the user accepts an accuracy check of it, Recap asks whether to delete the recording, and names the meeting. Only Delete recording deletes it. Keep it makes it an ordinary recording, and after Back the next accepted check asks again | `7364083`, `8dbc1f8`; tests in `f3b8c8c` and `8ae092e`. Gates: 7.G5 and 7.G6. Check: 7.G11. |
-| A change on a meeting's page that cannot be stored, on a full phone for example, is said and kept on the open page, and Recap tries again when the page is left. When that fails too, it says that the last changes were not saved. And a participant's name with a comma in it, as a caption file can bring one, stays one name when the page is left | `9e7739f`, `85a3eed`. Checks: 7.G7, 7.G12 and 7.R6 (Remove audio). The name has unit tests only. |
+| A model download is accepted only when it is the file that this version of Recap names. Every entry of the five model catalogues has the SHA-256 of its file, and a file on Hugging Face also the revision it is taken from. Another file is deleted, and the download ends with "Not the file Recap expects. Update Recap, then try again". An unfinished Parakeet or Nemotron model is completed only with files of the same upload, and a word re-timing archive that waits on the phone is compared before it is unpacked. A model that is complete on the phone is not compared again | `27fcd4b`, `718baa4`, `d5684d8`; the notification of a failed download shows its whole text (`14f8072`). `model_hashes.py` compares every file with its entry and fails on a difference (`64ce861`), and the Model hashes workflow runs it whenever a catalogue changes (`14f8072`). A test fails when an entry has no checksum, or a download is started without one (`1b144d4`). Gates: 7.G1, 7.G2 and 7.G4. Checks: 7.G8 and 7.G9. That another file is refused has unit tests only: such a file cannot be produced on a phone. |
+| The three WeSpeaker speaker models whose files were replaced on 2026-12-07 have new entries. A phone with an earlier download goes on using it, with the voices saved with it, until the user picks another model. The question before a pick is about the saved voices made with another model, and only those. A selected earlier entry whose file is gone gives way to the new one, and the question before an earlier download is deleted, alone or with others, says that it cannot be downloaded again and what becomes of the voices saved with it | `c843fa1`, `54ca68e`, `f2cb647`, `2f7a6b6`, `2a1c470`, `bd69892`. Gate: 7.G3. Checks: 7.G10, and W3 (+) for voices that a backup brings back. |
+| With "Keep meeting audio" off, the recording of an incomplete transcript stays on the phone. When the user accepts an accuracy check of it, Recap asks whether to delete the recording, and names the meeting and its day. Only Delete recording deletes it. Keep it makes it an ordinary recording, and after Back the next accepted check asks again. When nothing was taken of what the check heard after the transcript's last line, the transcript can still be continued, and nothing is asked | `7364083`, `8dbc1f8`, `bce8ebe`; tests in `f3b8c8c` and `8ae092e`. Gates: 7.G5 and 7.G6. Check: 7.G11. |
+| A change on a meeting's page that cannot be stored, on a full phone for example, is said and kept on the open page, and Recap tries again when the page is left, turned or ended. When that fails too, it says that the last changes were not saved. A participant's name with a comma in it, as a caption file can bring one, stays one name when the page is left, and names typed but not stored yet are kept when suggested speakers are applied | `9e7739f`, `85a3eed`, `fe737cb`. Checks: 7.G7, 7.G12 and 7.R6 (Remove audio). The names have unit tests only. |
 | On Android 10 the app lock also takes the phone's PIN, pattern or password when no fingerprint or face is ready, or when the prompt ends without an unlock: Recap then opens Android's own page for it, and so does Settings before it switches the lock off. Up to 3.25.0-beta2, on an Android 10 phone without fingerprint or face hardware, the lock could be switched on, and Recap could then not be opened. Other Android versions are as before | `1670719`; more tests in `85a3eed`. Gates: P0-11 and extra A. |
 | A Markdown export says "Recap app" in its line about photos, as the Word export does | `7743844`. Check: P0-8a. |
 
 The 3.25.0-beta3 commits, for reference. On the Android branch they come in
 this order: the four lanes, each with its merge (checksums; speaker models;
 the recording left over; the full phone, the app lock and the Markdown
-line), four corrections of the merged code, and the bump. The merges and
-the commits of this documentation and of the privacy policy are not in the
-table.
+line), four corrections of the merged code, the bump, and what a review of
+the merged code led to. The merges and the commits of this documentation
+and of the privacy policy are not in the table.
 
 | Commit | Area |
 |---|---|
@@ -897,6 +898,10 @@ table.
 | 8dbc1f8 | The question about a recording names the meeting |
 | 85a3eed | Meeting page: only names that were changed are taken over; shorter messages |
 | 401aa6d | Version 3.25.0-beta3 (versionCode 122) |
+| bce8ebe | The question about a recording: not while the transcript's missing end was not accepted; it names the day and what goes |
+| fe737cb | Meeting page: one more try when the page is turned or ended out of sight; names being typed are kept |
+| bd69892 | Speaker models: what becomes of saved voices when several models are deleted |
+| 1b144d4 | Tests |
 
 ### Resolved for 3.25.0-beta3 (ticked in section 11)
 
@@ -909,7 +914,7 @@ they had there.
 | *Was A17*: Confirm, once, the architecture recorded for each of the 15 on-device AI models (§11 Version and build) | Read on 2026-12-27, and on 2026-12-28 with another reader, from the start of each of the 15 files at its pinned revision: every recorded value is right. A new entry, or one that is moved to a newer file, needs the same (§8, step 3). |
 | *Was C1*: Give the replaced speaker files keys of their own (§11 Version and build) | Done as for CAM++: `c843fa1` and the commits beside it in the table above. Its gate is 7.G3; what is left is among the known limits of 3.25.0-beta3 (C2). |
 | *Was C1*: *Decision*: "Meetily app" in the Markdown export (§11 Product decisions) | The owner decided on 2026-12-27 that the line names Recap, as in the Word export: `7743844`. |
-| *Was C1*: the open question on a recording that stayed because its transcript was incomplete (§11 Product decisions) | The owner decided on 2026-12-27 that Recap asks: `7364083`, `8dbc1f8`. Its gates are 7.G5 and 7.G6. |
+| *Was C1*: the open question on a recording that stayed because its transcript was incomplete (§11 Product decisions) | The owner decided on 2026-12-27 that Recap asks: `7364083`, `8dbc1f8`, `bce8ebe`. Its gates are 7.G5 and 7.G6. |
 | *Was C2*: *Decision*: model files (3.23.0-beta1; §11 Product decisions) | Superseded. llama.cpp moved to v1.1.1 in 3.24.0-beta1, and on 2026-12-27 the owner decided to fill the pins. The architecture check and the size ceilings stay, and from 3.25.0-beta2 an interrupted download goes on only while the server still offers the same file. |
 | *Was in D, as stale*: Fill the model pins (B55; §11 Version and build) | `27fcd4b`, and `c843fa1` for the new speaker entries. How an entry is moved to a newer file, and the comparison before every release: §8, step 3. |
 

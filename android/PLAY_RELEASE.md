@@ -4051,10 +4051,14 @@ says what it costs.
   because the user may have taken only some of the check's passages, and a
   deleted recording cannot be brought back. So the question says that the
   check has gone through the whole recording, and not that the transcript is
-  complete. "Delete recording" removes it; "Keep it" makes it an ordinary
+  complete, and that what was left out cannot be brought back without the
+  recording. "Delete recording" removes it; "Keep it" makes it an ordinary
   recording, which is not asked about again; Back deletes nothing, and the
-  next accepted check asks again. With "Keep meeting audio" on again nothing
-  is asked and the recording stays (`7364083`, `8dbc1f8`).
+  next accepted check asks again. Nothing is asked, and the recording stays,
+  with "Keep meeting audio" on again, and when the user took nothing of what
+  the check heard after the transcript's last line: the transcript then
+  still stops there, and Continue transcription goes on from there
+  (`7364083`, `8dbc1f8`, `bce8ebe`).
 - [ ] Known limits of 3.25.0-beta2, accepted for the beta, and the same in
   3.25.0-beta3: whoever uses a plain-http AI server with an IPv6 address,
   or one outside the phone's own network that is reached through a router,
@@ -4091,15 +4095,16 @@ says what it costs.
   selected model is already on the phone, no question comes that would say
   so, and they have to be saved again. (3) With "Keep meeting audio" off, a
   recording that was to go is asked about only after an accepted accuracy
-  check: not after one without differences, not after one accepted before
+  check: not after one without differences, not after one of which nothing
+  was taken after the transcript's last line, not after one accepted before
   this release, not after Remove a passage, and not after a first transcript
   or a continuation that ends with a warning. ⋮ → Remove audio (keep
   transcript) removes it then. (4) A change made on a meeting's page while
   the phone is full, or short of memory, is held only by the open page. It
-  is lost when the page is closed or turned, or Recap ends, before it could
-  be stored; Recap says so, but not when the page is turned or ended, or
-  Recap ends, while it is in the background, nor when the answer to a
-  question asked on the page cannot be stored after the user has left it.
+  is lost when there is still no room as the page is closed, turned or
+  ended, and Recap says so. It is lost without a word when Android ends
+  Recap while it is in the background, and when the answer to a question
+  asked on the page cannot be stored after the user has left it.
 - [ ] Follow-up (3.25.0-beta3, app lock on Android 10): androidx.biometric
   1.4.0 is stable since 2 December 2026 and handles both Android 10 cases
   itself: a phone without fingerprint or face hardware, and a prompt that
@@ -4138,19 +4143,20 @@ says what it costs.
   (`diarize_model_replaced`); the questions before a model is deleted
   (`delete_model_body`, `delete_replaced_model_body`,
   `delete_replaced_speaker_model_body`, `delete_all_models_body`,
-  `delete_all_replaced_body`, `storage_delete_unused_message`); the
-  question before a speaker model is picked (`voice_switch_auto`); "Keep
-  meeting audio" (`setting_save_audio_desc`); the question about the
-  recording after an accuracy check, and what is said afterwards
-  (`check_delete_audio_title`, `check_delete_audio_body`,
-  `check_delete_audio_confirm`, `check_delete_audio_keep`,
-  `check_delete_audio_wait`, `check_delete_audio_later`,
-  `check_delete_audio_not_yet`, `check_delete_audio_kept`); a change that
-  could not be saved (`storage_change_not_saved`, `storage_changes_lost`);
-  and the photo line of a Markdown export (`exporttext_photos_markdown`).
-  From Android 12 a pop-up message is cut after two lines. The new ones are
-  kept to 75 characters, which fits at the usual text size: look at them
-  with larger text too.
+  `delete_all_replaced_body`, `storage_delete_unused_message`,
+  `delete_replaced_speaker_voices`); the question before a speaker model is
+  picked (`voice_switch_auto`); "Keep meeting audio"
+  (`setting_save_audio_desc`); the question about the recording after an
+  accuracy check, and what is said afterwards (`check_delete_audio_title`,
+  `check_delete_audio_body`, `check_delete_audio_confirm`,
+  `check_delete_audio_keep`, `check_delete_audio_wait`,
+  `check_delete_audio_later`, `check_delete_audio_not_yet`,
+  `check_delete_audio_kept`); a change that could not be saved
+  (`storage_change_not_saved`, `storage_changes_lost`); and the photo line
+  of a Markdown export (`exporttext_photos_markdown`). From Android 12 a
+  pop-up message is cut after two lines. The new ones are kept to 75
+  characters, which fits at the usual text size: look at them with larger
+  text too.
 
 ### Device checks
 
@@ -6559,9 +6565,10 @@ sixth.
 - [ ] On a new install the list has six speaker models, none marked "earlier
   download", and without saved voices a tap downloads one without a
   question.
-- [ ] Delete unused models on the Storage and clean-up screen lists an
-  earlier download that is not selected, and says that one which a newer
-  model has replaced cannot be downloaded again.
+- [ ] Delete unused models on the Storage and clean-up screen lists an earlier
+  download that is not selected, and says that one which a newer model has
+  replaced cannot be downloaded again, and what that means for voices saved
+  with it.
 - [ ] Restore a backup with voices made with an earlier download on a phone
   without a speaker model, and pick the recommended one: the question about
   the voices comes.
@@ -6576,10 +6583,10 @@ others.
 
 - [ ] Gate: with "Keep meeting audio" and live transcription off, cancel a
   meeting's transcription part-way, check its accuracy and use the new
-  transcript. Before the meeting opens Recap asks "Delete the recording?"
-  and names the meeting. Delete recording: "Audio removed. The transcript
-  is kept.", and the meeting has its transcript to the end and no player,
-  also after Recap was stopped and opened again.
+  transcript. Before the meeting opens Recap asks "Delete the recording?" and
+  names the meeting and its day. Delete recording: "Audio removed. The
+  transcript is kept.", and the meeting has its transcript to the end and no
+  player, also after Recap was stopped and opened again.
 - [ ] Gate: the same with Keep it. The recording stays and plays, and the
   next accepted check does not ask about it again.
 - [ ] Back at the question deletes nothing, and the next accepted check asks
@@ -6594,6 +6601,9 @@ others.
   meeting, and the recording of that one goes.
 - [ ] With "Hide content from screenshots" on, a screenshot of the question
   is refused or blank.
+- [ ] Accept only a moment from before the point where the transcript stops:
+  nothing is asked, the recording stays, and Continue transcription goes on
+  from that point.
 - [ ] Delete recording on a full phone: Recap says that it could not delete
   the recording yet, and it still plays; after space was freed and Recap
   was started again it is gone, unless there was no room even for the note
@@ -6613,6 +6623,8 @@ others.
   shows the meeting without the change. Free the space with the page open
   and close it: no second text, and the change is stored.
 - [ ] Remove audio on a full phone shows one message, and the audio stays.
+- [ ] Flag a meeting on a full phone, leave with Home, free the space, turn
+  the phone and come back: the flag is stored.
 
 App lock on Android 10 (3.25.0-beta3). Not run on a phone. Gates: the first
 item, on a phone with Android 10, and the last. Without an Android 10 phone
