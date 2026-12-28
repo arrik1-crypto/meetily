@@ -103,7 +103,8 @@ class MeetingLoadModel : ViewModel() {
         held = null
         // Behind the saves the screen queued on its way out (onPause, onStop),
         // which run on that same worker: until they land, the stored meeting
-        // is older than what was edited on screen.
+        // is older than what was edited on screen. The last try for an edit
+        // that could not be stored comes after it (the screen's onDestroy).
         val saves = heldSaves
         heldSaves = null
         try {
