@@ -681,7 +681,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             }
         }
         if (m.attendees == ours.attendees && m.attendees != merged.attendees) {
-            if (Meeting.parseAttendees(attendeesInput.text.toString()) != m.attendees) {
+            if (Meeting.namesEdited(m.attendees, attendeesInput.text.toString())) {
                 base.attendees = m.attendees.toMutableList()
             } else {
                 m.attendees = merged.attendees.toMutableList()
@@ -689,7 +689,7 @@ class MeetingDetailActivity : AppCompatActivity() {
             }
         }
         if (m.tags == ours.tags && m.tags != merged.tags) {
-            if (Meeting.parseAttendees(tagsInput.text.toString()) != m.tags) {
+            if (Meeting.namesEdited(m.tags, tagsInput.text.toString())) {
                 base.tags = m.tags.toMutableList()
             } else {
                 m.tags = merged.tags.toMutableList()
@@ -1966,12 +1966,12 @@ class MeetingDetailActivity : AppCompatActivity() {
     private fun saveEdits() {
         val m = meeting ?: return
         val newNotes = notesInput.text.toString()
-        val newAttendees = Meeting.parseAttendees(attendeesInput.text.toString())
-        val newTags = Meeting.parseAttendees(tagsInput.text.toString())
-        if (newNotes != m.notes || newAttendees != m.attendees || newTags != m.tags) {
+        val people = Meeting.namesEdited(m.attendees, attendeesInput.text.toString())
+        val tags = Meeting.namesEdited(m.tags, tagsInput.text.toString())
+        if (newNotes != m.notes || people || tags) {
             m.notes = newNotes
-            m.attendees = newAttendees
-            m.tags = newTags
+            if (people) m.attendees = Meeting.parseAttendees(attendeesInput.text.toString())
+            if (tags) m.tags = Meeting.parseAttendees(tagsInput.text.toString())
             persist(m)
         }
     }

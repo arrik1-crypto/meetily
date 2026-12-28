@@ -478,6 +478,15 @@ data class Meeting(
                 .distinct()
                 .toMutableList()
 
+        /**
+         * Whether a field that showed [names], as [attendeesText] writes
+         * them, holds others by now. Both are read the same way: a name with
+         * a comma in it (from a caption file) comes back from the field as
+         * two, which is no edit.
+         */
+        fun namesEdited(names: List<String>, field: String): Boolean =
+            parseAttendees(field) != parseAttendees(names.joinToString(", "))
+
         fun fromJson(obj: JSONObject): Meeting {
             val meeting = Meeting(
                 id = obj.getString("id"),

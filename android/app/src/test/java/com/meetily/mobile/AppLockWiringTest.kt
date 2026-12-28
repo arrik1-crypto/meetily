@@ -137,8 +137,40 @@ class AppLockWiringTest {
             "outState.putBoolean(KEY_PAGE_OPEN, pageOpen)",
             "outState.putBoolean(KEY_PROMPT_FAILED, promptFailed)"
         )
-        val start = body(lock, "override fun onStart()")
-        assertTrue(start, "if (!prompting) showPrompt()" in start)
+        // One started while a PIN was still being typed elsewhere has
+        // nothing left to ask once that was right.
+        inOrder(
+            body(lock, "override fun onStart()"),
+            "if (!AppLock.shouldLock(this)) {\n            finish()\n            return\n        }\n",
+            "if (!prompting) showPrompt()"
+        )
+    }
+
+    @Test
+    fun thePagesAnswerReachesTheLockScreen() {
+        // Android hands no answer to a screen with noHistory, and none
+        // across tasks: the right PIN would not open Recap.
+        val manifest = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(moduleFile("src/main/AndroidManifest.xml")).documentElement
+        val screens = manifest.getElementsByTagName("activity")
+        val lock = (0 until screens.length).map { screens.item(it) as Element }
+            .single { it.getAttribute("android:name") == ".LockActivity" }
+        for (name in listOf("android:noHistory", "android:launchMode", "android:taskAffinity")) {
+            assertFalse(name, lock.hasAttribute(name))
+        }
+    }
+
+    @Test
+    fun aPhoneWithoutAFingerprintReaderCanAlwaysUseItsScreenLock() {
+        // Asked for by the prompt, and by the question whether the lock can
+        // be switched on at all.
+        inOrder(
+            source("security/AppLock.kt"),
+            "private const val AUTHENTICATORS =\n" +
+                "        Authenticators.BIOMETRIC_WEAK or Authenticators.DEVICE_CREDENTIAL\n",
+            ".canAuthenticate(AUTHENTICATORS) == BiometricManager.BIOMETRIC_SUCCESS",
+            "fun authenticators(): Int = AUTHENTICATORS\n"
+        )
     }
 
     @Test

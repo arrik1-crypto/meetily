@@ -3,6 +3,7 @@ package com.meetily.mobile
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.TranscriptSegment
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -98,6 +99,21 @@ class MeetingTest {
     @Test
     fun parseAttendees_blankGivesEmpty() {
         assertTrue(Meeting.parseAttendees("   ,  ; \n").isEmpty())
+    }
+
+    @Test
+    fun namesEdited_comparesWithWhatTheFieldShowed() {
+        // From a caption file, which writes its speakers "Smith, John".
+        val names = listOf("Smith, John", "Doe, Jane")
+        assertFalse(Meeting.namesEdited(names, "Smith, John, Doe, Jane"))
+        assertFalse(Meeting.namesEdited(names, " Smith, John, Doe, Jane, "))
+        assertTrue(Meeting.namesEdited(names, "Smith, John, Doe, Jane, Ann"))
+        assertTrue(Meeting.namesEdited(names, "Smith, John"))
+        assertTrue(Meeting.namesEdited(names, ""))
+        assertFalse(Meeting.namesEdited(emptyList(), " "))
+        assertTrue(Meeting.namesEdited(emptyList(), "Ann"))
+        assertFalse(Meeting.namesEdited(listOf("Ann", "Bob"), "Ann; Bob"))
+        assertTrue(Meeting.namesEdited(listOf("Ann", "Bob"), "Bob, Ann"))
     }
 
     @Test

@@ -190,14 +190,43 @@ class UnsavedEditsTest {
         assertEquals(2, Regex("""\bremovingAudio = """).findAll(screen.replace("var removingAudio = false", "")).count())
     }
 
-    /** A pop-up message shows two lines at most, about 90 characters. */
+    /**
+     * A pop-up message shows two lines at most, about 75 characters at the
+     * usual text size on Android 12 and later.
+     */
     @Test
-    fun theMessagesFitAPopUp() {
+    fun theMessagesFitAPopUpAndEachSaysItsOwn() {
         val strings = find("src/main/res/values/strings_storage.xml")
-        for (name in listOf("storage_change_not_saved", "storage_changes_lost")) {
+        for ((name, says) in listOf(
+            "storage_change_not_saved" to "Keep this meeting open", "storage_changes_lost" to "were not saved"
+        )) {
             val text = strings.substringAfter("<string name=\"$name\">", "").substringBefore("</string>")
                 .replace("\\'", "'")
-            assertTrue("$name: $text", text.length in 1..90)
+            assertTrue("$name: $text", text.length in 1..75)
+            assertTrue("$name: $text", says in text)
         }
+    }
+
+    /** Leaving a page that shows a name with a comma is no edit, so there is nothing to tell. */
+    @Test
+    fun aPageThatIsLeftUntouchedSavesNoNames() {
+        assertEquals(
+            """
+        val m = meeting ?: return
+        val newNotes = notesInput.text.toString()
+        val people = Meeting.namesEdited(m.attendees, attendeesInput.text.toString())
+        val tags = Meeting.namesEdited(m.tags, tagsInput.text.toString())
+        if (newNotes != m.notes || people || tags) {
+            m.notes = newNotes
+            if (people) m.attendees = Meeting.parseAttendees(attendeesInput.text.toString())
+            if (tags) m.tags = Meeting.parseAttendees(tagsInput.text.toString())
+            persist(m)
+        }""",
+            body("    private fun saveEdits() {")
+        )
+        // Nor does it hold back names that were changed elsewhere.
+        val adopts = body("    private fun adoptSynced(")
+        assertTrue("if (Meeting.namesEdited(m.attendees, attendeesInput.text.toString())) {" in adopts)
+        assertTrue("if (Meeting.namesEdited(m.tags, tagsInput.text.toString())) {" in adopts)
     }
 }

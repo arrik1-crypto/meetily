@@ -92,8 +92,8 @@
     <!-- The meeting's page on a full phone: any other change that could not
          be saved. The page holds it for as long as it is open, and the
          second text is for when it is closed or turned. -->
-    <string name="storage_change_not_saved">Couldn\'t save your last change. Keep this meeting open, free up space, then come back.</string>
-    <string name="storage_changes_lost">Your last changes to this meeting could not be saved. This phone\'s storage may be full.</string>
+    <string name="storage_change_not_saved">Not saved. Keep this meeting open, free up space, then come back.</string>
+    <string name="storage_changes_lost">Your last changes were not saved. This phone\'s storage may be full.</string>
 
     <!-- Multi-select on the home list. -->
     <plurals name="storage_selected_count">

@@ -124,6 +124,23 @@ class StoreChangeTest {
         assertEquals(before, stored.readText())
     }
 
+    /** The page is told that its edit is not stored, also when the stored file cannot be read. */
+    @Test
+    fun aPagesEditThatCannotBeStoredAnywhereIsNotToldAsStored() {
+        val base = Meeting(id = "a", title = "Sync", createdAtMs = 1L)
+        val ours = Meeting(id = "a", title = "Mine", createdAtMs = 1L)
+        assertTrue(store.save(base))
+        val stored = File(folder.root, "meetings/a.json")
+        stored.writeText("{ not a meeting")
+        // With room, the page's copy is what is left of the meeting.
+        assertEquals("Mine", store.syncScreenCopy(base, ours, 0L)?.title)
+        assertEquals("Mine", store.load("a")?.title)
+        stored.writeText("{ not a meeting")
+        assertTrue(File(folder.root, "meetings/a.json.tmp/full").mkdirs())
+        assertNull(store.syncScreenCopy(base, ours, 0L))
+        assertEquals("{ not a meeting", stored.readText())
+    }
+
     /** The recording goes on, and its next snapshot carries what this one did. */
     @Test
     fun aRecordingsSnapshotTooLargeForTheMemoryIsLeftOut() {
