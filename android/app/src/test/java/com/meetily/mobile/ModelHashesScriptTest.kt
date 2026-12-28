@@ -89,6 +89,10 @@ class ModelHashesScriptTest {
         )
         assertEquals(run.err, 0, run.status)
         assertEquals(expected.joinToString("\n"), run.out.trimEnd())
+        // In a catalogue that is new here as well: no file without its SHA-256.
+        for (row in run.out.trimEnd().lines()) {
+            assertTrue(row, Regex("[0-9a-f]{64}").matches(row.substringAfterLast(' ')))
+        }
     }
 
     @Test

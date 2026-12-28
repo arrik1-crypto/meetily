@@ -85,6 +85,21 @@ class ModelPinsTest {
         }
     }
 
+    /** Also by a downloader this test does not know yet. */
+    @Test
+    fun noDownloadGoesWithoutItsPin() {
+        val main = listOf("src/main", "app/src/main", "android/app/src/main")
+            .map { File(it, "java/com/meetily/mobile") }.first { it.isDirectory }
+        val calls = main.walkTopDown().filter { it.extension == "kt" }.flatMap { file ->
+            file.readText().split("ResumableDownload.download(").drop(1)
+                .map { "${file.name}: ${it.substringBefore("cancelled")}" }
+        }.toList()
+        assertTrue("$calls", calls.size >= 5)
+        for (call in calls) {
+            assertTrue(call, Regex("""\n +expectedSha256 = (model\.sha256|expectedSha256),\n""").containsMatchIn(call))
+        }
+    }
+
     @Test
     fun theServiceSaysThatAFileWasNotTheExpectedOne() {
         val run = source("ModelDownloadService.kt")

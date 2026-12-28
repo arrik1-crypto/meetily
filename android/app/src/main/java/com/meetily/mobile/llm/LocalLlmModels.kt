@@ -76,12 +76,12 @@ data class LocalLlmModel(
 object LocalLlmModels {
 
     /**
-     * Each entry's [LocalLlmModel.architecture] is what its repository's
-     * published GGUF metadata declared on 2026-12-04 (Hugging Face's model
-     * API, which reads the files' own "general.architecture"), not a
-     * guess from the name: Mistral 7B v0.3's file, for one, declares
-     * "llama". A re-export upstream reaches nobody while the revision and
-     * SHA-256 here stand; whoever moves them to it checks this value too.
+     * Each entry's [LocalLlmModel.architecture] is what the pinned file
+     * itself declares ("general.architecture", read from its first bytes on
+     * 2026-12-28), not a guess from the name: Mistral 7B v0.3's file, for
+     * one, declares "llama". A re-export upstream reaches nobody while the
+     * revision and SHA-256 here stand; whoever moves them to it checks this
+     * value too.
      */
     val ALL: List<LocalLlmModel> = listOf(
         LocalLlmModel(
