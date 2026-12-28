@@ -17,11 +17,11 @@ data class DiarizationModel(
     val approxSizeMb: Int,
     /**
      * SHA-256 of the file [url] serves, checked after each download (see
-     * [ModelIntegrity.verify]); null leaves it unchecked. A [legacy] entry
-     * has its successor's, as both have one URL: the file on the phone may
-     * be the one served before, and is never compared with it.
+     * [ModelIntegrity.verify]). A [legacy] entry has its successor's, as
+     * both have one URL: the file on the phone may be the one served
+     * before, and is never compared with it.
      */
-    val sha256: String? = null,
+    val sha256: String,
     /**
      * Name on disk. Differs from [fileName] only for an entry re-keyed after
      * upstream replaced its asset in place: the size check in

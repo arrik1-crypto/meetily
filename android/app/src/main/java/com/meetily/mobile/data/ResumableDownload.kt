@@ -456,6 +456,8 @@ object ResumableDownload {
      * Blocking; call from a worker thread. [onBytes] gets (bytes of the
      * whole file on disk so far, full length or <= 0 when unknown) — so a
      * resumed download reports from where it left off, not from zero.
+     * [expectedSha256] says which file is meant: another one is discarded
+     * ([ModelIntegrity.verify]).
      * [maxBytes] is the most the whole file may come to
      * ([ResumeLogic.maxBytes]); <= 0 for no ceiling. Past it the download
      * ends with [TooLargeException].
@@ -464,7 +466,7 @@ object ResumableDownload {
         url: String,
         target: File,
         label: String,
-        expectedSha256: String?,
+        expectedSha256: String,
         cancelled: () -> Boolean,
         onBytes: (Long, Long) -> Unit,
         transport: RangeTransport = HttpRangeTransport,
@@ -497,7 +499,7 @@ object ResumableDownload {
         url: String,
         target: File,
         label: String,
-        expectedSha256: String?,
+        expectedSha256: String,
         cancelled: () -> Boolean,
         onBytes: (Long, Long) -> Unit,
         transport: RangeTransport,
@@ -597,7 +599,7 @@ object ResumableDownload {
             }
             // A cancel that broke the connection can end the body early
             // without an error; with no length to check it against, the
-            // part would otherwise be taken for the whole file.
+            // part would otherwise be refused as another file and deleted.
             if (cancelled()) throw InterruptedException("Download cancelled")
 
             if (total > 0L && received < total) {

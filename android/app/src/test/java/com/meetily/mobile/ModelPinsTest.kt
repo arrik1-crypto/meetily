@@ -19,7 +19,7 @@ import org.junit.Test
 class ModelPinsTest {
 
     /** One file a catalogue offers; [url] is what is fetched. */
-    private class Offered(val name: String, val url: String, val sha256: String?, val revision: String?)
+    private class Offered(val name: String, val url: String, val sha256: String, val revision: String?)
 
     private val offered: List<Offered> =
         LocalLlmModels.ALL.map { Offered(it.key, it.downloadUrl, it.sha256, it.revision) } +
@@ -43,7 +43,7 @@ class ModelPinsTest {
     @Test
     fun everyFileHasItsSha256() {
         for (f in offered) {
-            assertTrue("${f.name}: ${f.sha256}", Regex("[0-9a-f]{64}").matches(f.sha256.orEmpty()))
+            assertTrue("${f.name}: ${f.sha256}", Regex("[0-9a-f]{64}").matches(f.sha256))
         }
     }
 
@@ -85,19 +85,12 @@ class ModelPinsTest {
         }
     }
 
-    /** Also by a downloader this test does not know yet. */
+    /** The compiler asks every caller for the pin, one still to be written too. */
     @Test
-    fun noDownloadGoesWithoutItsPin() {
-        val main = listOf("src/main", "app/src/main", "android/app/src/main")
-            .map { File(it, "java/com/meetily/mobile") }.first { it.isDirectory }
-        val calls = main.walkTopDown().filter { it.extension == "kt" }.flatMap { file ->
-            file.readText().split("ResumableDownload.download(").drop(1)
-                .map { "${file.name}: ${it.substringBefore("cancelled")}" }
-        }.toList()
-        assertTrue("$calls", calls.size >= 5)
-        for (call in calls) {
-            assertTrue(call, Regex("""\n +expectedSha256 = (model\.sha256|expectedSha256),\n""").containsMatchIn(call))
-        }
+    fun noDownloadCanLeaveItsPinOut() {
+        val asked = source("data/ResumableDownload.kt")
+            .substringAfter("\n    fun download(", "").substringBefore("\n    ) {")
+        assertTrue(asked, "\n        expectedSha256: String,\n" in asked)
     }
 
     @Test

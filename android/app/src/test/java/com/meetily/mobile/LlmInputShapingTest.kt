@@ -49,35 +49,39 @@ class LlmInputShapingTest {
         assertFalse(PromptShaping.OMISSION_MARKER.contains("on-device"))
     }
 
+    /** SHA-256("abc"), the FIPS 180-2 test vector. */
+    private val abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+    private fun digestOf(text: String) = ModelIntegrity.newDigest().apply { update(text.toByteArray()) }
+
     @Test
-    fun integrityAcceptsACompleteUnpinnedDownload() {
-        val digest = ModelIntegrity.newDigest()
-        digest.update("model".toByteArray())
-        ModelIntegrity.verify("m.gguf", 5, 5, null, digest)
+    fun integrityAcceptsTheWholeFile() {
+        ModelIntegrity.verify("m.gguf", 3, 3, abc, digestOf("abc"))
+        ModelIntegrity.verify("m.gguf", 3, 3, " ${abc.uppercase()} ", digestOf("abc"))
         // No declared length (chunked) cannot be checked, and is not refused.
-        ModelIntegrity.verify("m.gguf", 5, -1, null, ModelIntegrity.newDigest())
+        ModelIntegrity.verify("m.gguf", 3, -1, abc, digestOf("abc"))
     }
 
     @Test
     fun integrityRefusesATruncatedDownload() {
-        expectRefused { ModelIntegrity.verify("m.gguf", 4, 5, null, ModelIntegrity.newDigest()) }
-        expectRefused { ModelIntegrity.verify("m.gguf", 0, -1, null, ModelIntegrity.newDigest()) }
+        // Also where the pin would have let it through.
+        expectRefused { ModelIntegrity.verify("m.gguf", 3, 5, abc, digestOf("abc")) }
+        val none = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        expectRefused { ModelIntegrity.verify("m.gguf", 0, -1, none, digestOf("")) }
     }
 
     @Test
-    fun integrityChecksAPinnedHash() {
-        // SHA-256("abc"), the FIPS 180-2 test vector.
-        val abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        val good = ModelIntegrity.newDigest().apply { update("abc".toByteArray()) }
-        ModelIntegrity.verify("m.gguf", 3, 3, abc.uppercase(), good)
-        val bad = ModelIntegrity.newDigest().apply { update("abd".toByteArray()) }
-        expectRefused { ModelIntegrity.verify("m.gguf", 3, 3, abc, bad) }
+    fun integrityRefusesAnotherFile() {
+        expectRefused { ModelIntegrity.verify("m.gguf", 3, 3, abc, digestOf("abd")) }
+        // A blank pin is none, and lets nothing through.
+        for (blank in listOf("", " ")) {
+            expectRefused { ModelIntegrity.verify("m.gguf", 3, 3, blank, digestOf("abc")) }
+        }
     }
 
     @Test
     fun aFileOnThePhoneIsComparedWithItsPin() {
-        // SHA-256("abc"), the FIPS 180-2 test vector, and of a million "a".
-        val abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        // SHA-256 of a million "a", from the same test vectors.
         val million = "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
         val file = folder.newFile("model.bin").apply { writeText("abc") }
         val long = folder.newFile("long.bin").apply { writeText("a".repeat(1_000_000)) }
@@ -87,7 +91,7 @@ class LlmInputShapingTest {
         assertFalse(ModelIntegrity.matches(file, million) { false })
         assertFalse(ModelIntegrity.matches(long, abc) { false })
         // Nothing to compare with.
-        assertTrue(ModelIntegrity.matches(file, null) { false })
+        assertFalse(ModelIntegrity.matches(file, "") { false })
         // It cannot be read: gone, or not a file.
         assertFalse(ModelIntegrity.matches(File(folder.root, "gone.bin"), abc) { false })
         assertFalse(ModelIntegrity.matches(folder.root, abc) { false })

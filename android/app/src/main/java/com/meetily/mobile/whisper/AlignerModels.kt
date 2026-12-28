@@ -37,7 +37,7 @@ data class AlignerModel(
      * place, as on 2026-12-04, new downloads are refused until this is
      * updated. The archive is treated as untrusted all the same (TarExtract).
      */
-    val sha256: String? = null
+    val sha256: String
 ) {
     val url: String
         get() = "https://github.com/k2-fsa/sherpa-onnx/releases/download/fa-models/$fileName"

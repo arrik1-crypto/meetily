@@ -14,7 +14,7 @@ data class WhisperModel(
     val sizeMb: Int,
     val englishOnly: Boolean,
     /** Pinned SHA-256 of the file; see [ModelIntegrity.verify]. */
-    val sha256: String? = null,
+    val sha256: String,
     /**
      * Pinned Hugging Face commit of ggerganov/whisper.cpp; null, which no
      * entry has, follows `main`. See android/scripts/model_hashes.py.

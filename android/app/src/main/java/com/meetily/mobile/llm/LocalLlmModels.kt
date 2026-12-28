@@ -15,11 +15,8 @@ data class LocalLlmModel(
     val fileName: String,
     val url: String,
     val sizeMb: Int,
-    /**
-     * Pinned SHA-256 of the file; see [ModelIntegrity.verify]. Null, which
-     * no entry has, skips only the hash comparison, not the length check.
-     */
-    val sha256: String? = null,
+    /** Pinned SHA-256 of the file; see [ModelIntegrity.verify]. */
+    val sha256: String,
     /**
      * Pinned Hugging Face commit: [downloadUrl] fetches
      * `/resolve/<revision>/` instead of the mutable `/resolve/main/`. Null,

@@ -47,9 +47,9 @@ object ModelIntegrity {
     }
 
     /**
-     * Throws [IntegrityException] unless the download is complete and, when
-     * [expectedSha256] is known, byte-for-byte the pinned file
-     * ([MismatchException] when it is another).
+     * Throws [IntegrityException] unless the download is complete and byte
+     * for byte the file with [expectedSha256] ([MismatchException] when it
+     * is another).
      *
      * [contentLength] is the server's declared length, or a value <= 0 when
      * it sent none (chunked); only a declared length can be checked.
@@ -58,7 +58,7 @@ object ModelIntegrity {
         label: String,
         received: Long,
         contentLength: Long,
-        expectedSha256: String?,
+        expectedSha256: String,
         digest: MessageDigest
     ) {
         if (received <= 0L) {
@@ -69,10 +69,7 @@ object ModelIntegrity {
                 "Download of $label was incomplete: got $received of $contentLength bytes"
             )
         }
-        val expected = expectedSha256?.trim()?.lowercase()
-        if (expected.isNullOrEmpty()) return
-        val actual = toHex(digest.digest())
-        if (actual != expected) {
+        if (toHex(digest.digest()) != expectedSha256.trim().lowercase()) {
             throw MismatchException(
                 "Download of $label does not match the expected file " +
                     "(SHA-256 mismatch) and was discarded"
@@ -82,13 +79,11 @@ object ModelIntegrity {
 
     /**
      * True when [file], already on the phone, is byte for byte the pinned
-     * one, or none is pinned. False when it cannot be read: a file that
-     * cannot be checked is not built on. Reads all of it, so call from a
-     * worker thread; stops with InterruptedException once [cancelled].
+     * one. False when it cannot be read: a file that cannot be checked is
+     * not built on. Reads all of it, so call from a worker thread; stops
+     * with InterruptedException once [cancelled].
      */
-    fun matches(file: File, expectedSha256: String?, cancelled: () -> Boolean): Boolean {
-        val expected = expectedSha256?.trim()?.lowercase()
-        if (expected.isNullOrEmpty()) return true
+    fun matches(file: File, expectedSha256: String, cancelled: () -> Boolean): Boolean {
         val digest = newDigest()
         try {
             FileInputStream(file).use { input ->
@@ -103,7 +98,7 @@ object ModelIntegrity {
         } catch (_: IOException) {
             return false
         }
-        return toHex(digest.digest()) == expected
+        return toHex(digest.digest()) == expectedSha256.trim().lowercase()
     }
 
     /**

@@ -19,7 +19,7 @@ data class NemoFile(
     val name: String,
     val sizeMb: Int,
     /** Pinned SHA-256 of the file; see [ModelIntegrity.verify]. */
-    val sha256: String? = null
+    val sha256: String
 )
 
 /**
@@ -407,7 +407,7 @@ object NemoModels {
     private fun downloadOne(
         url: String,
         target: File,
-        expectedSha256: String?,
+        expectedSha256: String,
         maxBytes: Long,
         cancelled: () -> Boolean,
         transport: RangeTransport,

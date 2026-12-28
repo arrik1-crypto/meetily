@@ -387,7 +387,9 @@ class ResumableDownloadTest {
     }
 
     private val data = ByteArray(10_000) { (it * 31 + 7).toByte() }
-    private val dataSha = ModelIntegrity.toHex(ModelIntegrity.newDigest().digest(data))
+    private val dataSha = shaOf(data)
+
+    private fun shaOf(bytes: ByteArray) = ModelIntegrity.toHex(ModelIntegrity.newDigest().digest(bytes))
 
     private class Resp(
         override val status: Int,
@@ -459,7 +461,7 @@ class ResumableDownloadTest {
 
     private fun run(
         server: FakeServer,
-        sha: String? = dataSha,
+        sha: String = dataSha,
         progress: MutableList<Long>? = null,
         maxBytes: Long = -1L
     ) =
@@ -515,7 +517,7 @@ class ResumableDownloadTest {
         val v2 = ByteArray(8_000) { (it * 17).toByte() }
         server.etag = "\"v2\""
         server.content = v2
-        run(server, sha = null)
+        run(server, sha = shaOf(v2))
         assertArrayEquals(v2, target.readBytes())
     }
 
@@ -533,12 +535,12 @@ class ResumableDownloadTest {
         val server = FakeServer()
         interruptedRun(server, 4_000)
         // Upstream replaced the file, and this server answers the range all
-        // the same: without a pinned hash nothing else would notice the join.
+        // the same: joined, it would be refused once all of it had arrived.
         val v2 = ByteArray(8_000) { (it * 17).toByte() }
         server.etag = "\"v2\""
         server.content = v2
         server.ignoreIfRange = true
-        run(server, sha = null)
+        run(server, sha = shaOf(v2))
         assertArrayEquals(v2, target.readBytes())
         // interrupted run, then the tail that was not taken, then a whole request
         assertEquals(3, server.requests.size)
@@ -560,7 +562,7 @@ class ResumableDownloadTest {
             server.lastModified = after.second
             server.content = v2
             val progress = mutableListOf<Long>()
-            run(server, sha = null, progress = progress)
+            run(server, sha = shaOf(v2), progress = progress)
             assertArrayEquals(v2, target.readBytes())
             // interrupted run, then the tail that was not taken, then a whole request
             assertEquals(3, server.requests.size)
@@ -582,12 +584,12 @@ class ResumableDownloadTest {
             server.open(url, headers)
         }
         try {
-            ResumableDownload.download(url, target, "model.bin", null, { false }, { _, _ -> }, gone)
+            ResumableDownload.download(url, target, "model.bin", dataSha, { false }, { _, _ -> }, gone)
             fail("finished without a connection")
         } catch (_: IOException) {
         }
         assertNothingKept()
-        run(server, sha = null)
+        run(server, sha = shaOf(server.content))
         assertArrayEquals(server.content, target.readBytes())
     }
 
@@ -659,7 +661,7 @@ class ResumableDownloadTest {
         }
         try {
             ResumableDownload.download(
-                url, target, "model.bin", null, { false }, { _, _ -> }, oversized, maxBytes = ceiling
+                url, target, "model.bin", dataSha, { false }, { _, _ -> }, oversized, maxBytes = ceiling
             )
             fail("a download that outgrew its ceiling was not stopped")
         } catch (_: ResumableDownload.TooLargeException) {
@@ -688,7 +690,7 @@ class ResumableDownloadTest {
         interruptedRun(server, 4_000)
         // Server now has a shorter file under the same validator: 416.
         server.content = data.copyOfRange(0, 3_000)
-        run(server, sha = null)
+        run(server, sha = shaOf(server.content))
         // interrupted run, then the 416 resume attempt, then a whole request
         assertEquals(3, server.requests.size)
         assertEquals("bytes=4000-", server.requests[1]["Range"])
@@ -815,8 +817,9 @@ class ResumableDownloadTest {
 
     @Test
     fun aCancelThatEndsTheBodyEarlyNeverFinishesTheFile() {
-        // No Content-Length and no hash: a body the cancel cut short ends like
-        // a whole one. Cancelled is seen only once the body has ended.
+        // No Content-Length: a body the cancel cut short ends like a whole one,
+        // and would be deleted as another file. Cancelled is seen only once the
+        // body has ended.
         var ended = false
         val half = data.copyOf(data.size / 2)
         val cutShort = RangeTransport { _, _ ->
@@ -835,7 +838,7 @@ class ResumableDownloadTest {
         }
         try {
             ResumableDownload.download(
-                url, target, "model.bin", null, { ended }, { _, _ -> }, cutShort
+                url, target, "model.bin", dataSha, { ended }, { _, _ -> }, cutShort
             )
             fail("a cancelled download was finished")
         } catch (_: InterruptedException) {

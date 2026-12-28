@@ -128,7 +128,7 @@ class DiarizationModelsTest {
     fun everyFileHasItsChecksum() {
         val digest = Regex("[0-9a-f]{64}")
         for (model in DiarizationModels.ALL) {
-            assertTrue(model.key, model.sha256.orEmpty().matches(digest))
+            assertTrue(model.key, model.sha256.matches(digest))
         }
         // An address serves one file, so the old and the new key of a model
         // have one checksum, and no two files share one.
