@@ -156,12 +156,17 @@ object ModelPickerSheet {
 
         if (onDeleteAll != null) {
             deleteAll.setOnClickListener {
+                val replaced = entriesProvider().mapNotNull { it.replacedBody }
+                var message = context.getString(
+                    if (replaced.isEmpty()) R.string.delete_all_models_body
+                    else R.string.delete_all_replaced_body
+                )
+                if (R.string.delete_replaced_speaker_model_body in replaced) {
+                    message += "\n\n" + context.getString(R.string.delete_replaced_speaker_voices)
+                }
                 AlertDialog.Builder(context)
                     .setTitle(R.string.delete_model_title)
-                    .setMessage(
-                        if (entriesProvider().any { it.replacedBody != null }) R.string.delete_all_replaced_body
-                        else R.string.delete_all_models_body
-                    )
+                    .setMessage(message)
                     .setPositiveButton(R.string.model_delete) { _, _ ->
                         onDeleteAll()
                         render()

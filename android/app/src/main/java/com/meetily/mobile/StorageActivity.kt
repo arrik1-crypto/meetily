@@ -17,6 +17,7 @@ import com.meetily.mobile.data.MeetingStore
 import com.meetily.mobile.data.MeetingTrash
 import com.meetily.mobile.data.Retention
 import com.meetily.mobile.data.StorageUsage
+import com.meetily.mobile.whisper.DiarizationModels
 import java.util.concurrent.Executors
 
 /**
@@ -385,11 +386,18 @@ class StorageActivity : AppCompatActivity() {
         val lines = unused.joinToString("\n") {
             getString(R.string.storage_model_line, it.name, size(it.bytes))
         }
+        var message = getString(
+            R.string.storage_delete_unused_message, size(unused.sumOf { it.bytes }), lines
+        )
+        if (unused.any {
+                it.family == StorageUsage.Family.SPEAKER && DiarizationModels.byKey(it.key).legacy
+            }
+        ) {
+            message += "\n\n" + getString(R.string.delete_replaced_speaker_voices)
+        }
         AlertDialog.Builder(this)
             .setTitle(R.string.storage_delete_unused_title)
-            .setMessage(
-                getString(R.string.storage_delete_unused_message, size(unused.sumOf { it.bytes }), lines)
-            )
+            .setMessage(message)
             .setPositiveButton(R.string.delete) { _, _ ->
                 deleteModels.isEnabled = false
                 val app = applicationContext

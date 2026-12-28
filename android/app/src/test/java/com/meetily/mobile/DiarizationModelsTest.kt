@@ -389,11 +389,23 @@ class DiarizationModelsTest {
         assertNull(ModelPickerSheet.Entry("key", "name", "meta", downloaded = true, selected = false).replacedBody)
         val sheet = squash(source("ModelPickerSheet.kt"))
         assertTrue(sheet, "getString( entry.replacedBody ?: R.string.delete_model_body, entry.title )" in sheet)
+        val voices = "R.string.delete_replaced_speaker_voices) }"
         assertTrue(
             sheet,
-            "if (entriesProvider().any { it.replacedBody != null }) R.string.delete_all_replaced_body " +
-                "else R.string.delete_all_models_body" in sheet
+            "val replaced = entriesProvider().mapNotNull { it.replacedBody } var message = context.getString( " +
+                "if (replaced.isEmpty()) R.string.delete_all_models_body else R.string.delete_all_replaced_body ) " +
+                "if (R.string.delete_replaced_speaker_model_body in replaced) { " +
+                "message += \"\\n\\n\" + context.getString($voices" in sheet
         )
+        assertTrue(sheet, ".setMessage(message) .setPositiveButton(R.string.model_delete) { _, _ -> onDeleteAll()" in sheet)
+        // Storage deletes such a file only while another model is in use.
+        val storage = squash(body(source("StorageActivity.kt"), "    private fun confirmDeleteModels() {\n"))
+        assertTrue(
+            storage,
+            "if (unused.any { it.family == StorageUsage.Family.SPEAKER && DiarizationModels.byKey(it.key).legacy } ) { " +
+                "message += \"\\n\\n\" + getString($voices" in storage
+        )
+        assertTrue(storage, ".setMessage(message)" in storage)
         for (name in listOf("delete_replaced_model_body", "delete_replaced_speaker_model_body")) {
             assertTrue(text(name), "You can\\'t download it again, only the newer model" in text(name))
         }
@@ -402,7 +414,10 @@ class DiarizationModelsTest {
             assertTrue(text(name), "which isn\\'t possible for any that a newer model has replaced." in text(name))
         }
         // Voices saved with a speaker model are lost to it as well.
-        assertTrue("only if they have stored audio" in text("delete_replaced_speaker_model_body"))
+        for (name in listOf("delete_replaced_speaker_model_body", "delete_replaced_speaker_voices")) {
+            val says = "convert to another model only if they have stored audio. The others would have to be saved again."
+            assertTrue(text(name), text(name).endsWith(says))
+        }
         // A publisher may replace a file at any time, so none is promised
         // for later (ModelIntegrity).
         for (name in listOf("delete_model_body", "delete_all_models_body") + listOf(
