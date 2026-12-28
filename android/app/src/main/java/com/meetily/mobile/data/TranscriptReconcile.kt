@@ -189,11 +189,15 @@ object TranscriptReconcile {
      * Its end is what the new pass heard past that point and past the lines
      * stored from there on, which the first pass made too. An aside heard
      * between the last line and the point is not part of it: the first pass
-     * had been through there. The transcript is complete when nothing of its
-     * end is left out, or when a block that is of the end alone was accepted:
-     * the user went through it and chose. A block with a stored line is no
-     * such choice: the first words past the point often fall into the one of
-     * the last line before it.
+     * had been through there. It is counted in whole lines: those that have a
+     * word past the point and begin past the last word stored from there on.
+     * So where nothing was quiet enough to cut at, one that begins before
+     * that word and goes on past it is not part of it either. Left out alone,
+     * it does not keep the transcript unfinished. The transcript is complete
+     * when nothing of its end is left out, or when a block that is of the end
+     * alone was accepted: the user went through it and chose. A block with a
+     * stored line is no such choice: the first words past the point often
+     * fall into the one of the last line before it.
      *
      * A check of the clear-voice copy is cut at other pauses, so a line of it
      * can begin before the point and run past it. Accepted, it moves the

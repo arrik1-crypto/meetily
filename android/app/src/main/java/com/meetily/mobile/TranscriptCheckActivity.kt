@@ -576,8 +576,9 @@ class TranscriptCheckActivity : AppCompatActivity() {
                 // The check covered the whole recording and the user chose
                 // what to keep from it: an unfinished first pass's resume
                 // point no longer describes this transcript, and continuing
-                // from it would redo lines just accepted. Unless the check
-                // heard more past where that pass stopped, and they took no
+                // from it would redo lines just accepted. Unless they left
+                // out some of what the check heard past where that pass
+                // stopped and past the last line stored, and took no
                 // difference that is of that part alone: the transcript
                 // still stops, can be continued, and needs its recording
                 // (UnkeptAudio). One completed during the alignment stays
