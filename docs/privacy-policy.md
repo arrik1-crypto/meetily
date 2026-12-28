@@ -6,7 +6,7 @@ _Effective date: [effective date — set before publishing, and match
 <!-- This page and the in-app policy (privacy_policy_body in
      android/app/src/main/res/values/strings.xml) must say the same thing.
      Change both together. The app's copy may have at most 32,767 bytes
-     (31,674 at 3.25.0-beta2): Android's build tool puts the words
+     (31,760 at 3.25.0-beta3): Android's build tool puts the words
      STRING_TOO_LARGE in place of a longer one, and the build still
      succeeds. -->
 
@@ -47,10 +47,11 @@ All of this is kept in Recap's private storage, which other apps cannot read:
   recording, it does so the next time it starts or runs its daily job. Some
   recordings stay even so, and are in backups, until you delete them: one in
   which no words were recognised, unless a later transcription finds some;
-  one whose transcript is incomplete, unless you continue it to its end;
-  every recording you import; and every recording made while Keep meeting
-  audio was on. Automatic clean-up, if you turn it on, can remove them too
-  (see Deleting your data).
+  one whose transcript is incomplete, unless you continue it to its end, or
+  accept an accuracy check of it and choose to delete the recording when
+  Recap asks; every recording you import; and every recording made while
+  Keep meeting audio was on. Automatic clean-up, if you turn it on, can
+  remove them too (see Deleting your data).
 - Files you import: a recording, the sound of a video (only the sound is
   kept when it can be taken out on the phone; otherwise the whole file),
   or a WebVTT or SRT transcript of up to 4 MB, which becomes a meeting

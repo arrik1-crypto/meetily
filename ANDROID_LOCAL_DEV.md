@@ -90,6 +90,12 @@ Output: `android/app/build/outputs/apk/release/`.
 The unit tests run on your computer, not on a phone. They read JSON with
 Android's own code, as the app does on a phone.
 
+After changing an entry of a model catalogue (the `*Models.kt` files), run
+`python3 android/scripts/model_hashes.py` from the repository's root folder.
+It looks up every model file at its publisher and ends with an error when one
+is not the file its entry names. The `Model hashes` workflow does the same on
+GitHub when such a change is pushed.
+
 A build you make yourself names no commit. From 3.25.0-beta2 a CI build adds
 it to the version in crash, bug and AI reports (", build 1a2b3c4"), because
 two builds can carry the same version.
