@@ -1,29 +1,42 @@
 #!/usr/bin/env python3
-"""Look up pinnable revisions and SHA-256s for every model the Android app downloads.
+"""Look up the revision and SHA-256 of every model the Android app downloads.
 
-Reads the four model catalogues under android/app/src/main/java/com/meetily/mobile,
+Reads the five model catalogues under android/app/src/main/java/com/meetily/mobile,
 extracts each download URL by regex, and prints a table of
 
     catalogue file | model key | url | commit sha | sha256 | size | pinned sha256
 
-For Hugging Face URLs (https://huggingface.co/<repo>/resolve/<rev>/<path>) the
-commit comes from /api/models/<repo>/revision/<rev> and the file's LFS SHA-256
-from /api/models/<repo>/tree/<commit>/<dir>?expand=true, falling back to the
+The last column compares the file with the SHA-256 in its catalogue entry: "ok",
+"MISMATCH (<the pinned one>)", "not checked", or "-" for an entry without one.
+
+For Hugging Face URLs (https://huggingface.co/<repo>/resolve/<rev>/<path>) <rev>
+is the revision the entry pins, or main without one. The commit comes from
+/api/models/<repo>/revision/<rev> and the file's LFS SHA-256 from
+/api/models/<repo>/tree/<commit>/<dir>?expand=true, falling back to the
 X-Linked-Etag header of a HEAD on the resolve URL, and finally to hashing the
 download when the file is small. Other URLs (GitHub releases) are hashed by
 downloading when smaller than --max-download-mb, else reported as UNKNOWN.
 
+With --latest the pinned revisions are ignored, so the table shows what the
+publishers have on main now, and a file they have replaced since it was pinned
+reads "CHANGED (<the pinned one>)". Downloads go on using the pinned revision.
+A GitHub release has no revisions: a file replaced there is one the app refuses
+to download until its entry is updated, with or without --latest.
+
 The output is for a human to review and copy into the catalogues' `revision`
-and `sha256` fields; this script never edits them.
+and `sha256` fields, once the app has been tested with the new file; this script
+never edits them.
 
 Standard library only. Set HF_TOKEN to raise Hugging Face rate limits (it is
 sent to huggingface.co only, never across a redirect to a CDN).
 
 Exit status: 0 when every row resolved (UNKNOWN for a too-large non-HF file is
-not an error), 1 when any lookup failed.
+not an error), 1 when any lookup failed or any file is a MISMATCH. CHANGED is
+not an error.
 """
 
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -41,6 +54,7 @@ CATALOGUES = {
     "whisper/WhisperModels.kt": "template",
     "whisper/NemoModels.kt": "nemo",
     "whisper/DiarizationModels.kt": "template",
+    "whisper/AlignerModels.kt": "template",
 }
 
 HF_HOST = "huggingface.co"
@@ -78,6 +92,16 @@ def strip_comments(src):
             out.append(c)
             i += 1
     return "".join(out)
+
+
+CONSTANT = re.compile(r'\bconst\s+val\s+(\w+)\s*(?::\s*String\s*)?=\s*("(?:[^"\\]|\\.)*")')
+
+
+def inline_constants(src):
+    """`x = NAME` -> `x = "literal"`, for every string constant the file declares."""
+    for name, literal in CONSTANT.findall(src):
+        src = re.sub(r"=\s*" + name + r"\b", lambda _: "= " + literal, src)
+    return src
 
 
 def call_blocks(src, name):
@@ -209,6 +233,13 @@ def parse_nemo(src):
 
 
 PARSERS = {"llm": parse_llm, "template": parse_template, "nemo": parse_nemo}
+
+
+def catalogue_entries(rel):
+    """What the catalogue `rel` offers: key, url, revision and sha256 of each file."""
+    with open(os.path.join(SRC, rel), encoding="utf-8") as f:
+        src = inline_constants(strip_comments(f.read()))
+    return PARSERS[CATALOGUES[rel]](src)
 
 
 # --------------------------------------------------------------------------
@@ -363,8 +394,8 @@ def lookup_hf(entry, match, limit_bytes):
     return commit, sha, size
 
 
-def lookup_other(entry, limit_bytes):
-    url = entry["url"]
+@functools.lru_cache(maxsize=None)  # a superseded entry and its successor share a file
+def lookup_other(url, limit_bytes):
     size = head_content_length(url)
     if size is not None and size > limit_bytes:
         return "-", "UNKNOWN", size
@@ -388,36 +419,41 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--max-download-mb", type=int, default=300,
                         help="largest file hashed by downloading (default 300)")
+    parser.add_argument("--latest", action="store_true",
+                        help="look at main instead of the pinned revisions; "
+                             "a file that differs is then no error")
     args = parser.parse_args()
     limit = args.max_download_mb * 1024 * 1024
 
-    rows, errors = [], 0
-    for rel, kind in CATALOGUES.items():
-        path = os.path.join(SRC, rel)
-        with open(path, encoding="utf-8") as f:
-            src = strip_comments(f.read())
-        entries = PARSERS[kind](src)
+    rows, errors, different = [], 0, 0
+    for rel in CATALOGUES:
+        entries = catalogue_entries(rel)
         if not entries:
             print("ERROR: no entries parsed from %s" % rel, file=sys.stderr)
             errors += 1
         for entry in entries:
             url = entry["url"]
+            if args.latest:
+                entry["revision"] = None
             try:
                 m = HF_URL.match(url)
                 if m:
                     commit, sha, size = lookup_hf(entry, m, limit)
                 else:
-                    commit, sha, size = lookup_other(entry, limit)
+                    commit, sha, size = lookup_other(url, limit)
             except Exception as e:  # report and keep going
                 commit, sha, size = "ERROR", "ERROR: %s" % e, None
                 errors += 1
             pinned = entry.get("sha256")
             if not pinned:
                 status = "-"
-            elif SHA256_HEX.match(sha or "") and pinned.strip().lower() == sha:
+            elif not SHA256_HEX.match(sha or ""):
+                status = "not checked"
+            elif pinned.strip().lower() == sha:
                 status = "ok"
             else:
-                status = "MISMATCH (%s)" % pinned
+                status = "%s (%s)" % ("CHANGED" if args.latest else "MISMATCH", pinned)
+                different += 1
             rows.append((os.path.basename(rel), entry["key"], url, commit, sha, fmt_size(size), status))
             print("%-24s %-40s %s" % (os.path.basename(rel), entry["key"], sha), file=sys.stderr)
 
@@ -425,6 +461,10 @@ def main():
     lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     for row in rows:
         lines.append("| " + " | ".join(str(c).replace("|", "\\|") for c in row) + " |")
+    if different:
+        lines += ["", "%d of %d file(s) %s" % (
+            different, len(rows),
+            "changed since they were pinned" if args.latest else "are not the pinned ones")]
     table = "\n".join(lines)
     print(table)
 
@@ -435,8 +475,7 @@ def main():
 
     if errors:
         print("\n%d lookup(s) failed" % errors, file=sys.stderr)
-        return 1
-    return 0
+    return 1 if errors or (different and not args.latest) else 0
 
 
 if __name__ == "__main__":

@@ -1,8 +1,9 @@
 name: Model hashes
 
 # Prints the Hugging Face commit and SHA-256 of every model the Android app
-# downloads, for pinning into the catalogues' `revision` / `sha256` fields.
-# Read-only: it never edits the catalogues.
+# downloads, taken at the `revision` its catalogue pins, and compares it with
+# the pinned `sha256`: a file that differs fails the run. Read-only: it never
+# edits the catalogues.
 on:
   push:
     branches: ['**']

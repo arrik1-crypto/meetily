@@ -11,7 +11,8 @@ import java.io.InputStream
  * model published only as a .tar.bz2 (AlignerModels). Neither the platform
  * nor the app's libraries read tar.
  *
- * The archive is untrusted: it is downloaded with no pinned hash. So no
+ * The archive is untrusted here, although AlignerModels hands over only one
+ * that matches its pinned SHA-256: nothing below relies on that. So no
  * name from the archive is ever used as a path. Each file written is one of
  * the caller's [Wanted] names, chosen by comparing an entry's last path
  * component with them, and written into the caller's own directory under

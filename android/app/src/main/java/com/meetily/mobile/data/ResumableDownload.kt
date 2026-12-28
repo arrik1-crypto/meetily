@@ -212,8 +212,8 @@ object ResumeLogic {
     /**
      * The most bytes a download may come to when its catalogue entry states
      * [sizeMb] MB: that plus 10% or [SIZE_MARGIN_BYTES], whichever is
-     * larger, since the catalogues round and upstream re-exports shift a
-     * little. -1, no ceiling, when the entry states no size.
+     * larger, since the catalogues round, and state a few files as several
+     * MB smaller than they are. -1, no ceiling, when the entry states no size.
      */
     fun maxBytes(sizeMb: Int): Long {
         if (sizeMb <= 0) return -1L
@@ -228,8 +228,9 @@ object ResumeLogic {
      * True for an absolute https URL. Model files are only ever fetched over
      * https, on every hop: the base network security config has to permit
      * cleartext for LAN AI endpoints, so the platform would not stop a plain
-     * http download, and with no sha256 pinned a file swapped in transit
-     * would load straight into the native runtime.
+     * http download. The pinned SHA-256 would refuse a file swapped in
+     * transit, but only once all of it had arrived, and anybody on the way
+     * could see which model is fetched.
      */
     fun isHttps(url: String): Boolean = try {
         URL(url).protocol.equals("https", ignoreCase = true)

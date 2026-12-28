@@ -103,9 +103,11 @@
     <string name="download_batch_done">%1$d models downloaded</string>
     <string name="download_batch_partial">Model downloads finished — %1$d failed</string>
     <!-- Why a model download failed, shown after "Download failed:" and in
-         the notification: the file was not the model that was asked for, or
-         was far larger than that model is. -->
+         the notification: the file was not the model that was asked for, was
+         not byte for byte the file Recap was released with, or was far
+         larger than that model is. -->
     <string name="download_error_wrong_model">The file that arrived is not the model Recap expects, so it was deleted</string>
+    <string name="download_error_changed">Not the file Recap expects, so it was deleted. Update Recap and try again</string>
     <string name="download_error_too_large">The file is larger than this model should be, so the download was stopped and what had arrived was deleted</string>
     <string name="vocab_add_medical">＋ Medical terms</string>
     <string name="vocab_add_legal">＋ Legal terms</string>

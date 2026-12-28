@@ -193,15 +193,45 @@ class ResumableDownloadTest {
         // (AlignerModels, NemoModels): a ceiling must never stop the real one.
         val aligner = AlignerModels.ALL.first { it.key == "english-mfa-v3.0.0" }
         assertFalse(ResumeLogic.exceeds(48_540_205L, ResumeLogic.maxBytes(aligner.approxSizeMb)))
-        val ultra = NemoModels.ALL.first { it.key == "parakeet-ultra" }.files.associate { it.name to it.sizeMb }
-        val published = mapOf(
-            "encoder.int8.onnx" to 652_282_345L,
-            "decoder.int8.onnx" to 11_845_274L,
-            "joiner.int8.onnx" to 6_355_277L,
-            "tokens.txt" to 93_939L
+        // What the pinned speech files weigh, read on 2026-12-27.
+        val pinned = mapOf(
+            "parakeet-tdt-v2/encoder.int8.onnx" to 652_282_309L,
+            "parakeet-tdt-v2/decoder.int8.onnx" to 7_257_753L,
+            "parakeet-tdt-v2/joiner.int8.onnx" to 1_739_080L,
+            "parakeet-tdt-v2/tokens.txt" to 9_384L,
+            "parakeet-tdt-v3/encoder.int8.onnx" to 653_312_901L,
+            "parakeet-tdt-v3/decoder.int8.onnx" to 11_845_274L,
+            "parakeet-tdt-v3/joiner.int8.onnx" to 6_355_277L,
+            "parakeet-tdt-v3/tokens.txt" to 93_939L,
+            "parakeet-ultra/encoder.int8.onnx" to 653_312_951L,
+            "parakeet-ultra/decoder.int8.onnx" to 11_845_274L,
+            "parakeet-ultra/joiner.int8.onnx" to 6_355_277L,
+            "parakeet-ultra/tokens.txt" to 93_939L,
+            "nemotron-3.5/encoder.int8.onnx" to 657_601_521L,
+            "nemotron-3.5/decoder.int8.onnx" to 14_978_075L,
+            "nemotron-3.5/joiner.int8.onnx" to 9_504_438L,
+            "nemotron-3.5/tokens.txt" to 131_440L,
+            "nemotron-en/encoder.int8.onnx" to 652_916_830L,
+            "nemotron-en/decoder.int8.onnx" to 7_257_753L,
+            "nemotron-en/joiner.int8.onnx" to 1_735_862L,
+            "nemotron-en/tokens.txt" to 8_952L,
+            "ggml-tiny.en.bin" to 77_704_715L,
+            "ggml-tiny.bin" to 77_691_713L,
+            "ggml-base.en.bin" to 147_964_211L,
+            "ggml-base.bin" to 147_951_465L,
+            "ggml-small.en-q5_1.bin" to 190_098_681L,
+            "ggml-small-q5_1.bin" to 190_085_487L,
+            "ggml-small.en.bin" to 487_614_201L,
+            "ggml-small.bin" to 487_601_967L,
+            "ggml-large-v3-turbo-q5_0.bin" to 574_041_195L,
+            "english-mfa-v3.0.0.tar.bz2" to 48_529_641L
         )
-        for ((name, bytes) in published) {
-            assertFalse(name, ResumeLogic.exceeds(bytes, ResumeLogic.maxBytes(ultra.getValue(name))))
+        val stated = NemoModels.ALL.flatMap { m -> m.files.map { "${m.key}/${it.name}" to it.sizeMb } }.toMap() +
+            WhisperModels.ALL.associate { it.fileName to it.sizeMb } +
+            AlignerModels.ALL.associate { it.fileName to it.approxSizeMb }
+        assertEquals("a file whose real size is not listed here", stated.keys, pinned.keys)
+        for ((name, bytes) in pinned) {
+            assertFalse(name, ResumeLogic.exceeds(bytes, ResumeLogic.maxBytes(stated.getValue(name))))
         }
         // What the release assets weighed when the ceilings were introduced
         // (their Content-Length, 2026-12-04).
@@ -320,23 +350,18 @@ class ResumableDownloadTest {
 
     @Test
     fun cataloguesKeepMainWhenUnpinnedAndPinWhenSet() {
+        // What each entry is pinned to is ModelPinsTest's; here, what a pin does.
         for (m in LocalLlmModels.ALL) {
-            m.revision?.let { assertTrue(m.key, ModelIntegrity.isValidRevision(it)) }
-            if (m.revision == null) assertEquals(m.url, m.downloadUrl)
-            assertTrue(m.key, m.downloadUrl.startsWith("https://huggingface.co/"))
+            assertEquals(m.url, m.copy(revision = null).downloadUrl)
+            assertEquals(m.url.replace("/main/", "/abc123/"), m.copy(revision = "abc123").downloadUrl)
         }
-        for (m in WhisperModels.ALL) {
-            m.revision?.let { assertTrue(m.key, ModelIntegrity.isValidRevision(it)) }
-            assertTrue(m.key, m.url.contains("/resolve/${m.revision ?: "main"}/${m.fileName}"))
-        }
-        for (m in NemoModels.ALL) {
-            m.revision?.let { assertTrue(m.key, ModelIntegrity.isValidRevision(it)) }
-        }
-        val whisper = WhisperModels.ALL.first().copy(revision = "abc123")
-        assertTrue(whisper.url.endsWith("/resolve/abc123/${whisper.fileName}"))
-        val nemo = NemoModels.ALL.first().copy(revision = "abc123")
+        val whisper = WhisperModels.ALL.first()
+        assertTrue(whisper.copy(revision = null).url.endsWith("/resolve/main/${whisper.fileName}"))
+        assertTrue(whisper.copy(revision = "abc123").url.endsWith("/resolve/abc123/${whisper.fileName}"))
+        val nemo = NemoModels.ALL.first()
         val file = nemo.files.first()
-        assertTrue(nemo.urlFor(file).endsWith("/resolve/abc123/${file.name}"))
+        assertTrue(nemo.copy(revision = null).urlFor(file).endsWith("/resolve/main/${file.name}"))
+        assertTrue(nemo.copy(revision = "abc123").urlFor(file).endsWith("/resolve/abc123/${file.name}"))
     }
 
     // --- Download core against a fake server ------------------------------
@@ -671,11 +696,68 @@ class ResumableDownloadTest {
         try {
             run(server, sha = "0".repeat(64))
             fail("mismatch accepted")
-        } catch (_: ModelIntegrity.IntegrityException) {
+        } catch (_: ModelIntegrity.MismatchException) {
         }
-        assertFalse(target.exists())
+        assertNothingKept()
+    }
+
+    @Test
+    fun aFileThatIsNotTheExpectedOneLeavesTheOneInPlaceAlone() {
+        // A model that is on the phone already, of an earlier upload.
+        val earlier = ByteArray(300) { 7 }
+        target.writeBytes(earlier)
+        val server = FakeServer()
+        try {
+            run(server, sha = "0".repeat(64))
+            fail("mismatch accepted")
+        } catch (_: ModelIntegrity.MismatchException) {
+        }
+        assertArrayEquals(earlier, target.readBytes())
         assertFalse(ResumableDownload.partFile(target).exists())
         assertFalse(ResumableDownload.metaFile(target).exists())
+        // The one that matches takes its place.
+        run(server)
+        assertArrayEquals(data, target.readBytes())
+        assertFalse(ResumableDownload.partFile(target).exists())
+        assertFalse(ResumableDownload.metaFile(target).exists())
+    }
+
+    @Test
+    fun anEmptyOrIncompleteDownloadIsNotTakenForAnotherFile() {
+        // They keep their own exception and text: a newer Recap, which a
+        // file that is not the expected one asks for, would not help.
+        fun refusal(server: RangeTransport): Exception = try {
+            ResumableDownload.download(url, target, "model.bin", dataSha, { false }, { _, _ -> }, server)
+            throw AssertionError("accepted")
+        } catch (e: ModelIntegrity.IntegrityException) {
+            assertFalse(e is ModelIntegrity.MismatchException)
+            assertNothingKept()
+            e
+        }
+        assertEquals("Download of model.bin was empty", refusal(FakeServer(content = ByteArray(0))).message)
+        // More than the server declared: its length is not the file's.
+        val overlong = RangeTransport { _, _ -> Resp(200, mapOf("Content-Length" to "9000"), data) }
+        assertEquals(
+            "Download of model.bin was incomplete: got 10000 of 9000 bytes", refusal(overlong).message
+        )
+    }
+
+    @Test
+    fun aPartFromTheMovingAddressStartsAgainAtThePinnedOne() {
+        // Left by a version that fetched /resolve/main/: what was uploaded
+        // there then need not be what is pinned.
+        val server = FakeServer()
+        interruptedRun(server, 4_000)
+        assertTrue("/resolve/main/" in ResumableDownload.metaFile(target).readText())
+        val pinned = ModelIntegrity.pinRevision(url, "0123456789abcdef0123456789abcdef01234567")
+        val progress = mutableListOf<Long>()
+        ResumableDownload.download(
+            pinned, target, "model.bin", dataSha, { false }, { received, _ -> progress.add(received) }, server
+        )
+        assertEquals(2, server.requests.size)
+        assertNull(server.requests.last()["Range"])
+        assertEquals(0L, progress.first())
+        assertArrayEquals(data, target.readBytes())
     }
 
     @Test
@@ -689,7 +771,7 @@ class ResumableDownloadTest {
         try {
             run(server)
             fail("corrupted prefix accepted")
-        } catch (_: ModelIntegrity.IntegrityException) {
+        } catch (_: ModelIntegrity.MismatchException) {
         }
         assertFalse(part.exists())
     }

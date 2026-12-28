@@ -72,7 +72,7 @@ class NemoModelsTest {
                 assertTrue(
                     "malformed url for ${model.key}/${file.name}: $url",
                     url.startsWith("https://huggingface.co/") &&
-                        url.endsWith("/resolve/main/${file.name}") &&
+                        url.endsWith("/resolve/${model.revision}/${file.name}") &&
                         !url.contains(" ")
                 )
             }
@@ -115,8 +115,8 @@ class NemoModelsTest {
 
     @Test
     fun parakeetUltraSizesAreReadOffItsRepo() {
-        // MiB, as NemoProgressAggregator counts them: 652,282,345 /
-        // 11,845,274 / 6,355,277 / 93,939 bytes.
+        // MiB, as NemoProgressAggregator counts them, of its first upload.
+        // The pinned files' bytes are in ResumableDownloadTest.
         val ultra = NemoModels.byKeyOrNull("parakeet-ultra")!!
         assertEquals(listOf(622, 11, 6, 1), ultra.files.map { it.sizeMb })
         assertEquals(640, ultra.totalMb)

@@ -1,5 +1,7 @@
 package com.meetily.mobile.security
 
+import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
 import java.security.MessageDigest
 
@@ -8,18 +10,30 @@ import java.security.MessageDigest
  * renamed into place.
  *
  * Every model file ends up parsed by native code (llama.cpp, whisper.cpp,
- * onnxruntime) inside the same process that can read every meeting, and the
- * catalogues fetch them from mutable upstream branches. A size heuristic
- * alone accepts a truncated file today and a replaced one tomorrow. So the
- * download is hashed as it streams (no second pass over a multi-GB file),
- * checked against the server's declared length, and — for any catalogue
- * entry that carries one — compared against a pinned SHA-256.
+ * onnxruntime) inside the same process that can read every meeting, and its
+ * publisher can replace it under the same name at any time, as happened to
+ * several at the end of 2026. A size heuristic alone accepts a truncated
+ * file today and a replaced one tomorrow. So every file a catalogue offers
+ * for download carries the SHA-256 of the one Recap was released with, and
+ * the download is hashed as it streams (no second pass over a multi-GB
+ * file), checked against the server's declared length and compared with it.
+ * A file on Hugging Face is also fetched from its pinned commit
+ * ([pinRevision]), so a later upload changes nothing; a GitHub release asset
+ * has no such address, and one that was replaced is refused until its entry
+ * is updated.
+ *
+ * A model that is complete on the phone is never checked again: it may be an
+ * earlier upload, which goes on working. A file that a download still has to
+ * build on is ([matches]).
  *
  * Pure JVM, no Android — unit-tested.
  */
 object ModelIntegrity {
 
-    class IntegrityException(message: String) : IOException(message)
+    open class IntegrityException(message: String) : IOException(message)
+
+    /** All of the file arrived, but it is not the one whose SHA-256 is pinned. */
+    class MismatchException(message: String) : IntegrityException(message)
 
     fun newDigest(): MessageDigest = MessageDigest.getInstance("SHA-256")
 
@@ -34,7 +48,8 @@ object ModelIntegrity {
 
     /**
      * Throws [IntegrityException] unless the download is complete and, when
-     * [expectedSha256] is known, byte-for-byte the pinned file.
+     * [expectedSha256] is known, byte-for-byte the pinned file
+     * ([MismatchException] when it is another).
      *
      * [contentLength] is the server's declared length, or a value <= 0 when
      * it sent none (chunked); only a declared length can be checked.
@@ -58,11 +73,37 @@ object ModelIntegrity {
         if (expected.isNullOrEmpty()) return
         val actual = toHex(digest.digest())
         if (actual != expected) {
-            throw IntegrityException(
+            throw MismatchException(
                 "Download of $label does not match the expected file " +
                     "(SHA-256 mismatch) and was discarded"
             )
         }
+    }
+
+    /**
+     * True when [file], already on the phone, is byte for byte the pinned
+     * one, or none is pinned. False when it cannot be read: a file that
+     * cannot be checked is not built on. Reads all of it, so call from a
+     * worker thread; stops with InterruptedException once [cancelled].
+     */
+    fun matches(file: File, expectedSha256: String?, cancelled: () -> Boolean): Boolean {
+        val expected = expectedSha256?.trim()?.lowercase()
+        if (expected.isNullOrEmpty()) return true
+        val digest = newDigest()
+        try {
+            FileInputStream(file).use { input ->
+                val buffer = ByteArray(256 * 1024)
+                while (true) {
+                    if (cancelled()) throw InterruptedException("Check cancelled")
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    digest.update(buffer, 0, n)
+                }
+            }
+        } catch (_: IOException) {
+            return false
+        }
+        return toHex(digest.digest()) == expected
     }
 
     /**
@@ -76,9 +117,9 @@ object ModelIntegrity {
             !revision.contains("..")
 
     /**
-     * [url] with its `/resolve/main/` segment swapped for `/resolve/<revision>/`
-     * when a revision is pinned; unchanged when [revision] is null or blank
-     * (the catalogues' current behaviour: follow the mutable main branch).
+     * [url] with its `/resolve/main/` segment swapped for `/resolve/<revision>/`;
+     * unchanged when [revision] is null or blank, which follows the mutable
+     * main branch (no catalogue entry does).
      *
      * Pinning a commit makes the bytes behind a URL immutable, which is what
      * a pinned [verify] SHA-256 needs to stay valid across upstream pushes.
