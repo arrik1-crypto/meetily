@@ -13,7 +13,7 @@ import java.util.Locale
  * about 80% of the work, and of the battery it cost, was thrown away.
  *
  * So a pass that stops records where its words stop being trustworthy: the
- * resume point. It is always a cut the importer itself made at silence (at
+ * resume point. The importer sets it only at a cut it made at silence (at
  * least 0.8 s below the RMS floor), and only one where every chunk before
  * it is fully transcribed and the speech gate holds nothing that reaches
  * past it. The importer's chunker starts every chunk from a clean state, so
@@ -139,8 +139,9 @@ object TranscriptResume {
      * chunks the stopped pass finished after its last safe cut; the new pass
      * makes them again from the same audio, so they go. Anything the new
      * pass placed before the seam (it never should: it starts there) goes
-     * too. Nothing needs merging: the seam is at least 0.8 s of silence, so
-     * no line can straddle it.
+     * too. Nothing needs merging: the seam is at least 0.8 s of silence, or
+     * the start of a line accepted from an accuracy check, and no kept line
+     * runs past either.
      */
     fun seam(
         existing: List<TranscriptSegment>,

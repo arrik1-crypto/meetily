@@ -168,10 +168,11 @@ data class Meeting(
     var translated: Boolean = false,
     /**
      * Where an unfinished transcription stopped: the audio offset (ms) that
-     * the next pass continues from, always a cut the importer made at
-     * silence (TranscriptResume). The lines before it are final; any at or
-     * after it are made again. Null when the transcript is complete, or was
-     * never made by the importer; also in meetings saved before this field.
+     * the next pass continues from, a cut the importer made at silence or
+     * the start of a line accepted from an accuracy check (TranscriptResume).
+     * The lines before it are final; any at or after it are made again. Null
+     * when the transcript is complete, or was never made by the importer;
+     * also in meetings saved before this field.
      */
     var transcriptResumeMs: Long? = null,
     /**
