@@ -141,6 +141,52 @@ class StoreChangeTest {
         assertEquals("{ not a meeting", stored.readText())
     }
 
+    /**
+     * A line corrected and notes typed on a full phone, then room again and
+     * an accuracy check accepted. Accepting it ends the page out of sight,
+     * and the page's last save put its old lines back over the accepted
+     * ones, whose draft was already gone.
+     */
+    @Test
+    fun aPageThatEndsOutOfSightLeavesAnAcceptedCheckAlone() {
+        fun line(text: String, at: Long) = TranscriptSegment(text = text, timestampMs = at)
+        for (checked in listOf(true, false)) {
+            val meeting = Meeting(
+                id = "a", title = "Sync", createdAtMs = 1L,
+                segments = mutableListOf(line("We talked about the budged.", 5L), line("Bye.", 6L))
+            )
+            assertTrue(store.save(meeting))
+            // What the page holds is what its last good save gave back.
+            val first = store.load("a")!!
+            val base = store.syncScreenCopy(first, MeetingMerge.snapshot(first).apply { starred = !starred }, 6L)!!
+            val page = MeetingMerge.snapshot(base)
+            page.segments[0] = page.segments[0].copy(text = "We talked about the budget.")
+            page.notes = "Typed."
+            val full = File(folder.root, "meetings/a.json.tmp/full")
+            assertTrue(full.mkdirs())
+            assertNull(store.syncScreenCopy(base, MeetingMerge.snapshot(page), 6L))
+            assertTrue(full.parentFile!!.deleteRecursively())
+            if (checked) {
+                assertTrue(
+                    store.mutate("a") {
+                        it.segments.clear()
+                        it.segments.add(line("All of it, heard again.", 5L))
+                        it.transcriptModel = "large"
+                    }
+                )
+            }
+            assertNotNull(store.syncScreenCopy(base, MeetingMerge.snapshot(page), 6L, late = true))
+            val stored = store.load("a")!!
+            assertEquals(
+                if (checked) listOf("All of it, heard again.") else listOf("We talked about the budget.", "Bye."),
+                stored.segments.map { it.text }
+            )
+            assertEquals(if (checked) "large" else null, stored.transcriptModel)
+            assertEquals("Typed.", stored.notes)
+            assertTrue(stored.starred)
+        }
+    }
+
     /** The recording goes on, and its next snapshot carries what this one did. */
     @Test
     fun aRecordingsSnapshotTooLargeForTheMemoryIsLeftOut() {
@@ -530,7 +576,7 @@ class StoreChangeTest {
         assertTrue(
             save.contains(
                 "                    audioStaying?.invoke(ours)\n" +
-                    "                    store.syncScreenCopy(base, ours, mark)\n"
+                    "                    store.syncScreenCopy(base, ours, mark, late)\n"
             )
         )
         val removing = screen.substringAfter("    private fun confirmRemoveAudio(").substringBefore("\n    }\n")

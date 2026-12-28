@@ -324,11 +324,17 @@ class MeetingStore(context: Context) {
      * written, so a screen that has been open for an hour cannot put back a
      * summary, an answer or an accepted transcript it never saw. With no
      * edits nothing is written, which makes this the screen's refresh too.
+     * [late]: of what was changed on both sides, the stored one stays.
      *
      * Returns null when nothing usable came back: the meeting is gone and
      * the screen has nothing to write, or the write failed.
      */
-    fun syncScreenCopy(base: Meeting, ours: Meeting, segmentsSeenThroughMs: Long): Meeting? {
+    fun syncScreenCopy(
+        base: Meeting,
+        ours: Meeting,
+        segmentsSeenThroughMs: Long,
+        late: Boolean = false
+    ): Meeting? {
         return AtomicJson.exclusive<Meeting?> {
             val onDisk = load(ours.id)
             if (onDisk == null) {
@@ -336,7 +342,7 @@ class MeetingStore(context: Context) {
                 // is what saving from a screen has always done here.
                 return@exclusive if (ours != base && save(ours)) ours else null
             }
-            val merged = MeetingMerge.mergeScreenEdits(base, ours, onDisk, segmentsSeenThroughMs)
+            val merged = MeetingMerge.mergeScreenEdits(base, ours, onDisk, segmentsSeenThroughMs, late)
             if (merged != onDisk && !save(merged)) return@exclusive null
             merged
         }

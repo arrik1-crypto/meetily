@@ -1,6 +1,7 @@
 package com.meetily.mobile
 
 import com.meetily.mobile.data.ActionItem
+import com.meetily.mobile.data.Attachment
 import com.meetily.mobile.data.Chapter
 import com.meetily.mobile.data.Meeting
 import com.meetily.mobile.data.MeetingMerge
@@ -169,6 +170,113 @@ class MeetingMergeTest {
         val merged = MeetingMerge.mergeScreenEdits(base, ours, disk, 1L)
         assertTrue(merged.chapters.isEmpty())
         assertEquals(listOf("q"), merged.qa.map { it.question })
+    }
+
+    /** A part of a meeting that a screen edits and others store too: how it is changed, and how it reads. */
+    private class Part(val name: String, val read: (Meeting) -> Any?, val change: Meeting.(String) -> Unit)
+
+    private val summary = Part("summary", { it.summary to it.summaryTemplate }) {
+        summary = it
+        summaryTemplate = it
+        summaryStale = false
+    }
+    private val items = Part("action items", { m -> m.actionItems.map { it.task } }) {
+        actionItems = mutableListOf(ActionItem(it))
+    }
+    private val parts = listOf(
+        Part("title", { it.title }) { title = it },
+        Part("transcript", { m -> m.segments.map { it.text } }) { segments[0] = segments[0].copy(text = it) },
+        Part("notes", { it.notes to it.notesOriginal }) {
+            notes = it
+            notesOriginal = "$it, as typed"
+        },
+        Part("people", { it.attendees }) { attendees = mutableListOf(it) },
+        Part("tags", { it.tags }) { tags = mutableListOf(it) },
+        Part("answers", { m -> m.qa.map { it.question } }) { qa.add(QaEntry(it, "Yes.")) },
+        Part("photos", { it.photos }) { photos = mutableListOf(it) },
+        Part("text of photos", { it.photoTexts }) { photoTexts["p.jpg"] = it },
+        Part("attachments", { it.attachmentsList }) { attachmentsList.add(Attachment(it, it)) },
+        Part("chapters", { it.chapters }) { chapters.add(Chapter(it, 1L)) },
+        Part("recording", { it.audioFile }) { audioFile = it },
+        Part("clear-voice copy", { it.clearVoiceFile }) { clearVoiceFile = it },
+        Part("where the transcript stops", { it.transcriptResumeMs }) { transcriptResumeMs = it.length.toLong() },
+        summary,
+        items
+    )
+
+    private val stored by lazy {
+        meeting(seg(1, "one"), seg(2, "two")).apply {
+            notes = "Notes"
+            summary = "S1"
+            summaryStale = true
+            actionItems.add(ActionItem("send notes"))
+        }
+    }
+
+    /**
+     * A screen out of sight, with an edit that could not be stored: what was
+     * stored meanwhile is newer, an accepted accuracy check say, which also
+     * ends that screen. Its last save put the old lines back over it.
+     */
+    @Test
+    fun anEditThatComesLateGivesWayToWhatWasStoredSince() {
+        for (part in parts) {
+            val ours = MeetingMerge.snapshot(stored).also { part.change(it, "here") }
+            val disk = MeetingMerge.snapshot(stored).also { part.change(it, "stored since") }
+            val late = MeetingMerge.mergeScreenEdits(stored, ours, disk, 2L, late = true)
+            assertEquals(part.name, disk, late)
+        }
+        // Everything changed on both sides.
+        val ours = MeetingMerge.snapshot(stored).also { m -> parts.forEach { it.change(m, "here") } }
+        val disk = MeetingMerge.snapshot(stored).also { m -> parts.forEach { it.change(m, "stored since") } }
+        assertEquals(disk, MeetingMerge.mergeScreenEdits(stored, ours, disk, 2L, late = true))
+    }
+
+    @Test
+    fun theRestOfALateEditIsStillWritten() {
+        for (edited in parts) {
+            val ours = MeetingMerge.snapshot(stored).also { edited.change(it, "here") }
+            // Nothing else was stored since: it is a save like any other.
+            assertEquals(edited.name, ours, MeetingMerge.mergeScreenEdits(stored, ours, stored, 2L, late = true))
+            for (other in parts) {
+                // The items of a new summary come with it (above).
+                if (other === edited || edited === items && other === summary) continue
+                val disk = MeetingMerge.snapshot(stored).also { other.change(it, "stored since") }
+                for (late in listOf(false, true)) {
+                    val merged = MeetingMerge.mergeScreenEdits(stored, ours, disk, 2L, late)
+                    val says = "${edited.name} here, ${other.name} stored since, late $late"
+                    assertEquals(says, edited.read(ours), edited.read(merged))
+                    assertEquals(says, other.read(disk), other.read(merged))
+                }
+            }
+        }
+    }
+
+    /** In sight, the user looks at the edit they just made: it wins, as before. */
+    @Test
+    fun anEditMadeInSightStillWins() {
+        for (part in parts - summary) {
+            val ours = MeetingMerge.snapshot(stored).also { part.change(it, "here") }
+            val disk = MeetingMerge.snapshot(stored).also { part.change(it, "stored since") }
+            assertEquals(part.name, ours, MeetingMerge.mergeScreenEdits(stored, ours, disk, 2L))
+        }
+    }
+
+    /** Notes typed elsewhere keep the original they were improved from. */
+    @Test
+    fun aLateReturnToTheOriginalNotesDoesNotDropThatOfNewerNotes() {
+        val base = meeting().apply {
+            notes = "Improved"
+            notesOriginal = "As typed"
+        }
+        val ours = MeetingMerge.snapshot(base).apply {
+            notes = "As typed"
+            notesOriginal = ""
+        }
+        val disk = MeetingMerge.snapshot(base).apply { notes = "Improved, and more" }
+        val merged = MeetingMerge.mergeScreenEdits(base, ours, disk, 0L, late = true)
+        assertEquals("Improved, and more", merged.notes)
+        assertEquals("As typed", merged.notesOriginal)
     }
 
     @Test

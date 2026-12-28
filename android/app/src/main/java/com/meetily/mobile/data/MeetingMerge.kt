@@ -137,15 +137,23 @@ object MeetingMerge {
      *   kept beside it are merged per template, with
      *   the active one (SummaryAlternatives.merge), so a switch or deletion
      *   made here and a summary a run added meanwhile both survive.
+     *
+     * [late]: an earlier save could not store the edits, and the screen has
+     * been out of sight since. Whatever was stored meanwhile is newer than
+     * they are, an accepted accuracy check say, so of a field changed on
+     * both sides the stored one is taken. The rest of the edits is still
+     * written.
      */
     fun mergeScreenEdits(
         base: Meeting,
         ours: Meeting,
         disk: Meeting,
-        segmentsSeenThroughMs: Long
+        segmentsSeenThroughMs: Long,
+        late: Boolean = false
     ): Meeting {
-        fun <T> pick(b: T, o: T, d: T): T = if (o != b) o else d
-        val segments = if (ours.segments != base.segments) {
+        fun <T> edited(b: T, o: T, d: T): Boolean = o != b && (!late || d == b)
+        fun <T> pick(b: T, o: T, d: T): T = if (edited(b, o, d)) o else d
+        val segments = if (edited(base.segments, ours.segments, disk.segments)) {
             val out = ours.segments.toMutableList()
             keepMeasuredTimings(out, disk.segments)
             val late = lateSegments(disk.segments, segmentsSeenThroughMs)
@@ -157,10 +165,13 @@ object MeetingMerge {
         } else {
             disk.segments.toMutableList()
         }
+        val summariesBefore = SummaryAlternatives.Fields.of(base)
+        val summariesHere = SummaryAlternatives.Fields.of(ours)
+        val summariesStored = SummaryAlternatives.Fields.of(disk)
         val summaryMerge = SummaryAlternatives.merge(
-            SummaryAlternatives.Fields.of(base),
-            SummaryAlternatives.Fields.of(ours),
-            SummaryAlternatives.Fields.of(disk)
+            summariesBefore,
+            if (edited(summariesBefore, summariesHere, summariesStored)) summariesHere else summariesBefore,
+            summariesStored
         )
         val summaryFields = summaryMerge.fields
         val newSummary = summaryMerge.newSummary
@@ -170,7 +181,12 @@ object MeetingMerge {
             createdAtMs = disk.createdAtMs,
             segments = segments,
             notes = pick(base.notes, ours.notes, disk.notes),
-            notesOriginal = pick(base.notesOriginal, ours.notesOriginal, disk.notesOriginal),
+            // The original goes with the notes made from it.
+            notesOriginal = if (late && disk.notes != base.notes) {
+                disk.notesOriginal
+            } else {
+                pick(base.notesOriginal, ours.notesOriginal, disk.notesOriginal)
+            },
             summary = summaryFields.summary,
             attendees = pick(base.attendees, ours.attendees, disk.attendees).toMutableList(),
             qa = pick(base.qa, ours.qa, disk.qa).toMutableList(),

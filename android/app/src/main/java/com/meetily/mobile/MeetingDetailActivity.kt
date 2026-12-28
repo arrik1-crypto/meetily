@@ -450,13 +450,16 @@ class MeetingDetailActivity : AppCompatActivity() {
         // The worker reads a copy: the live one keeps changing under it.
         val ours = com.meetily.mobile.data.MeetingMerge.snapshot(m)
         val mark = segmentsSeenThroughMs
+        // Out of sight with an edit that could not be stored: what was stored
+        // meanwhile is newer than it, and stays.
+        val late = unsaved.saveFailed && !started
         val store = this.store
         val pending = PendingSync(
             ours = ours,
             task = java.util.concurrent.FutureTask(
                 java.util.concurrent.Callable<Meeting?> {
                     audioStaying?.invoke(ours)
-                    store.syncScreenCopy(base, ours, mark)
+                    store.syncScreenCopy(base, ours, mark, late)
                 }
             ),
             summaryDone = summaryDoneWanted,
@@ -1956,7 +1959,9 @@ class MeetingDetailActivity : AppCompatActivity() {
         if (isFinishing && !isChangingConfigurations && loadGate.isLoading) recordPhotoUnread()
         // The last chance for an edit that could not be stored: a screen
         // turned or ended while it was out of sight gets no onPause for it.
-        // After a turn, the next one reads the file behind this save.
+        // After a turn, the next one reads the file behind this save. An
+        // accuracy check that was accepted ends this screen too: its lines
+        // stay (startSync's late).
         saveAgain()
         playerHandler.removeCallbacks(playerTick)
         pendingPlayerAction = null
