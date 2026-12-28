@@ -1,27 +1,27 @@
-# Release blockers: Recap 3.25.0-beta2
+# Release blockers: Recap 3.25.0-beta3
 
-Dated 2026-12-27. This file sorts the owner checklist in
+Dated 2026-12-28. This file sorts the owner checklist in
 [PLAY_RELEASE.md](PLAY_RELEASE.md) section 11 by what blocks the first
-Google Play submission. It reflects **3.25.0-beta2** (versionCode 121): the
-fixes of a security and privacy review of 3.25.0-beta1, made in six lanes
-(meeting files, backups and voices; exports, picked files and the lock
-screen; AI engines, network and downloads; texts, signing and reports; AI
-replies and names; imports), each checked by somebody other than its
-author. The lanes are merged on this branch (`587e219`), and the version
-bump is its own commit (`585e8ac`). The merged code was then reviewed as a
-whole, and what that found is repaired as well. The commits are in D. The
-release changes no engine, library, model or permission. In the workflows
-the step that fetches the build's files is new, and the Play bundle has
-build settings of its own (`0b10202`). The release's phone gates are open
-(A18). CI has built and published it (D, the items resolved for
-3.25.0-beta2). 3.25.0-beta1
-(versionCode 120: a recording that says when it cannot save, a recording
-screen that may turn off, faster on-device AI, and lighter lists and
-background starts) is the previous release; CI built and published it, and
-nothing in it, or in 3.24.0-beta1 (versionCode 119: llama.cpp v1.1.1 with
-whisper.cpp `140136ef`, library loading in bounded memory, and the
-microphone off during a pause), has run on a phone either. This file is a
-snapshot: PLAY_RELEASE.md remains the source of truth.
+Google Play submission. It reflects **3.25.0-beta3** (versionCode 122): six
+changes after 3.25.0-beta2, made in four lanes (the checksums of the model
+files; new entries for three replaced speaker models; the question about a
+recording left over after an accuracy check; and changes on a full phone,
+the app lock on Android 10 and the product's name in a Markdown export),
+each checked by somebody other than its author. The lanes are merged on
+this branch (`024ba9e`), four corrections of the merged code follow, and the
+version bump is its own commit (`401aa6d`). The commits are in D. The
+release changes no engine, library or permission, and no native code. In
+the workflows, the comparison of the model files now also starts when a
+model catalogue changes (`14f8072`). The release's phone gates are open
+(A18), and its CI build is B3. 3.25.0-beta2 (versionCode 121: the fixes of a
+security and privacy review of 3.25.0-beta1) is the previous release; CI
+built and published it, and nothing in it, in 3.25.0-beta1 (versionCode
+120: a recording that says when it cannot save, a recording screen that may
+turn off, faster on-device AI, and lighter lists and background starts) or
+in 3.24.0-beta1 (versionCode 119: llama.cpp v1.1.1 with whisper.cpp
+`140136ef`, library loading in bounded memory, and the microphone off during
+a pause) has run on a phone either. This file is a snapshot: PLAY_RELEASE.md
+remains the source of truth.
 
 **Where the items come from.** Sections 1 to 10 of PLAY_RELEASE.md have no
 checkboxes, so every open item is in section 11. Some prose steps in
@@ -30,11 +30,17 @@ marked *prose*. Items are named by their PLAY_RELEASE.md section and first
 words, not by line number: line numbers move with every edit.
 
 **How each item was checked.** Against:
-- the merged app code of 3.25.0-beta2 and its JVM tests, run on a computer
+- the merged app code of 3.25.0-beta3 and its JVM tests, run on a computer
   with the app's own Gradle build (`testReleaseUnitTest`, which compiles
-  the resources too): 2,715 tests passed, up from 2,318. That run compiles
-  no native code and builds no APK: the new lines of `chat_render.cpp` were
-  run on an x86 desktop only;
+  the resources too): 2,803 tests passed, up from 2,715. That run compiles
+  no native code and builds no APK, and no CI build of this code has been
+  read yet (B3);
+- the model files that the five catalogues of 3.25.0-beta3 name, compared
+  with the checksums recorded there by `android/scripts/model_hashes.py` on
+  2026-12-28: each of the 55 rows read `ok`;
+- the merged app code of 3.25.0-beta2 and its JVM tests, run in the same
+  way: 2,715 tests passed, up from 2,318. The new lines of
+  `chat_render.cpp` were run on an x86 desktop only;
 - the first CI build of 3.25.0-beta2 (D, the items resolved for it): run
   52090104518 on `62e618e` passed its build, sign and publish jobs on
   2026-12-27;
@@ -81,10 +87,10 @@ on 2026-12-16. Since then the two CI builds above have built
 3.24.0-beta1 and published its APK, and both engine digests are
 recorded and confirmed. 3.25.0-beta1 keeps the same engines and digests,
 and both of its CI builds matched them; 3.25.0-beta2 keeps them as well,
-and its CI build matched them. No
-AAB has ever been built by CI (B1, the dry run, waits for the owner's
-go-ahead), and nothing in 3.24.0-beta1, 3.25.0-beta1 or 3.25.0-beta2 has
-run on a phone.
+and its CI build matched them; so does 3.25.0-beta3, whose CI build is B3.
+No AAB has ever been built by CI (B1, the dry run, waits for the owner's
+go-ahead), and nothing in 3.24.0-beta1, 3.25.0-beta1, 3.25.0-beta2 or
+3.25.0-beta3 has run on a phone.
 
 **What the classes mean**
 
@@ -98,34 +104,46 @@ run on a phone.
     test), treat C1 as A. With a personal account, the health scope (A1)
     can make one C1 item blocking.
   - **C2:** after the first upload, or later.
-- **D. Stale or already done**, with the evidence. What 3.25.0-beta2
-  fixes in code is at the top of D, with its commits, then the items
-  resolved for it, then the same two parts for 3.25.0-beta1, then the items
-  resolved for 3.24.0-beta1, for 3.23.0-beta1 and by the review fixes of
-  3.22.0-beta1, and last what was done or stale before those.
+- **D. Stale or already done**, with the evidence. What 3.25.0-beta3
+  changes in code is at the top of D, with its commits, then the items
+  resolved for it, then the same two parts for 3.25.0-beta2 and for
+  3.25.0-beta1, then the items resolved for 3.24.0-beta1, for 3.23.0-beta1
+  and by the review fixes of 3.22.0-beta1, and last what was done or stale
+  before those.
 
 ## Counts
 
 | Class | Open checklist items | Prose steps (sections 1–10) | Not in the checklist |
 |---|---|---|---|
 | A. Blocks, owner only | 15 | 7 | 1, plus the device pass and its gates and release checks (A18) |
-| B. Blocks, Claude can do | 2 | 0 | 0 |
-| C. Can wait | 107 (C1: 44, C2: 63) | 0 | 5 known leftovers, plus the Accessibility checks in C1 |
-| D. Stale or done | 12 | 4 | 0 |
-| **Total** | **136** | **11** | |
+| B. Blocks, the maintainer can do | 3 | 0 | 0 |
+| C. Can wait | 106 (C1: 42, C2: 64) | 0 | 5 known leftovers, plus the Accessibility checks in C1 |
+| D. Stale or done | 11 | 4 | 0 |
+| **Total** | **135** | **11** | |
 
-3.25.0-beta2 adds 21 items (2 in A, 9 in C1, 6 in C2, and 4 now
-ticked, so 17 of them are open): in A, its release gates on phones (A18)
-and the ruleset for the branches (A7); in C1, the
-key of the Play version with the move of the beta users, the older releases
-marked as superseded, the replaced speaker files, four decisions about what
-is sent and what is kept, the open question on recordings that stay, and
-the review of its strings; in C2, the build attestation, four decisions on
-imports, lists and restores, and its known limits. The ticked ones are the
-version bump (`585e8ac`), the CI run of its release commit (D), the look at
-the published security advisories and the owner's decision on the weekly
-digest. The dry-run item (B1) now names the
-3.25.0-beta2 commit.
+3.25.0-beta3 adds 6 items (1 in A, 1 in B, 1 in C1, 2 in C2, and 1 now
+ticked, so 5 of them are open): in A, its release gates on phones (A18); in
+B, the CI run of its release commit (B3); in C1, the review of its strings;
+in C2, its known limits, and the newer library for the app lock on Android
+10. The ticked one is the version bump (`401aa6d`). It also ticks 6 that
+were open in 3.25.0-beta2's count (D, the items resolved for 3.25.0-beta3):
+the architectures of the on-device AI models (was A17), the replaced
+speaker files, the old product name in the Markdown export and the open
+question on recordings that stay (were C1), the decision on the model files
+(was C2), and the model pins (counted in D as stale before). The dry-run
+item (B1) now names the 3.25.0-beta3 commit.
+
+3.25.0-beta2 added 21 items (2 in A, 9 in C1, 6 in C2, and 4 ticked then):
+in A, its release gates on phones (A18) and the ruleset for the branches
+(A7); in C1, the key of the Play version with the move of the beta users,
+the older releases marked as superseded, the replaced speaker files, four
+decisions about what is sent and what is kept, the open question on
+recordings that stay, and the review of its strings; in C2, the build
+attestation, four decisions on imports, lists and restores, and its known
+limits. The ticked ones are the version bump (`585e8ac`), the CI run of its
+release commit (D), the look at the published security advisories and the
+owner's decision on the weekly digest. 3.25.0-beta3 ticks two more of them,
+the replaced speaker files and the open question.
 
 3.25.0-beta1 added 7 items (1 in A, 3 in C1, 1 in C2, and 2 now ticked,
 so 5 of them are open): in A, its release gates on phones (A18); in C1,
@@ -146,32 +164,32 @@ release commit and recording the two engine digests (B1 until CI built
 3.23.0-beta1 (was
 B1 there), the llama.cpp bump (was C1, done in code and still blocking
 through A18), and the library listings follow-up (was C2). D also lists
-two parts of items that stay open (the nlohmann/json half of a licence
-item, the backup-name half of a product decision); the 3.23.0-beta1
-model-files decision stays open in C2, with its llama.cpp half marked
-superseded.
+one part of an item that stays open (the nlohmann/json half of a licence
+item).
 
 Not triaged here:
-- The 443 open **Device checks** under section 11, 25 of them new for
-  3.25.0-beta2 (five groups: backups, saved voices and the home list;
-  exports, attached files and the lock screen; AI engines, the private
-  endpoint, the weekly digest and model downloads; action items, notes and
-  AI answers; and imports from other apps; their gates are A18), 42 for
-  3.25.0-beta1 (four groups: a recording that says when it cannot save,
-  the recording screen, on-device AI, and lists and background starts;
-  their gates are A18), 43 for 3.24.0-beta1 (three groups: the engine
-  upgrade, large libraries, and
-  the microphone off during a pause; their gates are A18) and 17 for
-  3.23.0-beta1 (its "Security fixes" group, which the review fixes
-  extended in place: three gates and three more release checks, see
-  A18). Run [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md) instead (A18): it
-  condenses them into one pass, and says which ones a step covers in
-  full.
-- The 28 items already ticked in section 11 (the version bumps from
-  3.22.0-beta1 to 3.25.0-beta2 among them, the CI run of 3.25.0-beta2, the
-  look at the published security advisories, the owner's decision on the
-  weekly digest, the one that D lists as resolved for 3.25.0-beta1 and the
-  five for 3.24.0-beta1).
+- The 474 open **Device checks** under section 11, 31 of them new for
+  3.25.0-beta3 (five groups: model downloads and their checksums; speaker
+  models whose files were replaced; a recording left over after an accuracy
+  check; changes on a full phone; and the app lock on Android 10; their gates
+  are A18), 25 for 3.25.0-beta2 (five groups: backups, saved voices and the
+  home list; exports, attached files and the lock screen; AI engines, the
+  private endpoint, the weekly digest and model downloads; action items, notes
+  and AI answers; and imports from other apps; their gates are A18), 42 for
+  3.25.0-beta1 (four groups: a recording that says when it cannot save, the
+  recording screen, on-device AI, and lists and background starts; their gates
+  are A18), 43 for 3.24.0-beta1 (three groups: the engine upgrade, large
+  libraries, and the microphone off during a pause; their gates are A18) and
+  17 for 3.23.0-beta1 (its "Security fixes" group, which the review fixes
+  extended in place: three gates and three more release checks, see A18). Run
+  [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md) instead (A18): it condenses them
+  into one pass, and says which ones a step covers in full.
+- The 35 items already ticked in section 11 (the version bumps from
+  3.22.0-beta1 to 3.25.0-beta3 among them, the six others that D lists as
+  resolved for 3.25.0-beta3, the CI run of 3.25.0-beta2, the look at the
+  published security advisories, the owner's decision on the weekly digest,
+  the one that D lists as resolved for 3.25.0-beta1 and the five for
+  3.24.0-beta1).
 
 ## A. Owner only, in the order to do them
 
@@ -276,9 +294,10 @@ Not triaged here:
      many places (the same in both copies), its review fixes changed it
      again, 3.24.0-beta1 adds the home list's card cache and the
      microphone during a pause, 3.25.0-beta1 says which other screens
-     use that list, and 3.25.0-beta2 names what each AI feature sends and
-     what is kept and deleted, so pick the date after this release's final
-     text.
+     use that list, 3.25.0-beta2 names what each AI feature sends and what
+     is kept and deleted, and 3.25.0-beta3 says when the recording of an
+     incomplete transcript can go, so pick the date after this release's
+     final text.
 10. **Host the privacy policy and Terms of Use** (§11 Placeholders, "Host
     the privacy policy"; after A8 and A9)
     - Do: follow §3: GitHub Pages from the Android branch,
@@ -324,13 +343,13 @@ Not triaged here:
       collected" would be false.
     - Checked: the 818d523 APK's permission list matches §5, with no
       `ACCESS_LOCAL_NETWORK`. §4 was re-checked for 3.22.0-beta1, for
-      3.23.0-beta1, for 3.24.0-beta1, for 3.25.0-beta1 and for
-      3.25.0-beta2: no permission, data type or network path was added, and
-      nothing new leaves the phone (the network fingerprints and an
-      approved certificate stay in the
-      phone's settings; 3.24.0-beta1's card cache stays in its cache
-      storage and in no backup). §4 now lists in full what goes to an AI
-      endpoint the user sets up; that changes no answer of this form.
+      3.23.0-beta1, for 3.24.0-beta1, for 3.25.0-beta1, for 3.25.0-beta2 and
+      for 3.25.0-beta3: no permission, data type or network path was added,
+      and nothing new leaves the phone (the network fingerprints and an
+      approved certificate stay in the phone's settings; 3.24.0-beta1's card
+      cache stays in its cache storage and in no backup). §4 now lists in full
+      what goes to an AI endpoint the user sets up; that changes no answer of
+      this form.
 14. **AI-generated content: the reporting flow** (§11 Play Console
     declarations)
     - Do: decide whether Report AI output meets Play's requirement that
@@ -380,7 +399,7 @@ Not triaged here:
         longer screen timeout before recording a video.
       - 3.25.0-beta2 adds no type either. A paused recording now says
         "Recording paused" on a lock screen that hides notification
-        contents.
+        contents. 3.25.0-beta3 adds none and changes nothing here.
     - Then record the videos (unlisted YouTube is fine). Only the
       mediaProcessing videos need an Android 15+ phone; plan the
       mediaProjection and dataSync ones too. DEVICE_TEST_PLAN.md walks
@@ -408,34 +427,40 @@ Not triaged here:
       its own. For a paid app, decide (with the lawyer of the C1 terms
       review) which licence the Android code is under, or drop the line.
 17. **The 15 on-device AI model architectures** (§11 Version and build,
-    "Confirm, once, the architecture recorded")
-    - Do, once: read `general.architecture` from the exact file each of
-      the 15 `LocalLlmModels` entries downloads (any GGUF reader, for
-      example the `gguf` Python package's `gguf-dump`) and check it
-      against the value recorded there: `qwen2`, `llama` (Mistral 7B
-      v0.3 included), `gemma3`, `gemma4` or `qwen35`, as §11 lists. Send
-      Claude any difference.
-    - Why: from 3.23.0-beta1 a model file whose declared architecture
-      differs from its entry's is deleted after download and refused
-      before loading. The values were taken from Hugging Face's
-      repository-level GGUF summary, which reports one representative
-      file per repository, not necessarily the catalogue's file, and not
-      from the files themselves (a direct read was refused from the build
-      environment), so a wrong one would make that model impossible to
-      download.
+    "Confirm, once, the architecture recorded"): done, nothing is left to
+    do (D, the items resolved for 3.25.0-beta3). The number stays, so that
+    those after it keep theirs.
 18. **Device pass, the release gates and the release checks** (§11
-    Version and build, "Run the release gates of 3.25.0-beta2 on phones",
-    and the same for 3.25.0-beta1 and 3.24.0-beta1; §11 Device
+    Version and build, "Run the release gates of 3.25.0-beta3 on phones",
+    and the same for 3.25.0-beta2, 3.25.0-beta1 and 3.24.0-beta1; §11 Device
     checks, through DEVICE_TEST_PLAN.md)
-    - Do: run DEVICE_TEST_PLAN.md on the 3.25.0-beta2 build (the
-      release asset, from `62e618e`), on one arm64 Android 15 or 16 phone with
-      dot-product instructions and 6 GB of RAM or more, plus the extra phones
-      its sections 6 and 7 name where you have them, and decide on every
-      failure. The gates of 3.25.0-beta2 (§11 Device checks, its five groups)
-      are ordinary use that a mistake in its fixes would break; they block any
-      Play upload:
-      - **The update** over 3.25.0-beta1 (S1.3, S1.4, S1.6): every meeting
-        is there and opens with all that belongs to it.
+    - Do: run DEVICE_TEST_PLAN.md on the 3.25.0-beta3 build (the release
+      asset; its commit: to be filled in after the CI build), on one arm64
+      Android 15 or 16 phone with dot-product instructions and 6 GB of RAM or
+      more, plus the extra phones its sections 6 and 7 name where you have
+      them, and decide on every failure. The gates of 3.25.0-beta3 (§11 Device
+      checks, its five groups) hold what ordinary users would lose if one of
+      its changes were wrong; they block any Play upload:
+      - **The update** over 3.25.0-beta2 (S1.3, S1.4, S1.6, 7.G1 to 7.G3):
+        every meeting is there and opens, every model still works and
+        nothing is downloaded again, a download that was under way starts
+        afresh and finishes, and a speaker model whose file was replaced
+        goes on naming the person whose voice was saved with it.
+      - **One download of each kind of model**, Parakeet v3 among them
+        (7.G4): it arrives and is accepted.
+      - **The question about a recording left over** after an accuracy
+        check: only Delete recording deletes it (7.G5), and Keep it keeps
+        it (7.G6).
+      - **The unlock** on that phone (P0-11) and on every other Android
+        version in reach, first of all Android 10 with a PIN and no
+        fingerprint (extra A).
+    - The gates of 3.25.0-beta2 (§11 Device checks, its five groups), on the
+      same 3.25.0-beta3 build, which carries all of its fixes, block any
+      Play upload just as much. They are ordinary use that a mistake in its
+      fixes would break:
+      - **The update** to it over an older build, followed by this one (S1.2c,
+        S1.4, S1.6): every meeting is there and opens with all that belongs to
+        it.
       - **Backups**: an encrypted one made and restored, once keeping and
         once replacing what is on the phone (P0-9, P0-10), a file saved
         over an older one (7.F1), and a whole library restored on a clean
@@ -452,7 +477,7 @@ Not triaged here:
         5.F4, 7.F2). Without a server, write the decision to release
         without these three beside them in PLAY_RELEASE.md §11.
     - The gates of 3.25.0-beta1 (§11 Device checks, its four groups;
-      DEVICE_TEST_PLAN.md section 7), on the same 3.25.0-beta2 build, which
+      DEVICE_TEST_PLAN.md section 7), on the same 3.25.0-beta3 build, which
       carries all of its changes, block any Play upload just as much:
       - **A recording's audio** (7.R): an ordinary 10-minute recording
         plays from start to end, a nearly full phone warns, a phone that
@@ -474,7 +499,7 @@ Not triaged here:
         Storage never offers the model an unfinished transcript needs,
         and Follow-ups shows, scrolls and ticks the right rows.
     - The gates of 3.24.0-beta1 (§11 Device checks, its three groups;
-      DEVICE_TEST_PLAN.md section 6), on the same 3.25.0-beta2 build,
+      DEVICE_TEST_PLAN.md section 6), on the same 3.25.0-beta3 build,
       which carries all of them; they block any Play upload just as much:
       - **Engines** (6.E), on the phone with dot product (both engine
         digests are recorded and confirmed, D): P0-4, every
@@ -520,9 +545,9 @@ Not triaged here:
         resolved by hand.
     - The release checks, which DEVICE_TEST_PLAN.md runs first with the
       gates (its header lists them):
-      - **Installing over the previous build**, 3.25.0-beta1 (S1.3 and
+      - **Installing over the previous build**, 3.25.0-beta2 (S1.3 and
         S1.4, counted as P0; §11's update-path item, and now a gate of
-        3.25.0-beta2 too): on the phone that has the previous
+        3.25.0-beta3 too): on the phone that has the previous
         branch build, install the new APK over it without uninstalling
         (it must update in place, with meetings, models and settings),
         then play a meeting, record, let on-device transcription finish
@@ -543,9 +568,9 @@ Not triaged here:
         sign-off asks for it.
     - Then, on the build with A8 and A9 filled in, the plan's short
       final-build re-smoke.
-    - Why: nothing in 3.25.0-beta2, 3.25.0-beta1 or 3.24.0-beta1 has run on
-      a device (nor, as far as these files record, has 3.23.0-beta1); every
-      expectation comes from the code and its JVM tests.
+    - Why: nothing in 3.25.0-beta3, 3.25.0-beta2, 3.25.0-beta1 or 3.24.0-beta1
+      has run on a device (nor, as far as these files record, has
+      3.23.0-beta1); every expectation comes from the code and its JVM tests.
 19. **First upload** (§2 and §7, *prose*; after A8, A9, A18 and B1)
     - Do:
       1. Push the `android-v<versionName>` tag on the commit that carries
@@ -588,55 +613,66 @@ Not triaged here:
 
 1. **Dry-run the release workflow and inspect the first AAB** (§11 Version
    and build, "Dry-run the release workflow", and the 16 KB item)
-   - Do: push a dry-run tag, `android-v3.25.0-beta2-dryrun`, on the
-     3.25.0-beta2 commit `62e618e`, whose branch build is green, once the
-     owner agrees to a signed build with the stored key, and preferably after
-     A5 to A7, so that the run also shows that the environment lets a release
-     tag through. It was never pushed for 3.24.0-beta1 or 3.25.0-beta1;
-     3.25.0-beta2 is now the better commit for it, since it is the build the
-     phone checks run on. Not `android-v3.25.0-beta2`: that is A19's tag, on
-     the later A8/A9 commit, and both runs upload an artifact of the same
-     name. The run warns that the tag does not match versionName, which is
-     expected here; both engine digests are recorded in that commit (from
-     `6f31aef`), so it gets past its first check. Its bundle still has the
-     placeholder support address and effective date compiled in and must never
-     be uploaded to Play; delete the tag when done (`git push --delete origin
-     android-v3.25.0-beta2-dryrun` and `git tag -d
-     android-v3.25.0-beta2-dryrun`). Read the whole log, then check: both ABIs
-     pass `check_16kb_alignment.py`; the uncompressed `.so` entries of the
-     APKs generated from the AAB (bundletool `build-apks`) pass `zipalign -c
-     -P 16 -v 4`; the native debug symbols in BUNDLE-METADATA include
-     `libmeetily_native_v82.so`; keep the `check_jni_exports.py` output for
-     the `.aab` and record the AAB size under Notes and gotchas. In the sign
-     job: "1 App Bundle(s) signed" with one "…app-release.aab: one signer,
-     certificate SHA-256 83:97:…" line. In the downloaded
+   - Do: push a dry-run tag, `android-v3.25.0-beta3-dryrun`, on the
+     3.25.0-beta3 release commit once its branch build is green (B3; the
+     commit: to be filled in after the CI build), when the owner agrees to a
+     signed build with the stored key, and preferably after A5 to A7, so that
+     the run also shows that the environment lets a release tag through. It
+     was never pushed for an earlier release; 3.25.0-beta3 is now the better
+     commit for it, since it is the build the phone checks run on. Not
+     `android-v3.25.0-beta3`: that is A19's tag, on the later A8/A9 commit,
+     and both runs upload an artifact of the same name. The run warns that the
+     tag does not match versionName, which is expected here; both engine
+     digests are recorded in that commit (from `6f31aef`), so it gets past its
+     first check. Its bundle still has the placeholder support address and
+     effective date compiled in and must never be uploaded to Play; delete the
+     tag when done (`git push --delete origin android-v3.25.0-beta3-dryrun`
+     and `git tag -d android-v3.25.0-beta3-dryrun`). Read the whole log, then
+     check: both ABIs pass `check_16kb_alignment.py`; the uncompressed `.so`
+     entries of the APKs generated from the AAB (bundletool `build-apks`) pass
+     `zipalign -c -P 16 -v 4`; the native debug symbols in BUNDLE-METADATA
+     include `libmeetily_native_v82.so`; keep the `check_jni_exports.py`
+     output for the `.aab` and record the AAB size under Notes and gotchas. In
+     the sign job: "1 App Bundle(s) signed" with one "…app-release.aab: one
+     signer, certificate SHA-256 83:97:…" line. In the downloaded
      `meetily-android-release`, `keytool -printcert -jarfile
      bundle/release/app-release.aab` shows exactly one signer with the upload
      certificate, and `apksigner verify --print-certs` (§1) shows the same
      certificate on both APKs.
-   - Why: `bundleRelease -PuncompressedNativeLibs`, the `.aab` checks and
-     the sign job's bundle signing have never run in CI. On a computer
-     they ran on 2026-12-27, the signing with a throwaway key: that first
-     try found that no bundle could be built (cured by `0b10202`), and
-     since then every check passes, the 16 KB alignment of the APKs that
-     bundletool makes for Android 8.0 and 14 (arm64) and 16 (x86_64) among
-     them.
+   - Why: `bundleRelease -PuncompressedNativeLibs`, the `.aab` checks and the
+     sign job's bundle signing have never run in CI. On a computer they ran on
+     2026-12-27 with the code of 3.25.0-beta2, the signing with a throwaway
+     key: that first try found that no bundle could be built (cured by
+     `0b10202`), and since then every check passes, the 16 KB alignment of the
+     APKs that bundletool makes for Android 8.0 and 14 (arm64) and 16 (x86_64)
+     among them.
 2. **Fill the placeholders once the owner sends them** (A8, A9)
    - Do: put the support address and the effective date into
      `strings_support.xml`, `strings_privacy.xml` and
      `docs/privacy-policy.md` (both places for each), run the local checks
      and CI. That commit, not an earlier one, is the one to tag for A19.
    - Why: both values are compiled into the app.
+3. **Run CI on the 3.25.0-beta3 release commit** (§11 Version and build)
+   - Do: push the merged code, the bump and this documentation in one push,
+     then read the run as that item says: every unit test, both engine
+     digests, the three ggml pair lines, the export check, the baseline
+     profile check and `lintVital`, and the published APK's signer with
+     `apksigner`. The same push starts the Model hashes workflow, whose 55
+     rows must all read `ok`. The runs, commit, date, and the APK's size and
+     SHA-256: to be filled in after the CI build. Then tick the item in §11
+     and move it to D.
+   - Why: only CI compiles the native code for phones, runs lint and R8,
+     and builds the APK that the gates (A18) are run on; and the dry run
+     (B1) needs a commit whose build is green.
 
 ## C. Can wait
 
-### C1. Before the production (paid) rollout (44, plus the Accessibility checks)
+### C1. Before the production (paid) rollout (42, plus the Accessibility checks)
 
 | Item | Section | Why it can wait until production |
 |---|---|---|
 | Signing key and beta users: which key signs the Play version, and how the beta users move to it | Play Console declarations | Internal and closed tests work with either choice; Google allows the change only before the first open testing or production release. With Google's key, the default, every beta user has to export a backup, uninstall, install from Play and restore (§8, Moving the beta users to the Play version). |
-| Mark the GitHub releases of 3.25.0-beta1 and before as superseded | Version and build | Not a Play step, and a matter of minutes: do it as soon as 3.25.0-beta2 has passed the update steps on a phone (S1.3, S1.4, S1.6), so that nobody installs an older build without its fixes. Tell the testers too: Recap does not look for new versions. |
-| Give the replaced speaker files keys of their own | Version and build | Not a Play step. Upstream replaced the three WeSpeaker files, the default among them, on 2026-12-07 under the same names. New installs work with them, but a voice saved before is not recognised once the model is downloaded again, so also not after the move of the beta users to the Play version (§8). Claude can do it, as for CAM++. |
+| Mark the GitHub releases of 3.25.0-beta2 and before as superseded | Version and build | Not a Play step, and a matter of minutes: do it as soon as 3.25.0-beta3 has passed the update steps on a phone (S1.3, S1.4, S1.6), so that nobody installs an older build without the fixes made since. Tell the testers too: Recap does not look for new versions. |
 | Triage process for Report AI output emails | Placeholders | Reports arrive only once people use the app; have it working before paying users do. |
 | Lawyer review of the Terms of Use and licence-acceptance wording | Legal | The item itself says "before the paid launch"; the terms name no legal entity. Include the licence of Recap's own code (A16). |
 | Qualified review of the clinical and legal disclaimers | Legal | Needed per market before sale; the disclaimers already ship and are quoted in the Health form (A12). |
@@ -648,8 +684,7 @@ Not triaged here:
 | Approve the terms' GTCRN wording | Legal | Part of the terms review; set "Last updated" in both copies of the terms (`terms_of_use.txt` and `docs/terms-of-use.md`) when it is approved. |
 | Batch 7 licences: the MFA CC BY 4.0 credit, and a decision on the eSpeak NG phrase readings | Legal | The lexicon reaches the phone from sherpa-onnx's GitHub release, not from Recap; decide before paying users get Re-time words. |
 | *Decision*: keep ML Kit or replace it | Product decisions | The build and the §4 answers assume it stays; decide before production if the public listing should say "No data collected". |
-| *Decision*: "Meetily app" in the Markdown export | Product decisions | An old product name visible to users. The backup file names, the other place it showed, are fixed (D). Claude can change it together with ExportTextTest. |
-| *Decision*: "Keep meeting audio" off now removes an audio-only recording's audio after its first complete transcript | Product decisions | Deletes user data automatically; the privacy policy now says so. Confirm before paying users rely on it. |
+| *Decision*: "Keep meeting audio" off now removes an audio-only recording's audio after its first complete transcript | Product decisions | Deletes user data automatically; the privacy policy now says so. Confirm before paying users rely on it. From 3.25.0-beta3 the recording of an incomplete transcript can go too, but only when the user chooses it at the question after an accepted accuracy check (D). |
 | *Decision*: app lock and the Recents preview | Product decisions | With Hide content off, the Recents card shows meeting text until the lock covers it, and with it off or on, the screen being reopened can show for a moment first (3.23.0-beta1 left that by decision). An attachment's viewer, closed when left with app lock on, may still show its page on Recap's Recents card (not checked on a phone). Privacy-relevant, not a Play requirement. |
 | *Decision*: on-device AI beside transcription | Product decisions | Needs the 6 GB device check first; an ANR or low-memory kill there would need a gate before production. |
 | *Decision*: restore asks first, "Keep this phone's" by default | Product decisions | The safe default ships; confirm the wording. |
@@ -670,7 +705,7 @@ Not triaged here:
 | *Decision*: one answer per address for sending automatically, for summaries and names together (3.25.0-beta2) | Product decisions | It decides what leaves the phone without a tap; confirm before paying users rely on it, or ask for each of the two. |
 | *Decision*: deleting a saved voice deletes all speech kept with it, and saving one says that speech is kept (3.25.0-beta2) | Product decisions | Voice recordings of other people: confirm the texts and that the deletion cannot be undone. |
 | *Decision*: a guest known only by e-mail address gets a name made from it (3.25.0-beta2) | Product decisions | Keeps addresses out of meetings and AI requests; the cost is a guessed name, which the user can correct. |
-| Open question: a recording that stayed because its transcript was incomplete also stays when an accepted accuracy check completes it ("Keep meeting audio" off, 3.25.0-beta2) | Product decisions | The setting's text is true for it. The owner decides whether Recap keeps it, deletes it or asks. |
+| Review the 3.25.0-beta3 strings on a phone | Product decisions | Wording only: a model file that is not the expected one or is no longer offered, the questions before a model is deleted or a speaker model is picked, "Keep meeting audio" and the question about the recording, a change that could not be saved, and the photo line of a Markdown export. Look at the pop-up messages with larger text too: from Android 12 they are cut after two lines. |
 | Review the 3.25.0-beta2 strings on a phone | Product decisions | Wording only: the texts in Settings about the AI endpoint, kept recordings and saved voices, the questions about sending automatically, the digest's button, the questions after a crash, and a few messages. |
 | Review the 3.25.0-beta1 strings on a phone | Product decisions | Wording only: storage and audio messages, the "Not recording" dialog, the home caption after a stop ("Recording stopped — tap to return"), and the two notes under the clock, for the microphone and for device audio. |
 | Review the 3.24.0-beta1 strings on a phone | Product decisions | Wording only: "Searching…" and the failed-Resume status. |
@@ -680,7 +715,7 @@ Not triaged here:
 | Review the Batch 5 strings on a phone | Product decisions | Wording only. |
 | Accessibility Scanner and TalkBack pass (Device checks, Accessibility) | Device checks | Blocks promotion past internal testing (§7), so before the closed test and production; also before claiming screen-reader support. |
 
-### C2. After the first upload, or later (63)
+### C2. After the first upload, or later (64)
 
 | Item | Section | Why it can wait |
 |---|---|---|
@@ -700,7 +735,7 @@ Not triaged here:
 | Fix the ONNX Runtime licence URL (404) in `build_notices.py` | Legal | The committed `notices.txt` already has the text; needed before the next regeneration; Claude can do it. |
 | *Decision*: ask again for licence acceptance on downloads made before the gate | Legal | Only sideloaded installs can have such downloads; every Play install downloads through the gate. |
 | *Decision*: larger first-run summary model on phones with a lot of RAM | Product decisions | The current default works; this is tuning. |
-| *Decision*: Parakeet Ultra's int8 files | Product decisions | An opt-in model that is never suggested. The re-export this item waited for is there since 2026-12-24; what is left is a look on a phone before anybody recommends the model. |
+| *Decision*: whether to recommend Parakeet Ultra | Product decisions | An opt-in model that is never suggested. The re-export this item waited for is there since 2026-12-24, and 3.25.0-beta3 pins the model at it; what is left is a look on a phone before anybody recommends the model. |
 | *Decision*: keep KleidiAI on, restrict it, or turn it off | Product decisions | Needs the KleidiAI device checks first. |
 | *Decision*: suggest the opt-in models on first run | Product decisions | None is suggested today; needs quality and speed checks first. |
 | *Decision*: long press starts multi-select | Product decisions | Changes habits only for existing sideload users; Play users start fresh. |
@@ -708,7 +743,7 @@ Not triaged here:
 | *Decision*: Manage space replaces Clear storage | Product decisions | The privacy policy already says uninstalling removes everything. |
 | *Decision*: vocabulary term goes first after Find & replace | Product decisions | Ordering and wording nicety. |
 | *Decision*: German summaries drifting into English in the condense prompt | Product decisions | Depends on a device check. |
-| *Decision*: nudge CAM++ users towards the re-keyed entry | Product decisions | Affects only existing installs. |
+| *Decision*: nudge the users of a replaced speaker model towards its new entry (CAM++ from 3.19.0-beta1, the three WeSpeaker models from 3.25.0-beta3) | Product decisions | Affects only existing installs, which go on using the file they have. |
 | *Decision*: offer the clear-voice copy from Re-transcribe as… | Product decisions | A feature extension. |
 | *Decision*: library export runs as plain background work | Product decisions | Confirm after the 200-meeting device check. |
 | *Decision*: Clear voice is never queued for a charger | Product decisions | Confirm after the 2-hour battery check. |
@@ -732,7 +767,6 @@ Not triaged here:
 | *Decision*: the import changes (Cancel all deletes staged copies, a deleted model falls back to Settings, start-over keeps the stored language, the Import button always opens the picker) | Product decisions | Each is the safer of the two behaviours; confirm. |
 | *Decision*: line edits refused while a meeting is recorded or transcribed | Product decisions | Avoids edits a transcription's next save would undo; confirm. |
 | *Decision*: automatic summary waits for the charger on low battery | Product decisions | Avoids a meeting never getting its summary; confirm the Settings wording. |
-| *Decision*: model files: download pins stay empty and llama.cpp stays at v1.0.0, with an architecture check for the on-device AI (chat) models and a size ceiling for every download instead (3.23.0-beta1) | Product decisions | Confirms the earlier decision on pins. Its llama.cpp half is superseded: 3.24.0-beta1 moves to llama.cpp v1.1.1, which fixes the CVE (D); the architecture check stays, and from 3.25.0-beta2 an interrupted download goes on only while the server still offers the same file. |
 | *Decision*: only the nearest 50 reminders hold an alarm, and restored reminders already due are not posted (3.23.0-beta1) | Product decisions | Matters only past 50 pending reminders, or for a restore of overdue ones. |
 | *Decision*: the leftover-file sweep's limits, and the audio-removal retry only after a clean first transcript (3.23.0-beta1) | Product decisions | Conservative on purpose: it never deletes a file anything still refers to; what it leaves costs only space. |
 | *Decision*: hardening left as it is in 3.23.0-beta1 (listed below) | Product decisions | Each part needs a phone, a native change or a larger redesign. |
@@ -745,7 +779,9 @@ Not triaged here:
 | *Decision*: files picked in Recap while the app lock engaged are imported after the unlock without a second question (3.25.0-beta2) | Product decisions | The user picked them in Recap; a share from another app still asks. |
 | *Decision*: at most 100 action items a run, 300 rows on a page, and 50 tag and 50 series chips on home (3.25.0-beta2) | Product decisions | Matters only for very long meetings and lists. What is only not shown is kept and exported; what a run leaves out is not kept. |
 | *Decision*: a restore leaves out a meeting that Recap could not list, open and delete, and meetings beyond what the home list can hold (3.25.0-beta2) | Product decisions | Backups that Recap wrote have none of the first kind, and the second matters only from about 15,000 meetings on where an app may use 128 MB; the message counts what was left out. |
-| Known limits of 3.25.0-beta2: one more question about the network for some AI servers, a photo added while the phone is turned, a voice dialog that does not scroll, names in older meetings, a change made on a meeting's page while the phone is full, the app lock on an Android 10 phone without fingerprint or face hardware, and changes to a meeting of about a day of speech on a phone with little memory | Product decisions | Each is small or rare, and none loses a recording whose audio is kept; §11 has them in full. |
+| Known limits of 3.25.0-beta2, the same in 3.25.0-beta3: one more question about the network for some AI servers, a photo added while the phone is turned, a voice dialog that does not scroll, names in older meetings, and changes to a meeting of about a day of speech on a phone with little memory | Product decisions | Each is small or rare, and none loses a recording whose audio is kept; §11 has them in full. The two others, a change made while the phone is full and the app lock on an Android 10 phone without fingerprint or face hardware, are cured in 3.25.0-beta3 (D). |
+| Known limits of 3.25.0-beta3: a model file that its publisher replaces on GitHub, or takes away, cannot be downloaded until Recap is updated; two cases in which nothing tells that a saved voice is not recognised; a recording left over is asked about only after an accepted accuracy check; and a change that a full phone could not store is held only by the open page | Product decisions | Each is rare, or can be put right by hand: models on the phone go on working, a voice can be saved again, and Remove audio takes a recording away. §11 has them in full. |
+| Follow-up: androidx.biometric 1.4.0 for the app lock on Android 10 (3.25.0-beta3) | Product decisions | Recap opens Android's own page for the PIN there itself (its gate is in A18). The newer library does this on its own, so Recap's part could go. |
 | *Decision*: engines: weights stay in the file mapping on phones without dot product; the deprecated calls stay (3.24.0-beta1) | Product decisions | Keeps 3.23.0-beta1's memory layout on the phones with the least memory; revisit only if such a phone shows the new kernels' speed is worth the memory. Moving off the deprecated calls is separate work with its own device check. |
 
 **Known leftovers from the pre-release review** (not in the checklist,
@@ -803,13 +839,79 @@ it is"; one line each on why):
   Recap's place in the app switcher (fixed by Android 11): documented,
   since changing minSdk or the task setup would affect the notification,
   tile and widget launches.
-- Model download pins (`sha256`, `revision`): the owner's earlier
-  decision stands (C2, model files).
+- Model download pins (`sha256`, `revision`): left empty then by the
+  owner's decision, and filled in 3.25.0-beta3 (D).
 - The limits the review of these fixes left as notes: the C2 item
   "review notes left as they are" and the C1 item on the AI reply
   limit, each listed in PLAY_RELEASE.md §11 Product decisions.
 
 ## D. Stale or already done
+
+### Changed in code for 3.25.0-beta3 (phone gates open)
+
+The model pins and the replaced speaker files were items of section 11
+before, and the recording left over and the Markdown export were questions
+to the owner (all four are among the resolved items below). The change on a
+full phone and the app lock on Android 10 were known limits of
+3.25.0-beta2. The first column says what the app does now. The code is done
+and covered by unit tests, and the gates in A18 decide whether each works on
+a phone.
+
+| Item | Evidence |
+|---|---|
+| A model download is accepted only when it is the file that this version of Recap names. Every entry of the five model catalogues has the SHA-256 of its file, and a file on Hugging Face also the revision it is taken from. Another file is deleted, and the download ends with "Not the file Recap expects. Update Recap, then try again". An unfinished Parakeet or Nemotron model is completed only with files of the same upload, and a word re-timing archive that waits on the phone is compared before it is unpacked. A model that is complete on the phone is not compared again | `27fcd4b`, `718baa4`, `d5684d8`; the notification of a failed download shows its whole text (`14f8072`). `model_hashes.py` compares every file with its entry and fails on a difference (`64ce861`), and the Model hashes workflow runs it whenever a catalogue changes (`14f8072`). Gates: 7.G1, 7.G2 and 7.G4. Checks: 7.G8 and 7.G9. That another file is refused has unit tests only: such a file cannot be produced on a phone. |
+| The three WeSpeaker speaker models whose files were replaced on 2026-12-07 have new entries. A phone with an earlier download goes on using it, with the voices saved with it, until the user picks another model. The question before a pick is about the saved voices made with another model, and only those. A selected earlier entry whose file is gone gives way to the new one, and the question before an earlier download is deleted says that it cannot be downloaded again | `c843fa1`, `54ca68e`, `f2cb647`, `2f7a6b6`, `2a1c470`. Gate: 7.G3. Checks: 7.G10, and W3 (+) for voices that a backup brings back. |
+| With "Keep meeting audio" off, the recording of an incomplete transcript stays on the phone. When the user accepts an accuracy check of it, which completes the transcript, Recap asks whether to delete the recording, and names the meeting. Only Delete recording deletes it. Keep it makes it an ordinary recording, and after Back the next accepted check asks again | `7364083`, `8dbc1f8`; tests in `f3b8c8c` and `8ae092e`. Gates: 7.G5 and 7.G6. Check: 7.G11. |
+| A change on a meeting's page that cannot be stored, on a full phone for example, is said and kept on the open page, and Recap tries again when the page is left. When that fails too, it says that the last changes were not saved. And a participant's name with a comma in it, as a caption file can bring one, stays one name when the page is left | `9e7739f`, `85a3eed`. Checks: 7.G7, 7.G12 and 7.R6 (Remove audio). The name has unit tests only. |
+| On Android 10 the app lock also takes the phone's PIN, pattern or password when no fingerprint or face is ready, or when the prompt ends without an unlock: Recap then opens Android's own page for it, and so does Settings before it switches the lock off. Up to 3.25.0-beta2, on an Android 10 phone without fingerprint or face hardware, the lock could be switched on, and Recap could then not be opened. Other Android versions are as before | `1670719`; more tests in `85a3eed`. Gates: P0-11 and extra A. |
+| A Markdown export says "Recap app" in its line about photos, as the Word export does | `7743844`. Check: P0-8a. |
+
+The 3.25.0-beta3 commits, for reference. On the Android branch they come in
+this order: the four lanes, each with its merge (checksums; speaker models;
+the recording left over; the full phone, the app lock and the Markdown
+line), four corrections of the merged code, and the bump. The merges and
+the commits of this documentation and of the privacy policy are not in the
+table.
+
+| Commit | Area |
+|---|---|
+| 27fcd4b | Model downloads: accepted only when the file is the one its entry names |
+| 718baa4 | Parakeet and Nemotron: an unfinished download completed only with files of one upload |
+| d5684d8 | Word re-timing: a kept download compared before it is unpacked |
+| 64ce861 | `model_hashes.py`: every model compared with its entry; a difference is a failure |
+| 59be0fa | Tests |
+| c843fa1 | Speaker models: new entries, each with a file of its own, for the three that were replaced |
+| 54ca68e | Speaker models: a selected one whose file is gone gives way before Settings names it |
+| f2cb647 | Speaker models: the question before a pick is about the voices of another model only |
+| 2f7a6b6 | Speaker models: what cannot be downloaded again is said before it is deleted |
+| 64c890e, ead94e7 | Speaker models: comments |
+| 87470d4, 0989ae9 | Tests |
+| f3b8c8c | Recordings that are to go: tests, and a comment |
+| 7364083 | Recordings that are to go: the question after an accepted accuracy check |
+| 8ae092e | Tests |
+| 9e7739f | Meeting page: a change that could not be saved is said, and tried again on leaving |
+| 1670719 | App lock: the PIN on Android 10 phones whose prompt cannot ask for it |
+| 7743844 | Markdown export: "Recap app" |
+| 14f8072 | Model files compared whenever a catalogue changes; the whole text of a failed download |
+| 2a1c470 | Texts: what deleting a replaced model takes along |
+| 8dbc1f8 | The question about a recording names the meeting |
+| 85a3eed | Meeting page: only names that were changed are taken over; shorter messages |
+| 401aa6d | Version 3.25.0-beta3 (versionCode 122) |
+
+### Resolved for 3.25.0-beta3 (ticked in section 11)
+
+Except for the bump, all were open in 3.25.0-beta2's count, under the labels
+they had there.
+
+| Item | Evidence |
+|---|---|
+| Bump `versionCode` to 122 and `versionName` to `3.25.0-beta3` (§11 Version and build) | `401aa6d`, a commit of its own on the merged code. |
+| *Was A17*: Confirm, once, the architecture recorded for each of the 15 on-device AI models (§11 Version and build) | Read on 2026-12-27, and on 2026-12-28 with another reader, from the start of each of the 15 files at its pinned revision: every recorded value is right. A new entry, or one that is moved to a newer file, needs the same (§8, step 3). |
+| *Was C1*: Give the replaced speaker files keys of their own (§11 Version and build) | Done as for CAM++: `c843fa1` and the commits beside it in the table above. Its gate is 7.G3; what is left is among the known limits of 3.25.0-beta3 (C2). |
+| *Was C1*: *Decision*: "Meetily app" in the Markdown export (§11 Product decisions) | The owner decided on 2026-12-27 that the line names Recap, as in the Word export: `7743844`. |
+| *Was C1*: the open question on a recording that stayed because its transcript was incomplete (§11 Product decisions) | The owner decided on 2026-12-27 that Recap asks: `7364083`, `8dbc1f8`. Its gates are 7.G5 and 7.G6. |
+| *Was C2*: *Decision*: model files (3.23.0-beta1; §11 Product decisions) | Superseded. llama.cpp moved to v1.1.1 in 3.24.0-beta1, and on 2026-12-27 the owner decided to fill the pins. The architecture check and the size ceilings stay, and from 3.25.0-beta2 an interrupted download goes on only while the server still offers the same file. |
+| *Was in D, as stale*: Fill the model pins (B55; §11 Version and build) | `27fcd4b`, and `c843fa1` for the new speaker entries. How an entry is moved to a newer file, and the comparison before every release: §8, step 3. |
 
 ### Fixed in code for 3.25.0-beta2 (phone gates open)
 
@@ -957,7 +1059,7 @@ last change to the policy (`d19d7b0`).
 | Item | Evidence |
 |---|---|
 | Bump `versionCode` to 121 and `versionName` to `3.25.0-beta2` (§11 Version and build) | `585e8ac`, a commit of its own on the merged code. |
-| Check the published security advisories of every library in the app (§11 Version and build) | Done 2026-12-27, with a second reader. No engine and no library has to be updated for this release; the one defect that reached the build, in the step that fetches the build's files, is replaced (`4e68a34`). What stays open needs a changed model file or concerns ML Kit's closed part: §11 has it. |
+| Check the published security advisories of every library in the app (§11 Version and build) | Done 2026-12-27, with a second reader. No engine and no library has to be updated for this release; the one defect that reached the build, in the step that fetches the build's files, is replaced (`4e68a34`). What stays open concerns ML Kit's closed part, or needs a changed model file, which from 3.25.0-beta3 no longer arrives by a download: §11 has it. |
 | *Was B3*: Run CI on the 3.25.0-beta2 release commit (§11 Version and build) | Run 52090104518 on `62e618e` (2026-12-27) passed its build, sign and publish jobs: the unit tests, `lintVital`, R8, the NDK build of the changed `chat_render.cpp` for all three native builds, both engine archives matching their recorded digests, the three `ggml pair` lines, the export check (18 names per library) and the baseline profile check. The two steps that fetch the build's files ran with their new version for the first time. The publish job created the prerelease v3.25.0-beta2; the branch got no commit. The APK is 26,716,436 bytes, SHA-256 `9999df4b…` (in full in PLAY_RELEASE.md), signed with the upload key; permissions, services and receivers are those of 3.25.0-beta1. CI has built no AAB (B1), and nothing has run on a phone (A18). |
 | *Decision*: the weekly digest and the private endpoint (§11 Product decisions) | Made by the owner before the code was written: the digest goes to the endpoint only at a tap (`cca7dee`, `af7d724`). Its gate is 7.F2. |
 
@@ -1120,7 +1222,7 @@ in the README and in §11's Product decisions):
 | *Was B1*: make the signed-AAB workflow runnable (§2 and §8 step 4, now step 5, *prose*) | 3e9c9c8: `release-android.yml` runs on `push: tags: ["android-v*"]` (a tag push uses the tagged commit's workflow, so it works from the Android branch), warns when the tag does not match `versionName`, decodes the keystore only around the signing step, and gained the 16 KB check (`check_16kb_alignment.py`) and the baseline profile check that only `build-android.yml` had. §2 and §8 step 5 now say how to start it (the docs commit). Its first run is B1. |
 | *Was B2*: make the privacy policy and terms hostable (§3, *prose*) | The docs commit that adds this file: `docs/terms-of-use.md`, word for word the in-app `terms_of_use.txt`, beside `docs/privacy-policy.md`, and §3's hosting steps rewritten for GitHub Pages from the Android branch's `/docs` (`main` has no policy). The Pages setting is A10. |
 | *Was B3*: credit nlohmann/json in the open-source notices (§11 Legal, "Pre-existing licence gap") | 3e9c9c8: nlohmann/json 3.12.0 (MIT) has its entry and licence text in `notices.txt` and `build_notices.py`, produced by the script with the committed ONNX Runtime text substituted. cpp-httplib stays in C2. |
-| The Markdown "Meetily" item's backup-name half (§11 Product decisions) | 83c44b0 (N24): the default backup names are `recap-backup.zip` and `recap-backup.recapbak`. The Markdown export line stays in C1. |
+| The Markdown "Meetily" item's backup-name half (§11 Product decisions) | 83c44b0 (N24): the default backup names are `recap-backup.zip` and `recap-backup.recapbak`. The Markdown export's line followed in 3.25.0-beta3 (`7743844`). |
 | The AAB size in Notes and gotchas (*prose*) | The docs commit: the untraceable "~26 MB at 3.16.0-beta1" is gone, replaced by recording the size from the first release run (B1). |
 
 The fix commits, for reference, all on `r1/integration`: the five merged
@@ -1163,7 +1265,7 @@ the version bump comes after it.
 | db0c8c8 | Simplification review round 3: the screen keeps naming a live model that failed to load; the recording screen disables Finish, Pause and the star during a Finish from the notification or a swipe |
 | 2a19ff4 | The closing commit of the review series: the recording screen also disables the camera during a Finish (a photo taken then never reached the meeting, and its file was left behind); docs for a live load that fails during a pause and for the RF 16 test steps; comments that still described mechanisms `3ae6dd0` removed |
 
-### Done or stale before 3.22.0-beta1 (12 checklist items, 1 prose step)
+### Done or stale before 3.22.0-beta1 (11 checklist items, 1 prose step)
 
 | Item | Evidence |
 |---|---|
@@ -1175,11 +1277,10 @@ the version bump comes after it.
 | Run CI on `b4/integration` | Superseded: every build from 3.18.0-beta1 to 3.21.0-beta1 contains Batch 4 and built green. |
 | Watch Batch 3's first KleidiAI CI run | Run 45216817663 restored KleidiAI v1.32.0 from the cache, its MD5 check printed "OK", and neither configure downloaded it. |
 | The 5 new JNI exports pass NativeExportsTest and `check_jni_exports.py` | All five are in `cpp/jni_exports.txt`; the check printed "OK" with 18 `Java_` exports per library. |
-| Run CI on the branch you merge | Done for 818d523, for 3.22.0-beta1 (`cb0f186`), for 3.23.0-beta1 (`a12c5d7`) and for 3.24.0-beta1 (`bcc1c51`, and again on `6f31aef`; D, its table). For 3.25.0-beta1: `97e357a` and `7a39311` (D, its table). For 3.25.0-beta2: `62e618e` (D). |
+| Run CI on the branch you merge | Done for 818d523, for 3.22.0-beta1 (`cb0f186`), for 3.23.0-beta1 (`a12c5d7`) and for 3.24.0-beta1 (`bcc1c51`, and again on `6f31aef`; D, its table). For 3.25.0-beta1: `97e357a` and `7a39311` (D, its table). For 3.25.0-beta2: `62e618e` (D). For 3.25.0-beta3: B3. |
 | Record the export after-figures | Superseded, not recorded: Batch 5 merged those libraries, and `ACCELERATION_FINDINGS.md` records the merged library's file sizes only, not the `.dynsym`, `.dynstr` or relocation figures. Run 45216817663 has them if wanted (arm64: 18 exports; `.dynsym` 4,824; `.dynstr` 2,807 or 2,811; `.gnu.hash` 136). |
 | Network state permission | Nothing to do: the network-state line is in both copies of the policy (`docs/privacy-policy.md` and `privacy_policy_body`), and from 3.23.0-beta1 both also say it is read to recognise the networks confirmed for a plain-http AI address, with a fingerprint of each kept on the phone. Still no declaration and no Data safety change. |
-| Republish the privacy policy with a new date | Does not apply yet: the policy has never been published (the GitHub API reports `has_pages=false`, and the placeholders are still there). Both copies carried every change from 3.16 to 3.22.0-beta1, checked word by word (by hand: until 3.25.0-beta2 PrivacyPolicyDriftTest compared only the section headings and the two placeholders; now it compares every word); 3.23.0-beta1's docs commit changed both together, under the same headings, and so did the refresh for the review fixes, 3.24.0-beta1's docs commit (the home list's card cache, and the microphone during a pause), 3.25.0-beta1's (which screens use that list) and 3.25.0-beta2's (what each AI feature sends, and what is kept and deleted). |
-| Fill the model pins (B55) | Stale by the owner's decision: model downloads stay unpinned, confirmed again for 3.23.0-beta1 (C2, model files), which adds an architecture check (the on-device AI models only) and a size ceiling instead. Not a Play requirement; the item can be closed in PLAY_RELEASE.md. |
+| Republish the privacy policy with a new date | Does not apply yet: the policy has never been published (the GitHub API reports `has_pages=false`, and the placeholders are still there). Both copies carried every change from 3.16 to 3.22.0-beta1, checked word by word (by hand: until 3.25.0-beta2 PrivacyPolicyDriftTest compared only the section headings and the two placeholders; now it compares every word); 3.23.0-beta1's docs commit changed both together, under the same headings, and so did the refresh for the review fixes, 3.24.0-beta1's docs commit (the home list's card cache, and the microphone during a pause), 3.25.0-beta1's (which screens use that list), 3.25.0-beta2's (what each AI feature sends, and what is kept and deleted) and 3.25.0-beta3's (when the recording of an incomplete transcript can go). |
 
 **Moved out of D since the triage draft:** "Check 16 KB alignment of every
 `.so`". The arm64 ELF result stands (every library in the 818d523 APK has
