@@ -8,15 +8,14 @@ import java.util.Locale
  * meeting shared as plain text.
  *
  * The defaults are the English every export has always written, byte for
- * byte (ExportTextTest). The screens that export build one from string
- * resources instead (ExportTextResources, strings_exporttext.xml), so the
- * files follow the app's language once there is more than one; the
+ * byte (ExportTextTest); only the Markdown export's photo line had to
+ * change, to the app's present name. The screens that export build one from
+ * string resources instead (ExportTextResources, strings_exporttext.xml),
+ * so the files follow the app's language once there is more than one; the
  * exporters themselves stay pure Kotlin and testable.
  *
  * Labels carry their own colon, so a language that spaces or replaces it
- * can. The two photo lines are templates with %1$d for the count; they
- * differ only because the Markdown and Word exports have always worded
- * them differently.
+ * can. The two photo lines are templates with %1$d for the count.
  */
 data class ExportText(
     val summary: String = "Summary",
@@ -33,7 +32,7 @@ data class ExportText(
     /** The Word document's title when the meeting has none. */
     val untitled: String = "Meeting",
     /** The Markdown export's last line; %1$d is how many photos. */
-    val photosMarkdown: String = "%1\$d photo attachment(s) stored in the Meetily app.",
+    val photosMarkdown: String = "%1\$d photo attachment(s) stored in the Recap app.",
     /** The Word export's last line; %1$d is how many photos. */
     val photosWord: String = "%1\$d photo attachment(s) stored in the Recap app.",
     /** A task's description in the calendar file, before the meeting's title. */

@@ -6,10 +6,12 @@ import android.app.Dialog
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.view.WindowManager
+import androidx.activity.result.ActivityResultLauncher
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators
 import androidx.core.view.doOnAttach
@@ -39,7 +41,7 @@ object AppLock {
     /** True once the user has authenticated this session (see GRACE_MS). */
     fun isUnlocked(): Boolean = unlocked
 
-    /** True when the device has any credential BiometricPrompt can use. */
+    /** True when the device has any credential the lock can ask for. */
     fun canUseLock(context: Context): Boolean =
         BiometricManager.from(context)
             .canAuthenticate(AUTHENTICATORS) == BiometricManager.BIOMETRIC_SUCCESS
@@ -48,6 +50,56 @@ object AppLock {
 
     fun noteUnlocked() {
         unlocked = true
+    }
+
+    /**
+     * Whether the unlock is asked for on Android's own page for the PIN,
+     * pattern or password ([openLockPage]) instead of in the prompt. Only on
+     * Android 10. Its prompt fails at once on a phone without fingerprint or
+     * face hardware, where Recap could then not be opened at all, and on some
+     * phones it answers "cancelled" when the user turns to the PIN. So the
+     * page asks when no fingerprint or face is ready ([biometricReady], asked
+     * last) and once a prompt ended without an unlock ([promptFailed]).
+     * Before Android 10 the biometric library opens that page itself, and
+     * from Android 11 the prompt asks for the PIN itself.
+     */
+    fun asksOnLockPage(
+        sdk: Int,
+        promptFailed: Boolean,
+        biometricReady: () -> Boolean
+    ): Boolean = sdk == 29 && (promptFailed || !biometricReady())
+
+    /**
+     * Opens that page over [context]'s screen when it has to ask
+     * ([asksOnLockPage]), headed [title], with [text] under it (null: what
+     * Android writes there). Its answer goes to [launcher], RESULT_OK for an
+     * unlock and anything else for none. False when the prompt has to ask,
+     * also because the page does not open or no screen lock is left: a
+     * prompt with nothing to ask for fails at once, and the caller stays
+     * locked or stands down as after any failed prompt.
+     */
+    fun openLockPage(
+        context: Context,
+        launcher: ActivityResultLauncher<Intent>,
+        title: String,
+        text: String?,
+        promptFailed: Boolean
+    ): Boolean {
+        val onPage = asksOnLockPage(Build.VERSION.SDK_INT, promptFailed) {
+            BiometricManager.from(context).canAuthenticate(Authenticators.BIOMETRIC_WEAK) ==
+                BiometricManager.BIOMETRIC_SUCCESS
+        }
+        if (!onPage) return false
+        return try {
+            // Deprecated for the prompt, which is what fails on Android 10.
+            @Suppress("DEPRECATION")
+            val page = context.getSystemService(KeyguardManager::class.java)
+                ?.createConfirmDeviceCredentialIntent(title, text) ?: return false
+            launcher.launch(page)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun install(app: Application) {

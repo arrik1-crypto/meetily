@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -12,15 +13,35 @@ import com.meetily.mobile.security.AppLock
 
 /**
  * Full-screen gate shown over the app when the app lock engages. Fires the
- * system credential prompt (biometric or device PIN/pattern) on entry; a
- * cancelled prompt leaves an Unlock button, and back never reveals the screen
- * underneath: in Recap's own task it sends the task to the background; in
- * another app's task (a share, an Open with, Android's Manage space) it closes
- * Recap's screens there and returns to that app.
+ * system credential prompt (biometric or device PIN/pattern) on entry, or
+ * opens Android's own page for the PIN where Android 10's prompt cannot reach
+ * it (AppLock.asksOnLockPage); a cancelled prompt or page leaves an Unlock
+ * button, and back never reveals the screen underneath: in Recap's own task
+ * it sends the task to the background; in another app's task (a share, an
+ * Open with, Android's Manage space) it closes Recap's screens there and
+ * returns to that app.
  */
 class LockActivity : AppCompatActivity() {
 
     private var prompting = false
+
+    /**
+     * Android's PIN page is open over this screen and its answer still to
+     * come. Kept across recreation, so that this screen, started again
+     * before the answer arrives, opens no second page.
+     */
+    private var pageOpen = false
+
+    /** A prompt of this screen ended without an unlock (AppLock.asksOnLockPage). */
+    private var promptFailed = false
+
+    private val lockPage =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { answer ->
+            pageOpen = false
+            if (answer.resultCode == RESULT_OK) onUnlocked() else onNotUnlocked()
+        }
+
+    private val unlockButton by lazy { findViewById<MaterialButton>(R.id.unlockButton) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,7 +49,10 @@ class LockActivity : AppCompatActivity() {
         setContentView(R.layout.activity_lock)
         EdgeToEdge.setUp(this) { root() }
 
-        findViewById<MaterialButton>(R.id.unlockButton).setOnClickListener { showPrompt() }
+        pageOpen = savedInstanceState?.getBoolean(KEY_PAGE_OPEN) ?: false
+        promptFailed = savedInstanceState?.getBoolean(KEY_PROMPT_FAILED) ?: false
+        prompting = pageOpen
+        unlockButton.setOnClickListener { showPrompt() }
 
         onBackPressedDispatcher.addCallback(
             this,
@@ -90,8 +114,32 @@ class LockActivity : AppCompatActivity() {
         if (!prompting) showPrompt()
     }
 
+    override fun onStop() {
+        super.onStop()
+        // Covered by the page now, if one was opened (showPrompt). Back in
+        // front the button always works, even if no answer came from it.
+        unlockButton.isEnabled = true
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_PAGE_OPEN, pageOpen)
+        outState.putBoolean(KEY_PROMPT_FAILED, promptFailed)
+    }
+
     private fun showPrompt() {
         prompting = true
+        if (AppLock.openLockPage(
+                this, lockPage, getString(R.string.lock_title),
+                getString(R.string.lock_subtitle), promptFailed
+            )
+        ) {
+            pageOpen = true
+            // A second tap while the page is still coming up would open
+            // another, and the PIN would have to be entered twice.
+            unlockButton.isEnabled = false
+            return
+        }
         val prompt = BiometricPrompt(
             this,
             ContextCompat.getMainExecutor(this),
@@ -99,17 +147,11 @@ class LockActivity : AppCompatActivity() {
                 override fun onAuthenticationSucceeded(
                     result: BiometricPrompt.AuthenticationResult
                 ) {
-                    AppLock.noteUnlocked()
-                    finish()
+                    onUnlocked()
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    // Cancelled or errored: stay locked, let the button retry.
-                    // Unless the screen lock was removed while this was up:
-                    // then there is nothing to check against, and the gate
-                    // no longer locks either.
-                    prompting = false
-                    if (!AppLock.shouldLock(this@LockActivity)) finish()
+                    onNotUnlocked()
                 }
             }
         )
@@ -119,5 +161,30 @@ class LockActivity : AppCompatActivity() {
             .setAllowedAuthenticators(AppLock.authenticators())
             .build()
         prompt.authenticate(info)
+    }
+
+    private fun onUnlocked() {
+        AppLock.noteUnlocked()
+        finish()
+    }
+
+    /**
+     * Cancelled or errored: stay locked, let the button retry. Unless the
+     * screen lock was removed while this was up: then there is nothing to
+     * check against, and the gate no longer locks either.
+     */
+    private fun onNotUnlocked() {
+        prompting = false
+        promptFailed = true
+        unlockButton.isEnabled = true
+        if (!AppLock.shouldLock(this)) finish()
+    }
+
+    companion object {
+        /** Saved-state key for [pageOpen]. */
+        private const val KEY_PAGE_OPEN = "page_open"
+
+        /** Saved-state key for [promptFailed]. */
+        private const val KEY_PROMPT_FAILED = "prompt_failed"
     }
 }

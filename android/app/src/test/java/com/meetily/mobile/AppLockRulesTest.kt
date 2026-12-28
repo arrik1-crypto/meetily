@@ -9,11 +9,11 @@ import org.junit.Test
 
 /**
  * The app lock's pure rules: when a screen stays locked (the gate and a lock
- * screen already up use the same one), which returns to the front run the
- * gate, when the lock holds for the playback controls outside the app, what
- * a file viewer started from a meeting is given, when switching a protection
- * off waits for the unlock, and which task the lock screen's Back treats as
- * Recap's own.
+ * screen already up use the same one), where the unlock is asked for, which
+ * returns to the front run the gate, when the lock holds for the playback
+ * controls outside the app, what a file viewer started from a meeting is
+ * given, when switching a protection off waits for the unlock, and which task
+ * the lock screen's Back treats as Recap's own.
  */
 class AppLockRulesTest {
 
@@ -51,6 +51,43 @@ class AppLockRulesTest {
         AppLock.mustLock(unlocked = true, appLockOn = true, credentialUsable = probe)
         assertEquals(0, asked)
         AppLock.mustLock(unlocked = false, appLockOn = true, credentialUsable = probe)
+        assertEquals(1, asked)
+    }
+
+    // --- The prompt, or Android's own page for the PIN ----------------------------
+
+    @Test
+    fun withNoFingerprintOrFaceReadyAndroid10AsksOnThePage() {
+        // Its prompt fails at once there, and Recap could not be opened.
+        assertTrue(AppLock.asksOnLockPage(sdk = 29, promptFailed = false) { false })
+        assertTrue(AppLock.asksOnLockPage(sdk = 29, promptFailed = true) { false })
+    }
+
+    @Test
+    fun aWorkingFingerprintOnAndroid10KeepsThePromptUntilItFails() {
+        assertFalse(AppLock.asksOnLockPage(sdk = 29, promptFailed = false) { true })
+        // It answers "cancelled" on some phones when the user turns to the PIN.
+        assertTrue(AppLock.asksOnLockPage(sdk = 29, promptFailed = true) { true })
+    }
+
+    @Test
+    fun everyOtherAndroidKeepsThePrompt() {
+        for (sdk in (26..36) - 29) {
+            for (failed in listOf(false, true)) for (ready in listOf(false, true)) {
+                assertFalse("API $sdk", AppLock.asksOnLockPage(sdk, failed) { ready })
+            }
+        }
+    }
+
+    @Test
+    fun theFingerprintIsAskedAboutOnlyWhenItDecides() {
+        var asked = 0
+        val probe = { asked++; true }
+        AppLock.asksOnLockPage(sdk = 28, promptFailed = false, biometricReady = probe)
+        AppLock.asksOnLockPage(sdk = 30, promptFailed = false, biometricReady = probe)
+        AppLock.asksOnLockPage(sdk = 29, promptFailed = true, biometricReady = probe)
+        assertEquals(0, asked)
+        AppLock.asksOnLockPage(sdk = 29, promptFailed = false, biometricReady = probe)
         assertEquals(1, asked)
     }
 

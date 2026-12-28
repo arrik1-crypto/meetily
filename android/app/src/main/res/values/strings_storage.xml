@@ -89,6 +89,11 @@
     <!-- The meeting is saved without its audio before the audio goes, and
          that save failed: a full phone, or too little memory for it. -->
     <string name="storage_audio_not_saved">Couldn\'t save this meeting, so its audio stays. Free up a little space, then try again.</string>
+    <!-- The meeting's page on a full phone: any other change that could not
+         be saved. The page holds it for as long as it is open, and the
+         second text is for when it is closed or turned. -->
+    <string name="storage_change_not_saved">Couldn\'t save your last change. Keep this meeting open, free up space, then come back.</string>
+    <string name="storage_changes_lost">Your last changes to this meeting could not be saved. This phone\'s storage may be full.</string>
 
     <!-- Multi-select on the home list. -->
     <plurals name="storage_selected_count">

@@ -23,8 +23,9 @@ import org.w3c.dom.Element
 
 /**
  * The words the exports write (ExportText): the English defaults reproduce
- * what the exports have always written, byte for byte, and the resources
- * the screens load them from say exactly the same.
+ * what the exports have always written, byte for byte except for the app's
+ * name in the Markdown photo line, and the resources the screens load them
+ * from say exactly the same.
  */
 class ExportTextTest {
 
@@ -116,7 +117,7 @@ class ExportTextTest {
             "## Transcript\n\n" +
             "- **0:00:01** *Al*: hello\n" +
             "- ★ **0:00:02**: noted\n" +
-            "\n_2 photo attachment(s) stored in the Meetily app._\n"
+            "\n_2 photo attachment(s) stored in the Recap app._\n"
         assertEquals(expected, MeetingExporter.markdown(m, listOf("A notice")))
         assertEquals(expected, MeetingExporter.markdown(m, listOf("A notice"), fromResources()))
     }

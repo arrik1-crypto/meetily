@@ -2,6 +2,7 @@ package com.meetily.mobile
 
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -46,6 +47,172 @@ class AppLockWiringTest {
         assertTrue(resumed, "resumeRunsGate(" in resumed)
         val started = body(lock, "override fun onActivityStarted(", tracker)
         assertTrue(started, "gate(activity)" in started)
+    }
+
+    // --- Android 10: the PIN page instead of the prompt -----------------------------
+
+    /** [parts] follow each other in [text], in this order. */
+    private fun inOrder(text: String, vararg parts: String) {
+        var from = 0
+        for (part in parts) {
+            val at = text.indexOf(part, from)
+            assertTrue("$part\nmissing, or out of order, in\n$text", at >= 0)
+            from = at + part.length
+        }
+    }
+
+    @Test
+    fun theRuleDecidesWhetherAndroidsOwnPageOpens() {
+        val open = body(source("security/AppLock.kt"), "fun openLockPage(")
+        inOrder(
+            open,
+            "asksOnLockPage(Build.VERSION.SDK_INT, promptFailed) {",
+            ".canAuthenticate(Authenticators.BIOMETRIC_WEAK) ==",
+            "BiometricManager.BIOMETRIC_SUCCESS",
+            "if (!onPage) return false",
+            // No screen lock left: no page, and the caller's prompt decides.
+            ".createConfirmDeviceCredentialIntent(title, text) ?: return false",
+            "launcher.launch(page)",
+            "true",
+            "catch (_: Exception)",
+            "false"
+        )
+    }
+
+    @Test
+    fun theLockScreenTriesThePageBeforeThePrompt() {
+        inOrder(
+            body(source("LockActivity.kt"), "private fun showPrompt()"),
+            " {\n        prompting = true\n        if (AppLock.openLockPage(\n",
+            "this, lockPage, getString(R.string.lock_title),",
+            "getString(R.string.lock_subtitle), promptFailed",
+            "pageOpen = true",
+            "unlockButton.isEnabled = false\n            return\n        }\n",
+            // Everywhere else, and when no page opened.
+            "BiometricPrompt(",
+            "prompt.authenticate(info)"
+        )
+    }
+
+    @Test
+    fun onlyAnUnlockOnThePageOpensTheLockScreen() {
+        val lock = source("LockActivity.kt")
+        inOrder(
+            body(lock, "private val lockPage =", "        "),
+            "pageOpen = false",
+            "if (answer.resultCode == RESULT_OK) onUnlocked() else onNotUnlocked()"
+        )
+        inOrder(body(lock, "private fun onUnlocked()"), "AppLock.noteUnlocked()", "finish()")
+        // Cancelled, on the page or in the prompt: locked, with the button
+        // to ask again, unless no screen lock is left.
+        val not = body(lock, "private fun onNotUnlocked()")
+        inOrder(
+            not, "prompting = false", "promptFailed = true", "unlockButton.isEnabled = true",
+            "if (!AppLock.shouldLock(this)) finish()"
+        )
+        assertFalse(not, "noteUnlocked" in not)
+        val prompt = body(lock, "private fun showPrompt()")
+        inOrder(
+            prompt,
+            "override fun onAuthenticationSucceeded(", "onUnlocked()",
+            "override fun onAuthenticationError(", "onNotUnlocked()"
+        )
+        assertTrue(lock, "unlockButton.setOnClickListener { showPrompt() }" in lock)
+        assertTrue(lock, "unlockButton.isEnabled = true" in body(lock, "override fun onStop()"))
+    }
+
+    @Test
+    fun aLockScreenThatComesBackUnderThePageOpensNoSecondOne() {
+        // Android starts the screen before it hands over the page's answer,
+        // and may have made the screen anew meanwhile.
+        val lock = source("LockActivity.kt")
+        inOrder(
+            body(lock, "override fun onCreate("),
+            "pageOpen = savedInstanceState?.getBoolean(KEY_PAGE_OPEN) ?: false",
+            "promptFailed = savedInstanceState?.getBoolean(KEY_PROMPT_FAILED) ?: false",
+            "prompting = pageOpen"
+        )
+        inOrder(
+            body(lock, "override fun onSaveInstanceState("),
+            "outState.putBoolean(KEY_PAGE_OPEN, pageOpen)",
+            "outState.putBoolean(KEY_PROMPT_FAILED, promptFailed)"
+        )
+        val start = body(lock, "override fun onStart()")
+        assertTrue(start, "if (!prompting) showPrompt()" in start)
+    }
+
+    @Test
+    fun switchingAProtectionOffTriesThePageBeforeThePrompt() {
+        val settings = source("SettingsActivity.kt")
+        inOrder(
+            body(settings, "private fun askUnlockToSwitchOff("),
+            "if (lockPageOpen) return",
+            "if (AppLock.shouldLock(this)) {",
+            "getString(R.string.lock_confirm_off_title)",
+            "if (AppLock.openLockPage(this, lockPage, title, null, lockPromptFailed)) {\n" +
+                "            lockPageOpen = true\n            return\n        }\n",
+            "BiometricPrompt(",
+            "override fun onAuthenticationError(", "lockPromptFailed = true", "settleWithoutUnlock()",
+            "prompt.authenticate(info)"
+        )
+    }
+
+    @Test
+    fun theAnswerOfThePageSettlesTheSwitches() {
+        val settings = source("SettingsActivity.kt")
+        // Unlocked first: the page may have been open for longer than the
+        // app lock waits, and its lock screen would come up over the switch.
+        inOrder(
+            body(settings, "private val lockPage =", "        "),
+            "lockPageOpen = false",
+            "if (answer.resultCode == RESULT_OK) {",
+            "AppLock.noteUnlocked()",
+            "settleProtectionSwitches(unlocked = true)",
+            "} else {",
+            "settleWithoutUnlock()"
+        )
+        // Cancelled: back on, unless no screen lock is left to ask for.
+        assertTrue(
+            settings,
+            "private fun settleWithoutUnlock() =\n" +
+                "        settleProtectionSwitches(unlocked = !AppLock.canUseLock(this))" in settings
+        )
+    }
+
+    @Test
+    fun aSettingsScreenThatComesBackUnderThePageOpensNoSecondOne() {
+        val settings = source("SettingsActivity.kt")
+        // Read before the switches get their listeners: a restored switch
+        // that is off runs its own again.
+        inOrder(
+            body(settings, "override fun onCreate("),
+            "getBoolean(KEY_LOCK_PAGE_OPEN, false)",
+            "getBoolean(KEY_LOCK_PROMPT_FAILED, false)",
+            "setUpSecuritySection()"
+        )
+        inOrder(
+            body(settings, "override fun onSaveInstanceState("),
+            "outState.putBoolean(KEY_LOCK_PAGE_OPEN, lockPageOpen)",
+            "outState.putBoolean(KEY_LOCK_PROMPT_FAILED, lockPromptFailed)"
+        )
+        // Never stuck: with the focus back no page can be open.
+        val focus = body(settings, "override fun onWindowFocusChanged(")
+        assertTrue(focus, "if (hasFocus) lockPageOpen = false" in focus)
+    }
+
+    @Test
+    fun theNewLauncherOfSettingsKeepsThePlacesOfTheOthers() {
+        // An answer finds its launcher by the order they are made in, also
+        // the answer to a picker that was open while Recap was updated.
+        val launchers = Regex("private val (\\w+) =\\s+registerForActivityResult\\(")
+            .findAll(source("SettingsActivity.kt")).map { it.groupValues[1] }.toList()
+        assertEquals(
+            listOf(
+                "exportBackup", "exportBackupEncrypted", "importBackup", "exportLibrary",
+                "localNetworkPermission", "nudgePermissions", "lockPage"
+            ),
+            launchers.take(7)
+        )
     }
 
     // --- Playback controls outside the app -----------------------------------------

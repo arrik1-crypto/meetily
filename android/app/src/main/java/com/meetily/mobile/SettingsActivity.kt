@@ -126,6 +126,16 @@ class SettingsActivity : AppCompatActivity() {
     private var appLockOffConfirmed = false
 
     /**
+     * Android's PIN page is open over this screen for [askUnlockToSwitchOff]
+     * and its answer still to come. Kept across recreation: the restored
+     * switch runs its listener again, which must not open a second page.
+     */
+    private var lockPageOpen = false
+
+    /** A prompt of this screen ended without an unlock (AppLock.asksOnLockPage). */
+    private var lockPromptFailed = false
+
+    /**
      * The file the picker made for an encrypted backup while its passphrase
      * is asked for. Kept across recreation, so a rotation (or the process
      * being stopped) asks again rather than leaving that file empty.
@@ -401,6 +411,14 @@ class SettingsActivity : AppCompatActivity() {
         renderRetentionSummary()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // In front again: no PIN page is open over this screen any more,
+        // even if no answer came from it (askUnlockToSwitchOff). Not in
+        // onResume: a screen turned under that page passes through it.
+        if (hasFocus) lockPageOpen = false
+    }
+
     override fun onStop() {
         // A voiceprint capture is on screen or it is not running: the
         // microphone closes and nothing is saved.
@@ -604,6 +622,9 @@ class SettingsActivity : AppCompatActivity() {
         setUpStorageSection()
 
         appLockOffConfirmed = savedInstanceState?.getBoolean(KEY_LOCK_OFF_OK, false) ?: false
+        lockPageOpen = savedInstanceState?.getBoolean(KEY_LOCK_PAGE_OPEN, false) ?: false
+        lockPromptFailed =
+            savedInstanceState?.getBoolean(KEY_LOCK_PROMPT_FAILED, false) ?: false
         setUpSecuritySection()
         findViewById<View>(R.id.privacyLink).setOnClickListener {
             startActivity(Intent(this, PrivacyActivity::class.java))
@@ -1583,6 +1604,8 @@ class SettingsActivity : AppCompatActivity() {
         outState.putBoolean(KEY_SYSTEM_ENGINE_OK, systemEngineConfirmed)
         outState.putBoolean(KEY_OFFLINE_OFF_ASKING, offlineOffAsking)
         outState.putBoolean(KEY_LOCK_OFF_OK, appLockOffConfirmed)
+        outState.putBoolean(KEY_LOCK_PAGE_OPEN, lockPageOpen)
+        outState.putBoolean(KEY_LOCK_PROMPT_FAILED, lockPromptFailed)
         outState.putBoolean(KEY_ENDPOINT_PENDING, engineChoice.pending)
         pendingEncryptedBackup?.let { outState.putString(KEY_PENDING_BACKUP, it.toString()) }
     }
@@ -1849,14 +1872,22 @@ class SettingsActivity : AppCompatActivity() {
      *
      * One answer settles both switches ([settleProtectionSwitches]): the
      * prompt lives across a rotation, and its answer then reaches the
-     * screen that replaced this one.
+     * screen that replaced this one. So does Android's PIN page, which asks
+     * instead where Android 10's prompt cannot (AppLock.asksOnLockPage).
      */
     private fun askUnlockToSwitchOff(switch: MaterialSwitch) {
+        // The PIN page asks already, and its answer settles this switch too.
+        if (lockPageOpen) return
         // The lock screen is about to cover this screen (it was restored
         // after its process ended) and asks itself: no second prompt
         // under it.
         if (AppLock.shouldLock(this)) {
             switch.isChecked = true
+            return
+        }
+        val title = getString(R.string.lock_confirm_off_title)
+        if (AppLock.openLockPage(this, lockPage, title, null, lockPromptFailed)) {
+            lockPageOpen = true
             return
         }
         val prompt = BiometricPrompt(
@@ -1870,18 +1901,13 @@ class SettingsActivity : AppCompatActivity() {
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    // Cancelled or failed: the switches go back on. Unless
-                    // the screen lock was removed while this was up: then
-                    // there is nothing to ask for, and the lock itself
-                    // stands open.
-                    settleProtectionSwitches(
-                        unlocked = !AppLock.canUseLock(this@SettingsActivity)
-                    )
+                    lockPromptFailed = true
+                    settleWithoutUnlock()
                 }
             }
         )
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle(getString(R.string.lock_confirm_off_title))
+            .setTitle(title)
             .setAllowedAuthenticators(AppLock.authenticators())
             .build()
         try {
@@ -1891,6 +1917,32 @@ class SettingsActivity : AppCompatActivity() {
             settleProtectionSwitches(unlocked = false)
         }
     }
+
+    /**
+     * The answer from Android's PIN page. Registered after this screen's
+     * other launchers: an answer finds its launcher by their order, also
+     * when Recap was updated while a picker was open.
+     */
+    private val lockPage =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { answer ->
+            lockPageOpen = false
+            if (answer.resultCode == RESULT_OK) {
+                // The page may have been open for longer than the app lock
+                // waits, and the user has just unlocked.
+                AppLock.noteUnlocked()
+                settleProtectionSwitches(unlocked = true)
+            } else {
+                settleWithoutUnlock()
+            }
+        }
+
+    /**
+     * Cancelled or failed: the switches go back on. Unless the screen lock
+     * was removed while this was up: then there is nothing to ask for, and
+     * the lock itself stands open.
+     */
+    private fun settleWithoutUnlock() =
+        settleProtectionSwitches(unlocked = !AppLock.canUseLock(this))
 
     /**
      * The answer to [askUnlockToSwitchOff], for each protection that is
@@ -3144,6 +3196,12 @@ class SettingsActivity : AppCompatActivity() {
 
         /** Saved-state key for [appLockOffConfirmed]. */
         private const val KEY_LOCK_OFF_OK = "app_lock_off_ok"
+
+        /** Saved-state key for [lockPageOpen]. */
+        private const val KEY_LOCK_PAGE_OPEN = "lock_page_open"
+
+        /** Saved-state key for [lockPromptFailed]. */
+        private const val KEY_LOCK_PROMPT_FAILED = "lock_prompt_failed"
 
         /** Saved-state key for the endpoint chosen and not saved yet ([engineChoice]). */
         private const val KEY_ENDPOINT_PENDING = "endpoint_pending"
