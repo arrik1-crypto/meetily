@@ -182,13 +182,56 @@ object TranscriptReconcile {
     fun differences(blocks: List<Block>): List<Block> = blocks.filter { !it.agrees }
 
     /**
-     * Whether the new pass has blocks with words after the last one that
-     * holds a stored line, and [acceptFresh] none of them: what [merge] then
-     * gives still stops in that block.
+     * Where an unfinished transcript still stops once [merge] has put
+     * [acceptFresh] into it, or null when it is complete. The first pass was
+     * finished up to [resumeMs] (TranscriptResume).
+     *
+     * Its end is what the new pass heard past that point and past the lines
+     * stored from there on, which the first pass made too. An aside heard
+     * between the last line and the point is not part of it: the first pass
+     * had been through there. The transcript is complete when nothing of its
+     * end is left out, or when a block that is of the end alone was accepted:
+     * the user went through it and chose. A block with a stored line is no
+     * such choice: the first words past the point often fall into the one of
+     * the last line before it.
+     *
+     * A check of the clear-voice copy is cut at other pauses, so a line of it
+     * can begin before the point and run past it. Accepted, it moves the
+     * point back to its start, and is made again with the rest: carried on
+     * from the point, its last words would come twice.
      */
-    fun endLeftOut(blocks: List<Block>, acceptFresh: Set<Int>): Boolean {
-        val end = differences(blocks.takeLastWhile { it.currentIndices.isEmpty() })
-        return end.isNotEmpty() && end.none { it.ordinal in acceptFresh }
+    fun resumeAfter(
+        current: List<TranscriptSegment>,
+        fresh: List<TranscriptSegment>,
+        blocks: List<Block>,
+        acceptFresh: Set<Int>,
+        resumeMs: Long,
+        baseMs: Long? = null
+    ): Long? {
+        val currentStart = offsets(current, baseMs)
+        val freshStart = offsets(fresh, baseMs)
+        // The new pass's lines with words past the point: with a last word
+        // that begins there or later.
+        val past = fresh.indices.filter {
+            freshStart[it] + (fresh[it].words?.lastOrNull()?.ms ?: 0L) >= resumeMs &&
+                normalize(fresh[it].text).isNotEmpty()
+        }
+        // How far the lines stored from the point on go: to their last word,
+        // or about to where the last line ends when its words have no times.
+        val made = current.indices.filter { currentStart[it] >= resumeMs }.maxOfOrNull {
+            currentStart[it] + maxOf(MIN_SPAN_MS, current[it].words?.lastOrNull()?.ms ?: spanOf(current[it]))
+        } ?: 0L
+        val end = past.filter { freshStart[it] >= made }.toSet()
+        val (taken, left) = differences(blocks)
+            .filter { block -> block.freshIndices.any { it in end } }
+            .partition { it.ordinal in acceptFresh }
+        val chosen = taken.any { block ->
+            block.currentIndices.isEmpty() &&
+                block.freshIndices.any { it in end && freshStart[it] >= resumeMs }
+        }
+        if (left.isEmpty() || chosen) return null
+        val accepted = blocks.filter { it.ordinal in acceptFresh }.flatMap { it.freshIndices }.toSet()
+        return past.filter { it in accepted }.map { freshStart[it] }.plus(resumeMs).min()
     }
 
     /**

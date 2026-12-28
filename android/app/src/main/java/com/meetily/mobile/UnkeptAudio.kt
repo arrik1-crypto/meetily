@@ -29,9 +29,9 @@ import com.meetily.mobile.data.OpenMeetings
  * recording stays. When the user accepts an accuracy check of a marked
  * meeting that is not due, Recap asks whether its recording is to go
  * ([asksAbout]): "Delete recording" makes the meeting due and removes it
- * ([delete]), "Keep it" takes the mark off ([unmark]). It does not ask while
- * the transcript still stops where the first pass did, with nothing taken of
- * what the check heard after that (TranscriptReconcile.endLeftOut).
+ * ([delete]), "Keep it" takes the mark off ([unmark]). It does not ask when
+ * the transcript still stops with what was accepted in it
+ * (TranscriptReconcile.resumeAfter).
  *
  * Only meeting ids are kept here, never anything of a meeting's content.
  */

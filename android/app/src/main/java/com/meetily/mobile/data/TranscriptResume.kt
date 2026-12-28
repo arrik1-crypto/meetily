@@ -18,7 +18,8 @@ import java.util.Locale
  * it is fully transcribed and the speech gate holds nothing that reaches
  * past it. The importer's chunker starts every chunk from a clean state, so
  * a pass that starts there cuts the rest of the recording exactly as the
- * first one would have.
+ * first one would have. (An accuracy check accepted in part can move it back
+ * to the start of one of its lines: TranscriptReconcile.resumeAfter.)
  *
  * The point is stored with the words it describes (Meeting.transcriptResumeMs
  * for a meeting's own transcript, the draft's resumeMs for a staged accuracy

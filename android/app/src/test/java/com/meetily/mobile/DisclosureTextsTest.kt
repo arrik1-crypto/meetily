@@ -212,7 +212,7 @@ class DisclosureTextsTest {
         assertSays(
             said,
             "whose transcript is incomplete (unless you continue the transcription to its end; " +
-                "if you accept an accuracy check, Recap asks whether to delete the recording)"
+                "if you accept an accuracy check that completes it, Recap asks whether to delete the recording)"
         )
         assertEquals(
             listOf("TranscriptCheckActivity.kt"),

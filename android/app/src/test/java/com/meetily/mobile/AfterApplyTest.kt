@@ -154,20 +154,22 @@ class AfterApplyTest {
     /**
      * Part-way before, and with the check's draft: either would hold the
      * recording back. The first still does when nothing was taken of what
-     * the check heard after the last line: the transcript stops there as
-     * before, and the rest is only in the recording.
+     * the check heard past where the first pass stopped: the transcript
+     * stops there as before, and the rest is only in the recording.
      */
     @Test
     fun anAppliedCheckLeavesNothingElseThatNeedsTheRecording() {
         assertInOrder(
             function("private fun buildMerge(", "private fun askAboutRecording("),
             "TranscriptReconcile.merge(",
-            "endLeftOut = TranscriptReconcile.endLeftOut(liveBlocks, accepted)"
+            "resumeMs = fresh.transcriptResumeMs?.let { stoppedAt -> TranscriptReconcile.resumeAfter( " +
+                "fresh.segments.toList(), pending.segments, liveBlocks, accepted, " +
+                "stoppedAt, fresh.createdAtMs ) } )"
         )
-        assertEquals(1, count("transcriptResumeMs"))
+        assertEquals(3, count("transcriptResumeMs"))
         assertInOrder(
             function("private fun applyOnWorker(", "private sealed interface Built {"),
-            "if (!built.endLeftOut) onDisk.transcriptResumeMs = null",
+            "onDisk.transcriptResumeMs = onDisk.transcriptResumeMs?.let { built.resumeMs }",
             "if (!store.save(onDisk)) return@exclusive Applied.SaveFailed",
             "if (committed is Applied.Done) TranscriptDraft.delete(this, meetingId)"
         )
