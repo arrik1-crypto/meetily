@@ -1425,8 +1425,8 @@ closed track and production checks).
    so. At the end run the script again without an option.
 4. When adding a model to any catalogue (WhisperModels, NemoModels,
    DiarizationModels, LocalLlmModels, AlignerModels), record its `sha256`
-   and, for a file on Hugging Face, its `revision` (`ModelPinsTest` and
-   `DiarizationModelsTest` fail otherwise), and add its licence to
+   (the code does not compile without it) and, for a file on Hugging Face,
+   its `revision` (`ModelPinsTest` fails otherwise), and add its licence to
    `licences/ModelLicences.kt` and to the MODELS text in
    `scripts/build_notices.py`; `ModelLicencesTest` fails otherwise. Name a
    licence only after reading the publisher's page; until then use "see
@@ -1890,7 +1890,7 @@ Work through it before the first targetSdk 36 upload to any track.
 - [ ] Run CI on the 3.25.0-beta3 release commit. Its run, commit, date,
   and the size, SHA-256 and manifest of its APK: to be filled in after the
   CI build. Read in it: `testReleaseUnitTest` (every JVM test passes; the
-  log prints no count, locally there are 2,823, up from 2,715 at
+  log prints no count, locally there are 2,824, up from 2,715 at
   3.25.0-beta2); "Check engine source archives" says "matches the
   recorded SHA-256" for both engines, and the pair step prints the same
   three lines as before; no native code, layout or library changed, so the
@@ -2568,17 +2568,17 @@ Work through it before the first targetSdk 36 upload to any track.
   another file is deleted and refused. A Parakeet or Nemotron model that is
   only partly there is completed with files of the same upload only
   (`718baa4`), and a word re-timing archive that waits on the phone is
-  compared before it is unpacked (`d5684d8`). `ModelPinsTest`, and
-  `DiarizationModelsTest` for the speaker models, fail for an entry without
-  its pins, and `android/scripts/model_hashes.py` compares every file with
-  its entry (`64ce861`, `14f8072`; section 8, step 3, which also says how an
-  entry is moved to a newer file). The pinned Parakeet and Nemotron files
-  were tried with sherpa-onnx v2.0.3 on a computer, not on a phone: all five
-  models load and transcribe. With 90 public recordings per language
-  (FLEURS) Parakeet v3 gets 5.4% of the words wrong in English,
-  3.3% in Spanish, 4.9% in German and 4.6% in French, against 6.9, 5.4, 7.6
-  and 6.7% for its upload of 2026-11-07, and v2 5.3% in English against
-  5.4%.
+  compared before it is unpacked (`d5684d8`). The code does not compile when
+  an entry has no `sha256` (`a7385af`), `ModelPinsTest` fails for a file on
+  Hugging Face without its `revision`, and `android/scripts/model_hashes.py`
+  compares every file with its entry (`64ce861`, `14f8072`; section 8, step
+  3, which also says how an entry is moved to a newer file). The pinned
+  Parakeet and Nemotron files were tried with sherpa-onnx v2.0.3 on a
+  computer, not on a phone: all five models load and transcribe. With 90
+  public recordings per language (FLEURS) Parakeet v3 gets 5.4% of the words
+  wrong in English, 3.3% in Spanish, 4.9% in German and 4.6% in French,
+  against 6.9, 5.4, 7.6 and 6.7% for its upload of 2026-11-07, and v2 5.3%
+  in English against 5.4%.
 - [x] Give the replaced speaker files keys of their own. On 2026-12-07
   upstream put new files under the old names for the three WeSpeaker
   models (`resnet34-en`, the default, `resnet152-en` and `resnet293-en`).
@@ -4055,11 +4055,12 @@ says what it costs.
   recording. "Delete recording" removes it; "Keep it" makes it an ordinary
   recording, which is not asked about again; Back deletes nothing, and the
   next accepted check asks again. Nothing is asked, and the recording stays,
-  with "Keep meeting audio" on again, and when the check heard more past the
-  point where the transcription had stopped, but the user accepted none of
-  the differences about that part alone: the transcript then still stops
-  there, and Continue transcription goes on from there (`7364083`,
-  `8dbc1f8`, `bce8ebe`, `8b4dfcb`).
+  with "Keep meeting audio" on again, and when the user left out some of what
+  the check heard past the point where the transcription had stopped and
+  past the transcript's last line, and accepted none of the differences
+  about that part alone: the transcript then still stops there, and Continue
+  transcription goes on from there (`7364083`, `8dbc1f8`, `bce8ebe`,
+  `8b4dfcb`).
 - [ ] Known limits of 3.25.0-beta2, accepted for the beta, and the same in
   3.25.0-beta3: whoever uses a plain-http AI server with an IPv6 address,
   or one outside the phone's own network that is reached through a router,
@@ -4104,10 +4105,13 @@ says what it costs.
   held only by the open page. It is lost when there is still no room as the
   page is closed, turned or ended, and Recap says so. It is lost without a
   word when Android ends Recap while it is in the background, when the answer
-  to a question asked on the page cannot be stored after the user has left it,
-  and when the same part of the meeting was stored anew before the page's last
-  try, as an accepted accuracy check does with the transcript: what was stored
-  then stays.
+  to a question asked on the page cannot be stored after the page was closed
+  or turned, and when the page ends out of sight after the same part of the
+  meeting was stored anew, as an accepted accuracy check does with the
+  transcript: what was stored then stays. As long as the page is open its
+  change wins instead, as in 3.25.0-beta2, also over what a second page of the
+  same meeting (a notification can open one on top of it) stored in the
+  meantime; with a corrected line, the whole transcript of its page does.
 - [ ] Follow-up (3.25.0-beta3, app lock on Android 10): androidx.biometric
   1.4.0 is stable since 2 December 2026 and handles both Android 10 cases
   itself: a phone without fingerprint or face hardware, and a prompt that
@@ -6563,8 +6567,8 @@ sixth.
 - [ ] Delete an earlier download in the list: the question says that it
   cannot be downloaded again, and what that means for voices saved with it.
   One that is not selected goes, and the active model stays; when the
-  selected one is deleted, the model that replaced it is the active one, not
-  downloaded yet.
+  selected one is deleted and no other speaker model is on the phone, the
+  model that replaced it is the active one, not downloaded yet.
 - [ ] On a new install the list has six speaker models, none marked "earlier
   download", and without saved voices a tap downloads one without a
   question.
@@ -6623,8 +6627,9 @@ others.
   were not saved. This phone's storage may be full.", and the change is
   gone.
 - [ ] Turn the phone while the storage is full: the same text, and the page
-  shows the meeting without the change. Free the space with the page open
-  and close it: no second text, and the change is stored.
+  shows the meeting without the change. Make a change again, free the space
+  with the page open and close it: no second text, and that change is
+  stored.
 - [ ] Remove audio on a full phone shows one message, and the audio stays.
 - [ ] Flag a meeting on a full phone, leave with Home, free the space, turn
   the phone and come back: the flag is stored.

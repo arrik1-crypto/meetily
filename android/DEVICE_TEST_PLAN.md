@@ -4170,9 +4170,9 @@ it expects cannot be produced on a phone; tests cover it. Gates: 7.G1 to
   (d) With "Hide content from screenshots" on, take a screenshot of the
   question. (e) With the question up, fill the storage completely (7.R) and
   tap **Delete recording**; then free the space, force-stop Recap and open it.
-  (f) In **Review differences** pick only a moment from before the point where
-  the transcript stops, and tap **Apply 1 change**; then tap **Continue
-  transcription** in the meeting.
+  (f) Change a word of the first line by hand and run the check; in **Review
+  differences** pick only the moment of that line, and tap **Apply 1
+  change**; then tap **Continue transcription** in the meeting.
   **Expect:** (a) and (b) nothing is asked about the recording, the second
   time either, and it stays. (c) Each question names its own meeting and its
   day, and the recording of that one goes. (d) Refused or blank. (e) "Couldn't
